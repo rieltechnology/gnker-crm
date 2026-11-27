@@ -27,11 +27,15 @@
         <div class="nav-group">工具</div>
         <a href="/links" class="nav-item {% if active == 'links' %}active{% endif %}">外链平台</a>
         <a href="/sourcing" class="nav-item {% if active == 'sourcing' %}active{% endif %}">货源采集</a>
+        <a href="/export" class="nav-item {% if active == 'export' %}active{% endif %}">平台导出</a>
+        <a href="/plugins" class="nav-item {% if active == 'plugins' %}active{% endif %}">采集插件</a>
         <a href="/products" class="nav-item {% if active == 'products' %}active{% endif %}">产品库</a>
         <a href="/reports" class="nav-item {% if active == 'reports' %}active{% endif %}">销售报表</a>
         <div class="nav-group">系统</div>
         <a href="/mail" class="nav-item {% if active == 'mail' %}active{% endif %}">邮件</a>
         <a href="/documents" class="nav-item {% if active == 'documents' %}active{% endif %}">文档库</a>
+        <a href="/settings/fees" class="nav-item {% if active == 'fees' %}active{% endif %}">费率设置</a>
+        <a href="/settings/api-tokens" class="nav-item {% if active == 'tokens' %}active{% endif %}">API 令牌</a>
         {% if current_user and current_user.is_admin %}
         <a href="/users" class="nav-item {% if active == 'users' %}active{% endif %}">用户管理</a>
         {% endif %}
@@ -49,7 +53,7 @@
           </form>
           <span class="topbar-company">{{ company_name }}</span>
           {% if current_user %}
-          <span class="topbar-user">{{ current_user.display_name or current_user.email }} · <a href="/logout">退出</a></span>
+          <span class="topbar-user">{{ current_user.display_name or current_user.email }} · <a href="/account/password">修改密码</a> · <a href="/logout">退出</a></span>
           {% endif %}
         </div>
       </header>

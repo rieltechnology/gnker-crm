@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>GNKER 采集助手 — 设置</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 560px; margin: 32px auto; padding: 0 16px; color: #1f2937; }
+    h1 { font-size: 20px; }
+    label { display: block; margin: 16px 0 6px; font-weight: 600; }
+    input { width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; box-sizing: border-box; }
+    button { margin-top: 20px; padding: 10px 20px; background: #4f46e5; color: #fff; border: 0; border-radius: 8px; font-size: 15px; cursor: pointer; }
+    button.secondary { background: #e5e7eb; color: #111827; margin-left: 8px; }
+    #status { margin-top: 16px; font-size: 14px; }
+    .hint { color: #6b7280; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h1>GNKER 采集助手 — 设置</h1>
+  <p class="hint">CRM 地址和 API 令牌只存在你自己的浏览器里，不会发给任何第三方。令牌在 CRM 的“设置 → API 令牌”里创建。</p>
+  <label for="crm-url">CRM 地址</label>
+  <input id="crm-url" type="text" placeholder="https://crm-preview.gnker.com">
+  <label for="token">API 令牌</label>
+  <input id="token" type="password" placeholder="gnker_…（创建时只显示一次）">
+  <div>
+    <button id="save" type="button">保存并测试连接</button>
+    <button id="test" class="secondary" type="button">只测试连接</button>
+  </div>
+  <p id="status"></p>
+  <script src="options.js"></script>
+</body>
+</html>

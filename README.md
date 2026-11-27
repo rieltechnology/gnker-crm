@@ -57,6 +57,33 @@ own business.
   attachments (see roadmap).
 - **Documents** — a central library for documents, quotations and product
   images.
+- **Platform export (phase 4)** — batch-generate marketplace upload files
+  from sourcing items: Walmart (Excel), Amazon (tab-delimited .txt), Lazada
+  (Excel), OZON (Excel). Templates are versioned JSON data files in
+  `app/data/platform_templates/` (columns, required flags, max lengths).
+  Flow: pick items → pick a target platform → fill in missing required
+  fields and per-platform prices → download the file → upload it in the
+  platform's Seller Center yourself. The CRM never uploads to a platform.
+  **Iron rule: an item collected from a platform can never be exported
+  back to the same platform** — the UI never offers it, the server refuses
+  it, and every export is logged (source → target, SKU, time).
+- **Pricing calculator (phase 4)** — fee rates are editable data
+  (`Settings → 费率设置`, seeded with 2026 public rates incl. version /
+  effective date / source). From a purchase cost price + target platform +
+  category + fulfillment mode + target margin it solves for a suggested
+  selling price, or from a selling price it breaks down commission /
+  transaction / fulfillment / shipping, net profit and margin. FX is
+  entered by hand; OZON/Lazada shipping is a user estimate, never a
+  fixed constant.
+- **Collector extension (phase 4)** — a lightweight MV3 Chrome extension
+  in `extension/` ("GNKER 采集助手"): a "采到 CRM" button on Walmart /
+  Amazon / Lazada / OZON / eBay / Shopee / AliExpress product pages posts
+  the product to `POST /api/sourcing/collect` (API token from
+  `Settings → API 令牌`), and a Chrome side panel shows the CRM sourcing
+  list next to the page being browsed (1688 included). Load it unpacked in
+  developer mode; it is not published to the Chrome Web Store. The CRM
+  also has a "1688 以图搜图" button that opens 1688's similar-image search
+  page (the official 1688 plugin does the actual image search there).
 
 ## Quick start
 
@@ -214,9 +241,14 @@ gnker-crm/
    (Gmail history / IMAP UID incremental), inbox with folders/search/threads,
    compose + reply with signature and quote-PDF attach, read/trash write-back,
    mail events on the customer timeline.
-5. **Documents / reminders / backups** — document library, quote-expiry and
+5. **Platform export + collector (phase 4, this commit)** — marketplace
+   upload-file generation (Walmart / Amazon / Lazada / OZON) with the
+   same-platform ban, pricing calculator with editable fee rates, per-item
+   rich edit page with a per-platform price table, collector Chrome
+   extension (MV3) with side-panel CRM, 1688 image-search handoff.
+6. **Documents / reminders / backups** — document library, quote-expiry and
    stale-opportunity reminders, scheduled backups.
-6. **Cutover** — migrate data from the previous CRM, run in parallel, then
+7. **Cutover** — migrate data from the previous CRM, run in parallel, then
    switch over.
 
 ## License

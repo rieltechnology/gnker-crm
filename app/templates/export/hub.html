@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+
+{% block title %}平台导出 · {{ app_name }}{% endblock %}
+{% block page_title %}平台导出{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>批量生成上架文件</h2><span class="card-hint"><a href="/export/logs">导出记录</a></span></div>
+  <p class="text-muted">
+    勾选商品、选目标平台，CRM 按该平台的模板生成上架文件（Walmart / Lazada / OZON 为 Excel，亚马逊为制表符分隔 .txt），
+    你再去对应平台的卖家后台上传。CRM 只生成文件，不直接往平台上传。
+  </p>
+  <p class="text-muted"><strong>铁律：</strong>来源平台与目标平台相同的商品不能导出（例如从沃尔玛采的不能转沃尔玛文件，只能转其他平台）。下一步的页面会把这类商品标出来并跳过。</p>
+  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/export/prepare">
+    <div class="form-grid">
+      <div class="field">
+        <label>目标平台 <span class="req">*</span></label>
+        <select name="target" required>
+          {% for p in targets %}
+          <option value="{{ p }}">{{ p }}（{{ templates[p].platform_cn }}，{{ templates[p].format }}，模板 {{ templates[p].version }}）</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>类目（产品类型 / 类目编号）</label>
+        <input type="text" name="category" placeholder="如：服装 / HOME-123 / OZON 类目数字编号">
+        <span class="hint">各平台模板按类目出；亚马逊填 feed_product_type，OZON 填官方类目数字编号。商品自身已填类目时优先用商品的。</span>
+      </div>
+      <div class="field">
+        <label>沃尔玛税码（仅导出到沃尔玛时用）</label>
+        <input type="text" name="tax_code" placeholder="7 位 Product Tax Code">
+      </div>
+    </div>
+
+    {% if items %}
+    <table class="table" style="margin-top:16px">
+      <thead><tr><th></th><th>商品</th><th>SKU</th><th>来源平台</th><th>状态</th><th>采购成本价</th></tr></thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td><input type="checkbox" name="item_ids" value="{{ item.id }}" {% if preselected and item.id == preselected %}checked{% endif %}></td>
+          <td><a href="/sourcing/{{ item.id }}"><strong>{{ item.title or "（未命名）" }}</strong></a></td>
+          <td><span class="mono">{{ item.sku }}</span></td>
+          <td>{{ item.source_platform or "—" }}</td>
+          <td>{{ item.status.value }}</td>
+          <td>{% if item.cost_price is not none %}{{ item.cost_currency }} {{ "%.2f"|format(item.cost_price) }}{% else %}—{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">还没有采集记录，先去<a href="/sourcing">货源采集</a>添加。</p>
+    {% endif %}
+
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">下一步：补全资料</button>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>各平台模板</h2></div>
+  <table class="table">
+    <thead><tr><th>平台</th><th>格式</th><th>模板版本</th><th>卖家后台上传入口</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Walmart</strong></td><td>Excel（≤5MB）</td><td>{{ templates["Walmart"].version }}</td><td>Catalog → Add Items → Upload in bulk</td></tr>
+      <tr><td><strong>Amazon</strong></td><td>制表符分隔 .txt</td><td>{{ templates["Amazon"].version }}</td><td>Catalogue → Add products via upload</td></tr>
+      <tr><td><strong>Lazada</strong></td><td>Excel</td><td>{{ templates["Lazada"].version }}</td><td>Products → Bulk Add / Edit Products</td></tr>
+      <tr><td><strong>OZON</strong></td><td>Excel（单批 ≤1000 件）</td><td>{{ templates["OZON"].version }}</td><td>Products → Upload Products → Through a template</td></tr>
+    </tbody>
+  </table>
+  <p class="text-muted">模板按类目出，平台会不定期改列；首次上传前请与卖家后台现下载的官方模板对一遍列名。</p>
+</section>
+{% endblock %}

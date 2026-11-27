@@ -41,7 +41,6 @@ from app.services.mail_sync import (
     trash_message,
 )
 from app.services.quote_pdf import build_quote_pdf
-from app.services.sessions import make_session_cookie  # noqa: F401  (kept for symmetry)
 
 router = APIRouter(tags=["mail"])
 

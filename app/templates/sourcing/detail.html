@@ -13,6 +13,9 @@
     {% elif item.status.value == "已下架" %}<span class="badge">{{ item.status.value }}</span>
     {% else %}<span class="badge badge-accent">{{ item.status.value }}</span>{% endif %}
     <span class="spacer" style="flex:1"></span>
+    {% if export_targets %}
+    <a class="btn" href="/export?item={{ item.id }}">导出到平台</a>
+    {% endif %}
     <a class="btn" href="/sourcing/{{ item.id }}/edit">编辑</a>
     <form method="post" action="/sourcing/{{ item.id }}/delete" onsubmit="return confirm('确定删除这条采集记录吗？候选货源也会一起删除。')">
       <button class="btn btn-danger" type="submit">删除</button>
@@ -52,6 +55,12 @@
 
 <section class="card">
   <div class="card-head"><h2>以图搜图找货源</h2><span class="card-hint">在对应网站打开后，把找到的货源链接粘回下面</span></div>
+  {% if item.images %}
+  <p>
+    <a class="btn btn-primary" href="{{ search_1688_url }}" target="_blank" rel="noopener">1688 以图搜图</a>
+    <span class="text-muted">打开 1688 相似搜索页，在站内上传商品图（或用 1688 官方插件一键截图找同款 Ctrl+Shift+2）。1688 没有公开的图片直链入口，这个按钮只能打开搜图页，不能直接把图传过去。</span>
+  </p>
+  {% endif %}
   {% if search_links %}
   <div class="link-list">
     {% for link in search_links %}

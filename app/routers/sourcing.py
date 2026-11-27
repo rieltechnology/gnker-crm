@@ -17,17 +17,72 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import SourcingItem, SupplierCandidate
+from app.models.platform_export import (
+    FULFILLMENT_MODES,
+    PLATFORM_CURRENCIES,
+    TARGET_PLATFORMS,
+    SourcingPlatformPrice,
+    allowed_targets,
+)
 from app.models.sourcing import SourcingStatus
 from app.rendering import templates
 from app.routers.common import page_ctx, parse_decimal, parse_int
-from app.services.image_search import image_search_links
+from app.services import pricing as pricing_service
+from app.services.api_tokens import verify_token
+from app.services.image_search import image_search_1688_url, image_search_links
 from app.services.og_fetch import fetch_og
+from app.services.platform_export import get_price_row
 
 router = APIRouter(tags=["sourcing"])
 
 STATUSES = list(SourcingStatus)
-SOURCE_PLATFORMS = ["Walmart", "Amazon", "eBay", "AliExpress", "其他"]
+SOURCE_PLATFORMS = [
+    "Walmart", "Amazon", "Lazada", "OZON", "eBay", "Shopee", "AliExpress", "其他",
+]
 SUPPLIER_PLATFORMS = ["1688", "拼多多", "淘宝", "其他"]
+
+# Domain -> platform name, for the collector extension's auto-detection.
+DOMAIN_PLATFORMS = {
+    "walmart.com": "Walmart",
+    "amazon.com": "Amazon",
+    "amazon.co.uk": "Amazon",
+    "amazon.de": "Amazon",
+    "amazon.ca": "Amazon",
+    "amazon.com.au": "Amazon",
+    "amazon.co.jp": "Amazon",
+    "lazada.com": "Lazada",
+    "lazada.co.id": "Lazada",
+    "lazada.com.my": "Lazada",
+    "lazada.sg": "Lazada",
+    "lazada.com.ph": "Lazada",
+    "lazada.co.th": "Lazada",
+    "lazada.vn": "Lazada",
+    "ozon.ru": "OZON",
+    "ebay.com": "eBay",
+    "ebay.co.uk": "eBay",
+    "shopee.com": "Shopee",
+    "shopee.sg": "Shopee",
+    "shopee.com.my": "Shopee",
+    "shopee.co.id": "Shopee",
+    "shopee.ph": "Shopee",
+    "shopee.co.th": "Shopee",
+    "shopee.vn": "Shopee",
+    "aliexpress.com": "AliExpress",
+}
+
+
+def detect_platform(url: str) -> str:
+    """Guess the marketplace from a product URL's host ("" when unknown)."""
+    from urllib.parse import urlparse
+
+    try:
+        host = (urlparse(url or "").hostname or "").lower()
+    except ValueError:
+        return ""
+    for domain, platform in DOMAIN_PLATFORMS.items():
+        if host == domain or host.endswith("." + domain):
+            return platform
+    return ""
 
 
 def _serialize(item: SourcingItem) -> dict:
@@ -229,19 +284,47 @@ def detail_page(request: Request, item_id: int, db: Session = Depends(get_db)):
             search_links=image_search_links(
                 item.images[0] if item.images else "", item.title
             ),
+            search_1688_url=image_search_1688_url(item.title),
             supplier_platforms=SUPPLIER_PLATFORMS,
+            export_targets=allowed_targets(item.source_platform),
         ),
     )
 
 
 @router.get("/sourcing/{item_id}/edit")
 def edit_page(request: Request, item_id: int, db: Session = Depends(get_db)):
+    """Rich edit page (phase 4): product data + per-platform price table."""
     item = db.get(SourcingItem, item_id)
     if item is None:
         return RedirectResponse(url="/sourcing", status_code=303)
+    price_rows = {
+        p: get_price_row(db, item.id, p) for p in TARGET_PLATFORMS
+    }
+    breakdowns = {}
+    for platform, row in price_rows.items():
+        if (
+            row is not None
+            and row.price is not None
+            and item.cost_price is not None
+        ):
+            try:
+                breakdowns[platform] = pricing_service.calc_backward(
+                    db,
+                    price=float(row.price),
+                    cost=float(item.cost_price),
+                    fx_rate=float(row.fx_rate) if row.fx_rate is not None else None,
+                    cost_currency=item.cost_currency or "USD",
+                    target_currency=row.currency or "USD",
+                    platform=platform,
+                    category=item.category or "",
+                    fulfillment_mode=row.fulfillment_mode or "",
+                    shipping=float(row.shipping_estimate or 0),
+                )
+            except Exception:
+                breakdowns[platform] = None
     return templates.TemplateResponse(
         request,
-        "sourcing/form.html",
+        "sourcing/edit.html",
         page_ctx(
             request,
             "sourcing",
@@ -249,52 +332,85 @@ def edit_page(request: Request, item_id: int, db: Session = Depends(get_db)):
             statuses=STATUSES,
             source_platforms=SOURCE_PLATFORMS,
             supplier_platforms=SUPPLIER_PLATFORMS,
+            platforms=TARGET_PLATFORMS,
+            platform_currencies=PLATFORM_CURRENCIES,
+            fulfillment_modes=FULFILLMENT_MODES,
+            price_rows=price_rows,
+            breakdowns=breakdowns,
             error="",
         ),
     )
 
 
 @router.post("/sourcing/{item_id}/edit")
-def update_page(
-    item_id: int,
-    sku: str = Form(...),
-    title: str = Form(""),
-    source_platform: str = Form(""),
-    source_url: str = Form(""),
-    source_price: str = Form(""),
-    source_currency: str = Form("USD"),
-    image_urls: str = Form(""),
-    supplier_platform: str = Form(""),
-    supplier_url: str = Form(""),
-    supplier_price: str = Form(""),
-    supplier_currency: str = Form("USD"),
-    cost_price: str = Form(""),
-    cost_currency: str = Form("USD"),
-    status: str = Form(...),
-    notes: str = Form(""),
-    db: Session = Depends(get_db),
+async def update_page(
+    item_id: int, request: Request, db: Session = Depends(get_db)
 ):
+    """Save the rich edit page: product data + per-platform price rows."""
     item = db.get(SourcingItem, item_id)
     if item is None:
         return RedirectResponse(url="/sourcing", status_code=303)
-    item.sku = sku.strip()
-    item.title = title.strip()
-    item.source_platform = source_platform.strip()
-    item.source_url = source_url.strip()
-    item.source_price = parse_decimal(source_price)
-    item.source_currency = (source_currency or "USD").strip().upper()[:3]
-    item.images = _parse_images(image_urls)
-    item.supplier_platform = supplier_platform.strip()
-    item.supplier_url = supplier_url.strip()
-    item.supplier_price = parse_decimal(supplier_price)
-    item.supplier_currency = (supplier_currency or "USD").strip().upper()[:3]
-    item.cost_price = parse_decimal(cost_price)
-    item.cost_currency = (cost_currency or "USD").strip().upper()[:3]
+    form = await request.form()
+    item.sku = (form.get("sku") or item.sku).strip()
+    item.title = (form.get("title") or "").strip()
+    item.source_platform = (form.get("source_platform") or "").strip()
+    item.source_url = (form.get("source_url") or "").strip()
+    item.source_price = parse_decimal(form.get("source_price"))
+    item.source_currency = (form.get("source_currency") or "USD").strip().upper()[:3]
+    item.images = _parse_images(form.get("image_urls") or "")
+    item.supplier_platform = (form.get("supplier_platform") or "").strip()
+    item.supplier_url = (form.get("supplier_url") or "").strip()
+    item.supplier_price = parse_decimal(form.get("supplier_price"))
+    item.supplier_currency = (form.get("supplier_currency") or "USD").strip().upper()[:3]
+    item.cost_price = parse_decimal(form.get("cost_price"))
+    item.cost_currency = (form.get("cost_currency") or "USD").strip().upper()[:3]
+    item.description = (form.get("description") or "").strip()
+    item.brand = (form.get("brand") or "").strip()
+    item.category = (form.get("category") or "").strip()
+    item.gtin = (form.get("gtin") or "").strip()
+    item.weight_kg = parse_decimal(form.get("weight_kg"))
+    item.length_cm = parse_decimal(form.get("length_cm"))
+    item.width_cm = parse_decimal(form.get("width_cm"))
+    item.height_cm = parse_decimal(form.get("height_cm"))
+    item.country_of_origin = (form.get("country_of_origin") or "").strip()
+    item.name_ru = (form.get("name_ru") or "").strip()
+    item.highlights = (form.get("highlights") or "").strip()
+    item.box_contents = (form.get("box_contents") or "").strip()
+    bullets = []
+    for i in range(1, 6):
+        raw = (form.get(f"bullet_{i}") or "").strip()
+        if raw:
+            bullets.append(raw)
+    item.bullets = bullets
     try:
-        item.status = SourcingStatus(status)
+        item.status = SourcingStatus(form.get("status") or item.status.value)
     except ValueError:
         pass
-    item.notes = notes.strip()
+    item.notes = (form.get("notes") or "").strip()
+    # Per-platform price rows (one per target platform).
+    for platform in TARGET_PLATFORMS:
+        key = platform.lower()
+        prefix = f"price_{key}_"
+        if not any(k.startswith(prefix) for k in form.keys()):
+            continue
+        row = get_price_row(db, item.id, platform)
+        if row is None:
+            row = SourcingPlatformPrice(
+                sourcing_item_id=item.id,
+                platform=platform,
+                currency=PLATFORM_CURRENCIES.get(platform, "USD"),
+            )
+            db.add(row)
+        row.price = parse_decimal(form.get(prefix + "price"))
+        if form.get(prefix + "currency"):
+            row.currency = form.get(prefix + "currency").strip().upper()[:3]
+        row.quantity = parse_int(form.get(prefix + "quantity"), 1) or 1
+        row.shipping_estimate = parse_decimal(form.get(prefix + "shipping"))
+        row.fulfillment_mode = (form.get(prefix + "fulfillment") or "").strip()
+        row.target_margin_pct = parse_decimal(form.get(prefix + "margin"))
+        row.fx_rate = parse_decimal(form.get(prefix + "fx"))
+        row.old_price = parse_decimal(form.get(prefix + "old_price"))
+        db.add(row)
     db.commit()
     return RedirectResponse(url=f"/sourcing/{item.id}", status_code=303)
 
@@ -555,3 +671,89 @@ def api_set_best(item_id: int, candidate_id: int, db: Session = Depends(get_db))
     _set_best(db, item, candidate)
     db.commit()
     return _serialize(item)
+
+
+# ---- Collector extension API (token auth, no session cookie) ----
+# These two routes are public in main.py's AuthMiddleware on purpose: the
+# browser extension cannot hold a login cookie, so it authenticates with
+# an API token (Settings -> API 令牌） instead. Every other route still
+# requires a login.
+
+def _require_token(request: Request, db: Session):
+    """Verify the X-Api-Token header. Returns (token, error_response)."""
+    token = verify_token(db, request.headers.get("X-Api-Token"))
+    if token is None:
+        return None, JSONResponse(
+            {"error": "invalid or missing API token"}, status_code=401
+        )
+    return token, None
+
+
+@router.get("/api/collect/ping")
+def api_collect_ping(request: Request, db: Session = Depends(get_db)):
+    """Token check for the extension's test-connection button."""
+    token, error = _require_token(request, db)
+    if error is not None:
+        return error
+    return {"ok": True, "user": token.user.email if token.user else ""}
+
+
+@router.post("/api/sourcing/collect", status_code=201)
+async def api_collect(request: Request, db: Session = Depends(get_db)):
+    """Create a sourcing item from the collector extension.
+
+    Body: {title, price, currency, image_urls[], url, platform?, sku?}.
+    The platform is auto-detected from the URL when not given. Collecting
+    the same product URL twice returns the existing item instead of a
+    duplicate (200, "existing": true).
+    """
+    token, error = _require_token(request, db)
+    if error is not None:
+        return error
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"error": "invalid JSON body"}, status_code=400)
+    url = (payload.get("url") or "").strip()
+    if not url:
+        return JSONResponse({"error": "url is required"}, status_code=400)
+    existing = (
+        db.query(SourcingItem).filter(SourcingItem.source_url == url).first()
+    )
+    if existing is not None:
+        # The item already exists: 200 (not the route's default 201,
+        # which means "created") with the existing record.
+        return JSONResponse(
+            content={**_serialize(existing), "existing": True},
+            status_code=200,
+        )
+    import secrets as _secrets
+
+    platform = (payload.get("platform") or "").strip() or detect_platform(url)
+    sku = (payload.get("sku") or "").strip()
+    if not sku:
+        suffix = _secrets.token_hex(3).upper()
+        code = (platform or "SRC")[:3].upper()
+        sku = f"SRC-{code}-{suffix}"
+        while db.query(SourcingItem).filter(SourcingItem.sku == sku).first():
+            sku = f"SRC-{code}-{_secrets.token_hex(3).upper()}"
+    elif db.query(SourcingItem).filter(SourcingItem.sku == sku).first():
+        return JSONResponse({"error": "sku already exists"}, status_code=400)
+    images = payload.get("image_urls") or []
+    if isinstance(images, str):
+        images = _parse_images(images)
+    item = SourcingItem(
+        sku=sku,
+        title=(payload.get("title") or "").strip(),
+        source_platform=platform,
+        source_url=url,
+        source_price=parse_decimal(payload.get("price")),
+        source_currency=(payload.get("currency") or "USD").strip().upper()[:3],
+        status=SourcingStatus.PENDING,
+        notes="由采集插件创建。",
+    )
+    item.images = [str(u) for u in images if u][:10]
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return {**_serialize(item), "existing": False}

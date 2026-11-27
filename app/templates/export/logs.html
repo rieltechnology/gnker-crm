@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+
+{% block title %}导出记录 · {{ app_name }}{% endblock %}
+{% block page_title %}导出记录{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>最近 200 次导出（每件商品一条）</h2><span class="card-hint"><a href="/export">去导出</a></span></div>
+  {% if logs %}
+  <table class="table">
+    <thead><tr><th>时间</th><th>SKU</th><th>来源平台</th><th>目标平台</th><th>格式</th></tr></thead>
+    <tbody>
+      {% for log in logs %}
+      <tr>
+        <td>{{ log.created_at.strftime("%Y-%m-%d %H:%M") if log.created_at else "—" }}</td>
+        <td><span class="mono">{{ log.sku }}</span></td>
+        <td>{{ log.source_platform or "—" }}</td>
+        <td><strong>{{ log.target_platform }}</strong></td>
+        <td>{{ log.file_format }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有导出记录。</p>
+  {% endif %}
+  <p class="text-muted">导出记录只记“谁导了什么”，不存文件内容。同平台转同平台的尝试会被拒绝，不会留在这里。</p>
+</section>
+{% endblock %}

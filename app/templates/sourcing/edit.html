@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+
+{% block title %}编辑 {{ item.sku }} · {{ app_name }}{% endblock %}
+{% block page_title %}编辑采集商品{% endblock %}
+
+{% block content %}
+<section class="card form-card">
+  <div class="card-head"><h2>商品资料</h2><span class="card-hint"><a href="/sourcing/{{ item.id }}">返回详情</a></span></div>
+  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/sourcing/{{ item.id }}/edit" id="edit-form">
+    <div class="form-grid">
+      <div class="field">
+        <label>SKU <span class="req">*</span></label>
+        <input type="text" name="sku" required value="{{ item.sku }}">
+      </div>
+      <div class="field">
+        <label>状态</label>
+        <select name="status">
+          {% for s in statuses %}
+          <option value="{{ s.value }}" {% if item.status == s %}selected{% endif %}>{{ s.value }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field full">
+        <label>来源商品链接</label>
+        <input type="text" name="source_url" value="{{ item.source_url }}">
+      </div>
+      <div class="field">
+        <label>来源平台</label>
+        <select name="source_platform">
+          <option value="">— 未指定 —</option>
+          {% for p in source_platforms %}
+          <option value="{{ p }}" {% if item.source_platform == p %}selected{% endif %}>{{ p }}</option>
+          {% endfor %}
+        </select>
+        <span class="hint">来源平台决定了导出时不能转回哪个平台。</span>
+      </div>
+      <div class="field">
+        <label>标题</label>
+        <input type="text" name="title" id="title-input" value="{{ item.title }}">
+      </div>
+      <div class="field full">
+        <label>商品描述（导出用）</label>
+        <textarea name="description" placeholder="卖点概述，亚马逊限 2000 字符">{{ item.description }}</textarea>
+      </div>
+      <div class="field"><label>品牌</label><input type="text" name="brand" value="{{ item.brand }}" placeholder="无品牌时导出填 Unbranded"></div>
+      <div class="field"><label>类目</label><input type="text" name="category" value="{{ item.category }}" placeholder="如：服装 / 电子；导出时可再指定"></div>
+      <div class="field"><label>GTIN / 条码</label><input type="text" name="gtin" value="{{ item.gtin }}" placeholder="UPC / EAN / GTIN"></div>
+      <div class="field"><label>原产国</label><input type="text" name="country_of_origin" value="{{ item.country_of_origin }}" placeholder="如 China"></div>
+      <div class="field"><label>俄语标题（OZON）</label><input type="text" name="name_ru" value="{{ item.name_ru }}" placeholder="人工填写，不自动翻译"></div>
+      <div class="field"><label>来源价格</label><input type="number" step="0.01" min="0" name="source_price" value="{{ item.source_price if item.source_price is not none else '' }}"></div>
+      <div class="field"><label>来源货币</label><input type="text" name="source_currency" maxlength="3" value="{{ item.source_currency or 'USD' }}"></div>
+      <div class="field full">
+        <label>商品图片链接（每行一个，第一张是主图；可增删、调顺序）</label>
+        <textarea name="image_urls" rows="4">{{ "\n".join(item.images) }}</textarea>
+      </div>
+      <div class="field"><label>重量（公斤）</label><input type="number" step="0.001" min="0" name="weight_kg" value="{{ item.weight_kg if item.weight_kg is not none else '' }}"></div>
+      <div class="field"><label>长（cm）</label><input type="number" step="0.1" min="0" name="length_cm" value="{{ item.length_cm if item.length_cm is not none else '' }}"></div>
+      <div class="field"><label>宽（cm）</label><input type="number" step="0.1" min="0" name="width_cm" value="{{ item.width_cm if item.width_cm is not none else '' }}"></div>
+      <div class="field"><label>高（cm）</label><input type="number" step="0.1" min="0" name="height_cm" value="{{ item.height_cm if item.height_cm is not none else '' }}"></div>
+      <div class="field full"><label>要点 Highlights（Lazada 必填）</label><textarea name="highlights" placeholder="每行一个要点">{{ item.highlights }}</textarea></div>
+      <div class="field full"><label>What's in the box（Lazada 必填）</label><textarea name="box_contents" placeholder="写明买家会收到什么">{{ item.box_contents }}</textarea></div>
+      {% for i in range(1, 6) %}
+      <div class="field"><label>卖点 {{ i }}（亚马逊）</label><input type="text" name="bullet_{{ i }}" value="{{ item.bullets[i-1] if item.bullets|length >= i else '' }}"></div>
+      {% endfor %}
+      <div class="field">
+        <label>最优货源平台</label>
+        <select name="supplier_platform">
+          <option value="">— 未指定 —</option>
+          {% for p in supplier_platforms %}
+          <option value="{{ p }}" {% if item.supplier_platform == p %}selected{% endif %}>{{ p }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field"><label>最优货源链接</label><input type="text" name="supplier_url" value="{{ item.supplier_url }}"></div>
+      <div class="field"><label>货源价格</label><input type="number" step="0.01" min="0" name="supplier_price" value="{{ item.supplier_price if item.supplier_price is not none else '' }}"></div>
+      <div class="field"><label>货源货币</label><input type="text" name="supplier_currency" maxlength="3" value="{{ item.supplier_currency or 'USD' }}"></div>
+      <div class="field">
+        <label>采购成本价 <span class="req">*</span></label>
+        <input type="number" step="0.01" min="0" name="cost_price" id="cost-price" value="{{ item.cost_price if item.cost_price is not none else '' }}" placeholder="实际谈下来的采购成本，定价用它算">
+      </div>
+      <div class="field"><label>成本货币</label><input type="text" name="cost_currency" id="cost-currency" maxlength="3" value="{{ item.cost_currency or 'USD' }}"></div>
+      <div class="field full"><label>备注</label><textarea name="notes">{{ item.notes }}</textarea></div>
+    </div>
+
+    <div class="card-head" style="margin-top:24px"><h2>分平台售价表</h2><span class="card-hint">建议价由计算器按成本 + 平台费率 + 目标利润率算出，可以改；保存后导出就用这里的价格</span></div>
+    <p class="text-muted">汇率请手动填（成本币种 → 售价币种）。OZON / Lazada 的运费是估算输入项，不是固定值。</p>
+    {% for platform in platforms %}
+    {% set row = price_rows[platform] %}
+    {% set key = platform.lower() %}
+    {% set is_source = (item.source_platform == platform) %}
+    <section class="card" style="margin-top:12px" data-platform="{{ platform }}">
+      <div class="card-head">
+        <h2>{{ platform }}</h2>
+        {% if is_source %}<span class="badge badge-warn">来源平台，仅作参考，不可导出到 {{ platform }}</span>{% endif %}
+        <span class="spacer" style="flex:1"></span>
+        <button class="btn btn-sm suggest-btn" type="button" data-platform="{{ platform }}">算建议价</button>
+        <button class="btn btn-sm profit-btn" type="button" data-platform="{{ platform }}">按现价算利润</button>
+      </div>
+      <div class="form-grid">
+        <div class="field"><label>售价</label><input type="number" step="0.01" min="0" id="pf-{{ key }}-price" name="price_{{ key }}_price" value="{{ row.price if row and row.price is not none else '' }}"></div>
+        <div class="field"><label>货币</label><input type="text" id="pf-{{ key }}-currency" name="price_{{ key }}_currency" maxlength="3" value="{{ row.currency if row else platform_currencies[platform] }}"></div>
+        <div class="field"><label>库存数量</label><input type="number" step="1" min="0" name="price_{{ key }}_quantity" value="{{ row.quantity if row else 1 }}"></div>
+        <div class="field"><label>运费估算</label><input type="number" step="0.01" min="0" id="pf-{{ key }}-shipping" name="price_{{ key }}_shipping" value="{{ row.shipping_estimate if row and row.shipping_estimate is not none else '' }}"></div>
+        <div class="field">
+          <label>履约方式</label>
+          <select id="pf-{{ key }}-fulfillment" name="price_{{ key }}_fulfillment">
+            <option value="">—</option>
+            {% for mode in fulfillment_modes[platform] %}
+            <option value="{{ mode }}" {% if row and row.fulfillment_mode == mode %}selected{% endif %}>{{ mode }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field"><label>目标利润率 %</label><input type="number" step="0.1" min="0" max="95" id="pf-{{ key }}-margin" name="price_{{ key }}_margin" value="{{ row.target_margin_pct if row and row.target_margin_pct is not none else 30 }}"></div>
+        <div class="field"><label>汇率</label><input type="number" step="0.000001" min="0" id="pf-{{ key }}-fx" name="price_{{ key }}_fx" value="{{ row.fx_rate if row and row.fx_rate is not none else '' }}"></div>
+        <div class="field"><label>划线价（OZON old_price）</label><input type="number" step="0.01" min="0" name="price_{{ key }}_old_price" value="{{ row.old_price if row and row.old_price is not none else '' }}"></div>
+      </div>
+      <div class="calc-result" id="calc-{{ key }}">
+        {% set b = breakdowns[platform] %}
+        {% if b %}
+        售价 {{ b.currency }} {{ "%.2f"|format(b.price) }} · 成本 {{ "%.2f"|format(b.cost) }} ·
+        佣金 {{ "%.2f"|format(b.commission) }}（{{ b.commission_pct }}%）· 交易费 {{ "%.2f"|format(b.transaction_fee) }} ·
+        履约 {{ "%.2f"|format(b.fulfillment_fee) }} · 运费 {{ "%.2f"|format(b.shipping) }} ·
+        净利润 {{ "%.2f"|format(b.net_profit) }}{% if b.margin_pct is not none %}（{{ b.margin_pct }}%）{% endif %}
+        {% for w in b.warnings %}<br><span class="text-muted">· {{ w }}</span>{% endfor %}
+        {% else %}
+        <span class="text-muted">填好成本价和售价后点“按现价算利润”，或填目标利润率点“算建议价”。</span>
+        {% endif %}
+      </div>
+    </section>
+    {% endfor %}
+
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存</button>
+      <a class="btn" href="/sourcing/{{ item.id }}">取消</a>
+    </div>
+  </form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/pricing.js"></script>
+{% endblock %}

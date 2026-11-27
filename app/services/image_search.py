@@ -12,12 +12,6 @@ from urllib.parse import quote_plus
 
 
 def image_search_links(image_url: str, keywords: str = "") -> list:
-    """Build the list of "search by this image" links for a sourcing item.
-
-    Each entry: {"name", "url", "kind", "note"} where kind is "image"
-    (the link carries the image) or "keyword" (the link carries keywords
-    and the user uploads the image on that site).
-    """
     links = []
     if image_url:
         encoded = quote_plus(image_url)
@@ -65,3 +59,18 @@ def image_search_links(image_url: str, keywords: str = "") -> list:
             }
         )
     return links
+
+
+def image_search_1688_url(keywords: str = "") -> str:
+    """The 1688 image-search entry page (phase 4).
+
+    1688 has no stable public image-URL entry point: its image search
+    ("拍立淘") needs an upload inside the site (or the official 1688
+    plugin's screenshot search). So this returns the similar-search page
+    itself, with the keywords attached when known — the user uploads the
+    product photo there. The detail page labels this honestly.
+    """
+    base = "https://s.1688.com/selloffer/similar_search.htm"
+    if keywords:
+        return f"{base}?keywords={quote_plus(keywords)}"
+    return base

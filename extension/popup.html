@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>GNKER 采集助手</title>
+  <style>
+    body { font-family: system-ui, sans-serif; width: 280px; margin: 0; padding: 16px; color: #1f2937; }
+    h1 { font-size: 16px; margin: 0 0 4px; }
+    .muted { color: #6b7280; font-size: 13px; margin: 0 0 12px; }
+    button { display: block; width: 100%; margin-top: 8px; padding: 10px; border: 0; border-radius: 8px; font-size: 14px; cursor: pointer; background: #4f46e5; color: #fff; }
+    button.secondary { background: #e5e7eb; color: #111827; }
+    #status { margin-top: 12px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h1>GNKER 采集助手</h1>
+  <p class="muted" id="crm-line">未设置 CRM 地址</p>
+  <button id="collect-now" type="button">采集当前页商品</button>
+  <button id="open-panel" class="secondary" type="button">打开 CRM 侧边栏</button>
+  <button id="open-crm" class="secondary" type="button">在新标签页打开 CRM</button>
+  <button id="open-options" class="secondary" type="button">设置</button>
+  <p id="status"></p>
+  <script src="popup.js"></script>
+</body>
+</html>

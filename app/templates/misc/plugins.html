@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}采集插件 · {{ app_name }}{% endblock %}
+{% block page_title %}采集插件{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>GNKER 采集助手（我们自己的插件）</h2></div>
+  <p class="text-muted">
+    在 Walmart、亚马逊、Lazada、OZON、eBay、Shopee、速卖通的商品页上点“采到 CRM”，
+    标题、价格、图片和链接就直接进货源采集列表，来源平台自动识别；侧边栏里还能直接打开 CRM 的货源列表，
+    在 1688 页面上找货源时不用切标签页。
+  </p>
+  <p><a class="btn btn-primary" href="/plugins/download/gnker-collector.zip">下载采集插件（zip）</a></p>
+  <h3>安装步骤（Chrome，开发者模式加载，未上架应用店）</h3>
+  <ol>
+    <li>下载上面的 zip，解压到一个固定文件夹（不要删，Chrome 要一直读它）。</li>
+    <li>打开 <code>chrome://extensions</code>，右上角打开“开发者模式”。</li>
+    <li>点“加载已解压的扩展程序”，选刚才解压的文件夹。</li>
+    <li>点浏览器工具栏的插件图标 → “设置”，填两项：
+      <ul>
+        <li>CRM 地址：<code class="mono">https://crm-preview.gnker.com</code></li>
+        <li>API 令牌：去<a href="/settings/api-tokens">设置 → API 令牌</a>新建一个，创建时显示一次，复制过来。</li>
+      </ul>
+      点“保存并测试连接”，显示成功即可。
+    </li>
+    <li>打开任意支持平台的商品页，点右下角“采到 CRM”即可；点工具栏图标可打开 CRM 侧边栏。</li>
+  </ol>
+  <p class="text-muted">插件源码在仓库的 extension/ 目录里。插件只读商品页的标题、价格、图片和链接并发到你自己的 CRM，不收集其他浏览数据。</p>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>1688 官方采购助手插件</h2></div>
+  <p class="text-muted">
+    1688 官方插件（v1.2.4）负责“以图搜图找货源”那一步：在任意商品页截图找同款（Ctrl+Shift+2）、
+    右键图片搜同款，在 1688 商品详情页显示供应商面板，还能绑定 OZON、Shopee、速卖通、TikTok 的卖家店铺。
+    CRM 不能直接和它通信（它只允许 1688.com 连接），结合方式是：CRM 里点“1688 以图搜图”跳到 1688 搜图页，
+    在站内用官方插件挑供应商，把链接贴回 CRM。
+  </p>
+  <h3>安装</h3>
+  <ol>
+    <li>去 1688 官网或 Chrome 应用店搜“1688 采购助手”安装（官方插件）。</li>
+    <li>装好后在任意商品图上右键，或按 Ctrl+Shift+2 截图，即可在 1688 找同款。</li>
+    <li>在 1688 找到供应商后，把链接粘到 CRM 货源详情页的“候选货源”里，点“设为最优”，再填采购成本价。</li>
+  </ol>
+  <p class="text-muted">工作台里嵌不了真浏览器（1688 禁 iframe 嵌入，插件也只能装在电脑的 Chrome 里），所以用“插件 + 侧边栏 CRM”这个组合代替。</p>
+</section>
+{% endblock %}

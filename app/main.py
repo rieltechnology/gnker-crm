@@ -3,9 +3,11 @@
 Serves the workbench pages (Jinja2) and the JSON APIs. Static assets are
 plain CSS/JS with Chart.js loaded from a CDN — no Node build step.
 
-Every route except /login, /setup, /health, /auth/google/callback and
-/static requires a signed session cookie (see app/services/sessions.py).
-Unauthenticated page visits redirect to /login; API calls get a 401.
+Every route except /login, /setup, /health, /auth/google/callback,
+/api/sourcing/collect and /api/collect/ping (token-authenticated collector
+endpoints) and /static requires a signed session cookie (see
+app/services/sessions.py). Unauthenticated page visits redirect to /login;
+API calls get a 401.
 """
 
 from pathlib import Path
@@ -16,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api import dashboard as dashboard_api
-from app.config import settings
+from app.config import settings as app_settings
 from app.database import SessionLocal
 from app.rendering import templates
 from app.routers import (
@@ -28,10 +30,12 @@ from app.routers import (
     misc,
     opportunities,
     people,
+    platform_export,
     products,
     quotes,
     reports,
     samples,
+    settings,
     sourcing,
     tasks,
 )
@@ -39,11 +43,12 @@ from app.services.auth import current_user_from_request
 
 BASE_DIR = Path(__file__).resolve().parent
 
-app = FastAPI(title=settings.app_name)
+app = FastAPI(title=app_settings.app_name)
 
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
-PUBLIC_PATHS = {"/login", "/setup", "/health", "/auth/google/callback"}
+PUBLIC_PATHS = {"/login", "/setup", "/health", "/auth/google/callback",
+                 "/api/sourcing/collect", "/api/collect/ping"}
 PUBLIC_PREFIXES = ("/static",)
 
 
@@ -83,6 +88,8 @@ for module in (
     sourcing,
     products,
     reports,
+    platform_export,
+    settings,
     mail,
     misc,
 ):
@@ -91,7 +98,7 @@ for module in (
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "app": settings.app_name}
+    return {"status": "ok", "app": app_settings.app_name}
 
 
 @app.get("/")
@@ -105,8 +112,8 @@ def dashboard_page(request: Request):
         request,
         "dashboard.html",
         {
-            "company_name": settings.company_name,
-            "app_name": settings.app_name,
+            "company_name": app_settings.company_name,
+            "app_name": app_settings.app_name,
             "active": "dashboard",
             "current_user": getattr(request.state, "user", None),
         },

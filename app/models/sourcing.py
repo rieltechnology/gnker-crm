@@ -55,6 +55,26 @@ class SourcingItem(Base):
     # Product images, stored as a JSON array of URLs in a Text column.
     image_urls: Mapped[str] = mapped_column(Text, default="[]")
 
+    # Editable product data for platform export (phase 4). All blank by
+    # default — the export flow asks the user to fill what is missing
+    # instead of inventing values.
+    description: Mapped[str] = mapped_column(Text, default="")
+    brand: Mapped[str] = mapped_column(String(200), default="")
+    category: Mapped[str] = mapped_column(String(200), default="")
+    gtin: Mapped[str] = mapped_column(String(50), default="")
+    weight_kg: Mapped[float | None] = mapped_column(Numeric(10, 3))
+    length_cm: Mapped[float | None] = mapped_column(Numeric(10, 2))
+    width_cm: Mapped[float | None] = mapped_column(Numeric(10, 2))
+    height_cm: Mapped[float | None] = mapped_column(Numeric(10, 2))
+    country_of_origin: Mapped[str] = mapped_column(String(100), default="")
+    # Russian title for OZON (filled by a human — never auto-translated).
+    name_ru: Mapped[str] = mapped_column(String(500), default="")
+    # Feature bullets (Amazon bullet_point1-5), stored as a JSON array.
+    bullets_json: Mapped[str] = mapped_column(Text, default="[]")
+    # Lazada compulsory text blocks.
+    highlights: Mapped[str] = mapped_column(Text, default="")
+    box_contents: Mapped[str] = mapped_column(Text, default="")
+
     # The chosen supplier (the purchase side) — filled once the best
     # candidate is picked.
     supplier_platform: Mapped[str] = mapped_column(String(50), default="")
@@ -93,6 +113,19 @@ class SourcingItem(Base):
     @images.setter
     def images(self, value: list) -> None:
         self.image_urls = json.dumps([str(v) for v in value if v])
+
+    @property
+    def bullets(self) -> list:
+        """Amazon feature bullets as a list (up to 5)."""
+        try:
+            parsed = json.loads(self.bullets_json or "[]")
+            return parsed if isinstance(parsed, list) else []
+        except (ValueError, TypeError):
+            return []
+
+    @bullets.setter
+    def bullets(self, value: list) -> None:
+        self.bullets_json = json.dumps([str(v) for v in value if v][:5])
 
     @property
     def best_candidate(self) -> "SupplierCandidate | None":

@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+
+{% block title %}API 令牌 · {{ app_name }}{% endblock %}
+{% block page_title %}API 令牌{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>采集插件用的令牌</h2></div>
+  <p class="text-muted">
+    浏览器采集插件凭令牌把商品发到 CRM。令牌只属于你这个账号，原始值只在创建时显示一次，
+    之后再也看不到——请当时就复制到插件的设置里。泄露了就点“吊销”，再建一个新的。
+  </p>
+  {% if new_token %}
+  <div class="alert">
+    新令牌已创建，只显示这一次，请立即复制到插件设置里：<br>
+    <code class="mono">{{ new_token }}</code>
+  </div>
+  {% endif %}
+  {% if tokens %}
+  <table class="table">
+    <thead><tr><th>名称</th><th>前缀</th><th>创建时间</th><th>最近使用</th><th>状态</th><th></th></tr></thead>
+    <tbody>
+      {% for t in tokens %}
+      <tr>
+        <td>{{ t.name }}</td>
+        <td><span class="mono">{{ t.prefix }}…</span></td>
+        <td>{{ t.created_at.strftime("%Y-%m-%d %H:%M") if t.created_at else "—" }}</td>
+        <td>{{ t.last_used_at.strftime("%Y-%m-%d %H:%M") if t.last_used_at else "未用过" }}</td>
+        <td>{{ "已吊销" if t.revoked else "有效" }}</td>
+        <td>
+          {% if not t.revoked %}
+          <form method="post" action="/settings/api-tokens/{{ t.id }}/revoke" style="display:inline" onsubmit="return confirm('确定吊销这个令牌吗？插件将立即无法使用它。')">
+            <button class="btn btn-sm" type="submit">吊销</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有令牌。</p>
+  {% endif %}
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>新建令牌</h2></div>
+  <form method="post" action="/settings/api-tokens/new">
+    <div class="form-grid">
+      <div class="field">
+        <label>名称</label>
+        <input type="text" name="name" placeholder="如：我的 Chrome 采集插件" value="采集插件">
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">创建令牌</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

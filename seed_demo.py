@@ -26,6 +26,7 @@ from app.models import (  # noqa: E402
     Quote,
     QuoteLineItem,
     Sample,
+    SourcingPlatformPrice,
 )
 from app.models.note import NoteType  # noqa: E402
 from app.models.opportunity import OpportunityStage  # noqa: E402
@@ -211,6 +212,21 @@ def main() -> None:
                 currency="USD",
                 note="Fictional demo supplier link.",
                 is_best=True,
+            )
+        )
+        # Fictional per-platform price rows (phase 4): DEMO-001 was
+        # collected from "Demo Store", so it may export to any platform.
+        db.add(
+            SourcingPlatformPrice(
+                sourcing_item_id=item1.id,
+                platform="Walmart",
+                price=24.99,
+                currency="USD",
+                quantity=10,
+                shipping_estimate=2.50,
+                fulfillment_mode="自发",
+                target_margin_pct=30,
+                fx_rate=1.0,
             )
         )
         db.commit()

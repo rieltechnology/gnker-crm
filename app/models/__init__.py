@@ -10,6 +10,12 @@ from app.models.person import Person  # noqa: F401
 from app.models.product import Product  # noqa: F401
 from app.models.quote import Quote, QuoteLineItem  # noqa: F401
 from app.models.sample import Sample  # noqa: F401
+from app.models.platform_export import (  # noqa: F401
+    ApiToken,
+    ExportLog,
+    FeeRate,
+    SourcingPlatformPrice,
+)
 from app.models.sourcing import SourcingItem, SupplierCandidate  # noqa: F401
 from app.models.task import Task  # noqa: F401
 from app.models.user import User, UserRole  # noqa: F401
@@ -33,4 +39,8 @@ __all__ = [
     "ExternalLinkPlatform",
     "SourcingItem",
     "SupplierCandidate",
+    "ApiToken",
+    "FeeRate",
+    "SourcingPlatformPrice",
+    "ExportLog",
 ]

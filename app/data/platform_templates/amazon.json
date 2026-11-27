@@ -1,0 +1,170 @@
+{
+  "columns": [
+    {
+      "header": "item_sku",
+      "key": "item_sku",
+      "max_length": 40,
+      "note": "唯一且永不复用",
+      "required": true,
+      "source": "item:sku"
+    },
+    {
+      "header": "external_product_id",
+      "key": "external_product_id",
+      "note": "UPC/EAN/GTIN 条码，新 ASIN 必填",
+      "required": true,
+      "source": "item:gtin"
+    },
+    {
+      "header": "external_product_id_type",
+      "key": "external_product_id_type",
+      "note": "ASIN=1、ISBN=2、UPC=3、EAN=4、GTIN=5",
+      "required": true,
+      "source": "item:gtin_type_code"
+    },
+    {
+      "header": "feed_product_type",
+      "key": "feed_product_type",
+      "note": "产品类型代码，取 Valid Values",
+      "required": true,
+      "source": "category"
+    },
+    {
+      "header": "item_name",
+      "key": "item_name",
+      "max_length": 200,
+      "note": "标题，限 200 字符",
+      "required": true,
+      "source": "item:title"
+    },
+    {
+      "header": "brand_name",
+      "key": "brand_name",
+      "note": "品牌",
+      "required": true,
+      "source": "item:brand"
+    },
+    {
+      "header": "product_description",
+      "key": "product_description",
+      "max_length": 2000,
+      "note": "描述，限 2000 字符",
+      "required": true,
+      "source": "item:description"
+    },
+    {
+      "header": "bullet_point1",
+      "key": "bullet_point1",
+      "required": false,
+      "source": "item:bullet_1"
+    },
+    {
+      "header": "bullet_point2",
+      "key": "bullet_point2",
+      "required": false,
+      "source": "item:bullet_2"
+    },
+    {
+      "header": "bullet_point3",
+      "key": "bullet_point3",
+      "required": false,
+      "source": "item:bullet_3"
+    },
+    {
+      "header": "bullet_point4",
+      "key": "bullet_point4",
+      "required": false,
+      "source": "item:bullet_4"
+    },
+    {
+      "header": "bullet_point5",
+      "key": "bullet_point5",
+      "required": false,
+      "source": "item:bullet_5"
+    },
+    {
+      "header": "standard_price",
+      "key": "standard_price",
+      "note": "纯数字，不带 $ 符号",
+      "required": true,
+      "source": "price:price",
+      "type": "number"
+    },
+    {
+      "header": "quantity",
+      "key": "quantity",
+      "note": "自发货必填；FBA 可留空",
+      "required": true,
+      "source": "price:quantity",
+      "type": "integer"
+    },
+    {
+      "header": "condition_type",
+      "key": "condition_type",
+      "note": "固定 New",
+      "required": true,
+      "source": "const:New"
+    },
+    {
+      "header": "main_image_url",
+      "key": "main_image_url",
+      "note": "公开 HTTPS 主图",
+      "required": true,
+      "source": "image:0"
+    },
+    {
+      "header": "other_image_url1",
+      "key": "other_image_url1",
+      "required": false,
+      "source": "image:1"
+    },
+    {
+      "header": "other_image_url2",
+      "key": "other_image_url2",
+      "required": false,
+      "source": "image:2"
+    },
+    {
+      "header": "other_image_url3",
+      "key": "other_image_url3",
+      "required": false,
+      "source": "image:3"
+    },
+    {
+      "header": "other_image_url4",
+      "key": "other_image_url4",
+      "required": false,
+      "source": "image:4"
+    },
+    {
+      "header": "generic_keywords",
+      "key": "generic_keywords",
+      "note": "后台搜索词，限 250 字节",
+      "required": false,
+      "source": "const:"
+    },
+    {
+      "header": "update_delete",
+      "key": "update_delete",
+      "note": "固定 Update",
+      "required": true,
+      "source": "const:Update"
+    }
+  ],
+  "currency": "USD",
+  "data_starts_row": 3,
+  "delimiter": "\t",
+  "effective_date": "2026-11-28",
+  "format": "txt",
+  "header_rows": 2,
+  "notes": [
+    "文件为制表符分隔的 .txt，CSV 直接传不行；第 1 行列名、第 2 行为必填/选填提示，数据从第 3 行起（官方模板第 3 行为示例行，本文件省略了示例行）。",
+    "标题限 200 字符；品牌须与品牌备案一致；feed_product_type 必须取 Valid Values 里的值，不可自造。",
+    "external_product_id_type 代码：ASIN=1、ISBN=2、UPC=3、EAN=4、GTIN=5，由条码长度推断。",
+    "已有 ASIN 的上架可用 Inventory Loader（9 列），本模板针对新 ASIN。"
+  ],
+  "platform": "Amazon",
+  "platform_cn": "亚马逊",
+  "source": "Amazon Seller Central 官方口径：Catalogue → Add products via upload → Download a spreadsheet，按 product type 下模板（2026-11-28 查证）。模板按类目出，列会随平台更新；首次使用请与卖家后台现下载的模板对一遍列名。",
+  "version": "2026-11-28"
+}

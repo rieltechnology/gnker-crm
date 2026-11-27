@@ -5,9 +5,11 @@
 
 {% block content %}
 <section class="card">
-  <div class="card-head"><h2>账号列表</h2></div>
+  <div class="card-head"><h2>账号列表</h2><span class="card-hint"><a href="/account/password">修改自己的密码</a></span></div>
+  {% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+  {% if success %}<div class="alert alert-info">{{ success }}</div>{% endif %}
   <table class="table">
-    <thead><tr><th>邮箱</th><th>显示名</th><th>角色</th><th>状态</th><th></th></tr></thead>
+    <thead><tr><th>邮箱</th><th>显示名</th><th>角色</th><th>状态</th><th>重置密码</th><th></th></tr></thead>
     <tbody>
       {% for u in users %}
       <tr>
@@ -17,6 +19,16 @@
         <td>{{ "启用" if u.is_active else "已停用" }}</td>
         <td>
           {% if current_user and u.id != current_user.id %}
+          <form method="post" action="/users/{{ u.id }}/reset-password" style="display:flex;gap:6px" onsubmit="return confirm('确定把 {{ u.email }} 的密码重置为输入的新密码吗？')">
+            <input type="password" name="password" required minlength="8" placeholder="新密码（≥8 位）" style="width:150px">
+            <button class="btn btn-sm" type="submit">重置</button>
+          </form>
+          {% else %}
+          <span class="text-muted">自己的密码请用右上角“修改密码”</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if current_user and u.id != current_user.id %}
           <form method="post" action="/users/{{ u.id }}/toggle" style="display:inline">
             <button class="btn btn-sm" type="submit">{{ "停用" if u.is_active else "启用" }}</button>
           </form>
@@ -24,7 +36,7 @@
         </td>
       </tr>
       {% else %}
-      <tr><td colspan="5" class="empty">暂无账号</td></tr>
+      <tr><td colspan="6" class="empty">暂无账号</td></tr>
       {% endfor %}
     </tbody>
   </table>

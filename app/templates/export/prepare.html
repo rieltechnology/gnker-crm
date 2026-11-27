@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+
+{% block title %}补全资料 · {{ app_name }}{% endblock %}
+{% block page_title %}补全资料并生成文件{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>导出到 {{ target }}（{{ template.platform_cn }}，{{ template.format }}）</h2></div>
+  <p class="text-muted">模板版本 {{ template.version }}。{{ allowed_targets_note }}</p>
+  <p class="text-muted">{{ template.source }}</p>
+  {% if errors %}
+  <div class="alert">
+    生成失败，请补全以下内容后重试：<br>
+    {% for e in errors %}· {{ e }}<br>{% endfor %}
+  </div>
+  {% endif %}
+  <form method="post" action="/export/build">
+    <input type="hidden" name="target" value="{{ target }}">
+    <input type="hidden" name="category" value="{{ category }}">
+    <input type="hidden" name="tax_code" value="{{ tax_code }}">
+
+    {% for entry in entries %}
+    {% set item = entry.item %}
+    <input type="hidden" name="item_ids" value="{{ item.id }}">
+    <section class="card" style="margin-top:16px">
+      <div class="card-head">
+        <h2>{{ item.title or "（未命名）" }} <span class="mono">{{ item.sku }}</span></h2>
+        {% if entry.blocked %}
+        <span class="badge badge-danger">来源平台就是 {{ target }}，按规则不导出</span>
+        {% elif entry.missing %}
+        <span class="badge badge-warn">缺 {{ entry.missing | length }} 项必填</span>
+        {% else %}
+        <span class="badge badge-ok">资料齐全</span>
+        {% endif %}
+      </div>
+      <dl class="kv">
+        <dt>来源平台</dt><dd>{{ item.source_platform or "—" }}</dd>
+        <dt>采购成本价</dt><dd>{% if item.cost_price is not none %}{{ item.cost_currency }} {{ "%.2f"|format(item.cost_price) }}{% else %}—（未填，定价算不出）{% endif %}</dd>
+        {% if entry.breakdown %}
+        <dt>按现价算</dt><dd>
+          售价 {{ entry.breakdown.currency }} {{ "%.2f"|format(entry.breakdown.price) }} ·
+          佣金 {{ "%.2f"|format(entry.breakdown.commission) }}（{{ entry.breakdown.commission_pct }}%）·
+          交易费 {{ "%.2f"|format(entry.breakdown.transaction_fee) }} ·
+          履约 {{ "%.2f"|format(entry.breakdown.fulfillment_fee) }} ·
+          运费 {{ "%.2f"|format(entry.breakdown.shipping) }} ·
+          净利润 {{ "%.2f"|format(entry.breakdown.net_profit) }}
+          {% if entry.breakdown.margin_pct is not none %}（{{ entry.breakdown.margin_pct }}%）{% endif %}
+          {% for w in entry.breakdown.warnings %}<br><span class="text-muted">· {{ w }}</span>{% endfor %}
+        </dd>
+        {% endif %}
+      </dl>
+      {% if not entry.blocked %}
+      <div class="form-grid" style="margin-top:12px">
+        <div class="field">
+          <label>售价（{{ entry.price_row.currency if entry.price_row else template.currency }}）</label>
+          <input type="number" step="0.01" min="0" name="price-{{ item.id }}-price" value="{{ entry.price_row.price if entry.price_row and entry.price_row.price is not none else '' }}">
+        </div>
+        <div class="field">
+          <label>售价货币</label>
+          <input type="text" name="price-{{ item.id }}-currency" maxlength="3" value="{{ entry.price_row.currency if entry.price_row else template.currency }}">
+        </div>
+        <div class="field">
+          <label>库存数量</label>
+          <input type="number" step="1" min="0" name="price-{{ item.id }}-quantity" value="{{ entry.price_row.quantity if entry.price_row else 1 }}">
+        </div>
+        <div class="field">
+          <label>运费估算（OZON/Lazada 请填）</label>
+          <input type="number" step="0.01" min="0" name="price-{{ item.id }}-shipping" value="{{ entry.price_row.shipping_estimate if entry.price_row and entry.price_row.shipping_estimate is not none else '' }}">
+        </div>
+        <div class="field">
+          <label>履约方式</label>
+          <input type="text" name="price-{{ item.id }}-fulfillment" value="{{ entry.price_row.fulfillment_mode if entry.price_row else '' }}" placeholder="如 FBA / FBO">
+        </div>
+        <div class="field">
+          <label>汇率（成本币种 → 售价币种）</label>
+          <input type="number" step="0.000001" min="0" name="price-{{ item.id }}-fx" value="{{ entry.price_row.fx_rate if entry.price_row and entry.price_row.fx_rate is not none else '' }}">
+        </div>
+        {% if "brand" in entry.missing or not item.brand %}
+        <div class="field"><label>品牌 <span class="req">*</span></label><input type="text" name="item-{{ item.id }}-brand" value="{{ item.brand }}"></div>
+        {% endif %}
+        {% if "gtin" in entry.missing or not item.gtin %}
+        <div class="field"><label>GTIN/条码 <span class="req">*</span></label><input type="text" name="item-{{ item.id }}-gtin" value="{{ item.gtin }}" placeholder="无码时沃尔玛填 CUSTOM 走豁免；亚马逊/OZON 须有条码"></div>
+        {% endif %}
+        {% if "weight_kg" in entry.missing or "weight_lb" in entry.missing or "weight_g" in entry.missing or item.weight_kg is none %}
+        <div class="field"><label>重量（公斤） <span class="req">*</span></label><input type="number" step="0.001" min="0" name="item-{{ item.id }}-weight_kg" value="{{ item.weight_kg if item.weight_kg is not none else '' }}"></div>
+        {% endif %}
+        {% if "country_of_origin" in entry.missing or not item.country_of_origin %}
+        <div class="field"><label>原产国 <span class="req">*</span></label><input type="text" name="item-{{ item.id }}-country_of_origin" value="{{ item.country_of_origin }}" placeholder="如 China"></div>
+        {% endif %}
+        {% if "name_ru" in entry.missing or not item.name_ru %}
+        <div class="field"><label>俄语标题（OZON） <span class="req">*</span></label><input type="text" name="item-{{ item.id }}-name_ru" value="{{ item.name_ru }}" placeholder="人工填写，不自动翻译"></div>
+        {% endif %}
+        {% if "description" in entry.missing or not item.description %}
+        <div class="field full"><label>商品描述 <span class="req">*</span></label><textarea name="item-{{ item.id }}-description">{{ item.description }}</textarea></div>
+        {% endif %}
+        {% if "highlights" in entry.missing or not item.highlights %}
+        <div class="field full"><label>要点 Highlights（Lazada） <span class="req">*</span></label><textarea name="item-{{ item.id }}-highlights">{{ item.highlights }}</textarea></div>
+        {% endif %}
+        {% if "box_contents" in entry.missing or not item.box_contents %}
+        <div class="field full"><label>What's in the box（Lazada） <span class="req">*</span></label><textarea name="item-{{ item.id }}-box_contents">{{ item.box_contents }}</textarea></div>
+        {% endif %}
+        {% if "category" in entry.missing %}
+        <div class="field"><label>类目 <span class="req">*</span></label><input type="text" name="item-{{ item.id }}-category" value="{{ item.category or category }}"></div>
+        {% endif %}
+      </div>
+      <p class="text-muted">更多字段（图片、尺寸、要点等）请到<a href="/sourcing/{{ item.id }}/edit">商品编辑页</a>补全，保存后再回来生成。</p>
+      {% endif %}
+    </section>
+    {% endfor %}
+
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">生成文件并下载</button>
+      <a class="btn" href="/export">返回</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>CRM 货源采集</title>
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; font-family: system-ui, sans-serif; }
+    #bar { padding: 8px 10px; background: #1e1b4b; color: #fff; font-size: 13px; display: flex; gap: 8px; align-items: center; }
+    #bar a { color: #c7d2fe; }
+    #frame { border: 0; width: 100%; height: calc(100% - 37px); display: block; }
+    #empty { padding: 16px; font-size: 14px; color: #374151; }
+  </style>
+</head>
+<body>
+  <div id="bar">
+    <strong>CRM 货源采集</strong>
+    <span style="flex:1"></span>
+    <a id="open-crm" href="#" target="_blank">在新标签页打开</a>
+  </div>
+  <iframe id="frame" title="CRM 货源采集"></iframe>
+  <div id="empty" hidden>
+    请先在插件设置里填 CRM 地址和 API 令牌（点工具栏插件图标 → 设置）。
+    侧边栏里打开的是 CRM 的货源列表——如果显示登录页，请先在浏览器里登录一次 CRM。
+  </div>
+  <script src="sidepanel.js"></script>
+</body>
+</html>
