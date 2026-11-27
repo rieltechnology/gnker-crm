@@ -1,0 +1,68 @@
+# Architecture
+
+## What this is
+
+gnker-crm is a standalone, self-hosted CRM. One Python process serves the
+workbench pages and the JSON APIs; one PostgreSQL database holds all data.
+There is no dependency on Twenty or any other CRM, and no separate frontend
+build step: pages are Jinja2 templates with vanilla JavaScript and Chart.js
+loaded from a CDN.
+
+## Modules
+
+```
+Browser ──► FastAPI (app/main.py)
+              ├── pages (Jinja2 templates + static CSS/JS)
+              ├── api/ (dashboard stats, later: CRUD APIs)
+              ├── models/ (SQLAlchemy 2.0: company, person, opportunity,
+              │            quote, sample, task, mail, document)
+              └── database.py (engine + session)
+                         │
+                    PostgreSQL (docker-compose service `db`)
+```
+
+- **Workbench dashboard** — KPI cards, trend/donut charts, recent-activity
+  table. Data comes from `GET /api/dashboard/summary`.
+- **Core business** (phase 2) — companies, people, opportunities, quotes,
+  samples, tasks. One router + one page per module.
+- **Mail** (phase 3) — a sync worker per provider (Gmail API, IMAP+SMTP)
+  writes into `mail_accounts` / `messages`; the inbox UI reads those tables.
+  Sending reuses the same provider clients. Secrets stay in environment
+  variables, never in the database dump or the repository.
+- **Documents** (phase 4) — files under the uploads directory (git-ignored),
+  metadata in the `documents` table.
+- **Reminders** (phase 4) — scheduled jobs (cron-style) that scan quotes
+  near expiry and stale opportunities and create tasks / notifications.
+
+## Data flow
+
+1. A user opens the workbench; the page fetches `/api/dashboard/summary`.
+2. The API counts rows per table and groups opportunities by stage.
+3. Mail sync (phase 3) runs in the background, independent of page loads.
+4. Migrations are the only way the schema changes (`alembic upgrade head`).
+
+## Why not Twenty
+
+Twenty is a good product, but this project needs a UI and a workflow shaped
+entirely around one team's B2B sales process (inquiry → quote → sample →
+negotiation → close), with mail and documents built in as native modules
+instead of bolted-on side pages. Owning the code means owning the trade-offs:
+no upstream UI changes, no plugin limits, and the freedom to shape every
+screen. The cost is maintenance: auth, mail sync and backups are our
+responsibility now.
+
+## Conventions
+
+- No real data, credentials or dumps in the repository — ever. See
+  `.gitignore` and `.env.example`.
+- Company name, brand and mail accounts come from environment variables.
+- Keep the stack boring: Python + PostgreSQL + Docker. No Node build step.
+- Every new table gets a model, a migration and a smoke test.
+
+## Roadmap
+
+1. Skeleton (this commit).
+2. Core business CRUD.
+3. Mail sync + inbox + sending.
+4. Documents, reminders, backups.
+5. Cutover from the previous CRM.

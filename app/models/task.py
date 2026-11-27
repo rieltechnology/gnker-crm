@@ -1,0 +1,31 @@
+"""Task model — a follow-up or reminder, optionally linked to a record."""
+
+import enum
+from datetime import date, datetime
+
+from sqlalchemy import Date, DateTime, Enum, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+
+
+class TaskStatus(str, enum.Enum):
+    OPEN = "open"
+    DONE = "done"
+
+
+class Task(Base):
+    __tablename__ = "tasks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[TaskStatus] = mapped_column(
+        Enum(TaskStatus), default=TaskStatus.OPEN, nullable=False
+    )
+    due_date: Mapped[date | None] = mapped_column(Date)
+    # Optional link to the record this task is about, e.g. ("opportunity", 12).
+    related_type: Mapped[str] = mapped_column(String(50), default="")
+    related_id: Mapped[int | None] = mapped_column()
+    owner: Mapped[str] = mapped_column(String(255), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

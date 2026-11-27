@@ -1,0 +1,42 @@
+# Environment and secrets — never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*
+*secret*
+*.token
+*.sqlite3
+
+# Database dumps and local data — never commit these
+*.sql
+*.dump
+*.bak
+data/
+uploads/
+pgdata/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Alembic generated cache
+alembic/__pycache__/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Muse / GitHub snapshot sync metadata (lives next to the source dir, not in it)
+.muse-github-snapshot-sync.json
+.muse-github-snapshot-sync.json.tmp-*

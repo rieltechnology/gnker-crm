@@ -1,0 +1,44 @@
+"""Opportunity model — one sales deal in the pipeline."""
+
+import enum
+from datetime import date, datetime
+
+from sqlalchemy import Date, DateTime, Enum, ForeignKey, Numeric, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+
+
+class OpportunityStage(str, enum.Enum):
+    """Pipeline stages, in order from first contact to close."""
+
+    INQUIRY = "询盘"
+    CONFIRMED = "已确认"
+    QUOTE_SENT = "报价已发"
+    SAMPLE_SENT = "样品已发"
+    NEGOTIATION = "谈判"
+    WON = "成交"
+    LOST = "丢单"
+
+
+class Opportunity(Base):
+    __tablename__ = "opportunities"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id"), nullable=False
+    )
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"))
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    stage: Mapped[OpportunityStage] = mapped_column(
+        Enum(OpportunityStage), default=OpportunityStage.INQUIRY, nullable=False
+    )
+    amount: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    probability: Mapped[int] = mapped_column(default=0)
+    expected_close_date: Mapped[date | None] = mapped_column(Date)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
