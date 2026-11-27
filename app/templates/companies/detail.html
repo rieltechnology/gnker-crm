@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+
+{% block title %}{{ company.name }} · {{ app_name }}{% endblock %}
+{% block page_title %}公司详情{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="detail-head">
+    <h1>{{ company.name }}</h1>
+    {% if company.type %}<span class="badge badge-accent">{{ company.type }}</span>{% endif %}
+    {% if company.country %}<span class="badge">{{ company.country }}</span>{% endif %}
+    <span class="spacer" style="flex:1"></span>
+    <a class="btn" href="/companies/{{ company.id }}/edit">编辑</a>
+    <form method="post" action="/companies/{{ company.id }}/delete" onsubmit="return confirm('确定删除这家公司吗？名下的联系人和商机也会一起删除。')">
+      <button class="btn btn-danger" type="submit">删除</button>
+    </form>
+  </div>
+  <dl class="kv" style="margin-top:16px">
+    <dt>网址</dt><dd>{% if company.website %}<a href="{{ company.website }}" target="_blank" rel="noopener">{{ company.website }}</a>{% else %}—{% endif %}</dd>
+    <dt>来源</dt><dd>{{ company.source or "—" }}</dd>
+    <dt>备注</dt><dd>{{ company.notes or "—" }}</dd>
+  </dl>
+  <div class="form-actions">
+    <a class="btn btn-primary" href="/opportunities/new?company_id={{ company.id }}">+ 新建商机</a>
+    <a class="btn" href="/people/new?company_id={{ company.id }}">+ 新建联系人</a>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>联系人（{{ company.people | length }}）</h2></div>
+  {% if company.people %}
+  <table class="table">
+    <thead><tr><th>姓名</th><th>职位</th><th>邮箱</th><th>电话</th><th></th></tr></thead>
+    <tbody>
+      {% for p in company.people %}
+      <tr>
+        <td><strong>{{ p.name }}</strong></td>
+        <td>{{ p.title or "—" }}</td>
+        <td>{% if p.email %}<a href="mailto:{{ p.email }}">{{ p.email }}</a>{% else %}—{% endif %}</td>
+        <td>{{ p.phone or "—" }}</td>
+        <td><a class="btn-ghost" href="/people/{{ p.id }}/edit">编辑</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">暂无联系人。</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>商机（{{ opportunities | length }}）</h2></div>
+  {% if opportunities %}
+  <table class="table">
+    <thead><tr><th>商机</th><th>阶段</th><th>金额</th></tr></thead>
+    <tbody>
+      {% for o in opportunities %}
+      <tr>
+        <td><a href="/opportunities/{{ o.id }}"><strong>{{ o.title }}</strong></a></td>
+        <td><span class="stage-pill">{{ o.stage.value }}</span></td>
+        <td>{% if o.amount is not none %}{{ o.currency }} {{ "%.2f"|format(o.amount) }}{% else %}—{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">暂无商机。</p>
+  {% endif %}
+</section>
+
+<section class="detail-grid">
+  <div class="card">
+    <div class="card-head"><h2>报价（{{ quotes | length }}）</h2></div>
+    {% if quotes %}
+    <table class="table">
+      <thead><tr><th>编号</th><th>金额</th><th>有效期</th></tr></thead>
+      <tbody>
+        {% for q in quotes %}
+        <tr>
+          <td><strong>{{ q.quote_number }}</strong></td>
+          <td>{% if q.amount is not none %}{{ q.currency }} {{ "%.2f"|format(q.amount) }}{% else %}—{% endif %}</td>
+          <td>{{ q.valid_until or "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">暂无报价。</p>
+    {% endif %}
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>样品（{{ samples | length }}）</h2></div>
+    {% if samples %}
+    <table class="table">
+      <thead><tr><th>产品</th><th>数量</th><th>快递单号</th></tr></thead>
+      <tbody>
+        {% for s in samples %}
+        <tr>
+          <td><strong>{{ s.product_name }}</strong></td>
+          <td>{{ s.quantity }}</td>
+          <td>{{ s.tracking_number or "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">暂无样品。</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

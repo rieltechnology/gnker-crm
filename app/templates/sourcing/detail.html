@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+
+{% block title %}{{ item.sku }} · {{ app_name }}{% endblock %}
+{% block page_title %}货源采集详情{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="detail-head">
+    <h1>{{ item.title or "（未命名）" }}</h1>
+    <span class="mono">{{ item.sku }}</span>
+    {% if item.status.value == "已确认" %}<span class="badge badge-ok">{{ item.status.value }}</span>
+    {% elif item.status.value == "待找货源" %}<span class="badge badge-warn">{{ item.status.value }}</span>
+    {% elif item.status.value == "已下架" %}<span class="badge">{{ item.status.value }}</span>
+    {% else %}<span class="badge badge-accent">{{ item.status.value }}</span>{% endif %}
+    <span class="spacer" style="flex:1"></span>
+    <a class="btn" href="/sourcing/{{ item.id }}/edit">编辑</a>
+    <form method="post" action="/sourcing/{{ item.id }}/delete" onsubmit="return confirm('确定删除这条采集记录吗？候选货源也会一起删除。')">
+      <button class="btn btn-danger" type="submit">删除</button>
+    </form>
+  </div>
+
+  {% if item.images %}
+  <div class="img-row" style="margin-top:16px">
+    {% for img in item.images %}
+    <a href="{{ img }}" target="_blank" rel="noopener"><img class="thumb-lg" src="{{ img }}" alt="商品图"></a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <dl class="kv" style="margin-top:16px">
+    <dt>来源平台</dt><dd>{{ item.source_platform or "—" }}</dd>
+    <dt>来源链接</dt><dd>{% if item.source_url %}<a href="{{ item.source_url }}" target="_blank" rel="noopener">{{ item.source_url }}</a>{% else %}—{% endif %}</dd>
+    <dt>来源价格</dt><dd>{% if item.source_price is not none %}{{ item.source_currency }} {{ "%.2f"|format(item.source_price) }}{% else %}—{% endif %}</dd>
+    <dt>备注</dt><dd>{{ item.notes or "—" }}</dd>
+  </dl>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>采购链接（最优货源）</h2></div>
+  {% if item.supplier_url %}
+  <p>
+    <strong>{{ item.supplier_platform or "货源" }}</strong>：
+    <a href="{{ item.supplier_url }}" target="_blank" rel="noopener">{{ item.supplier_url }}</a>
+    <button class="btn btn-sm copy-btn" type="button" data-copy="{{ item.supplier_url }}">复制链接</button>
+  </p>
+  <p class="text-muted">货源价格：{% if item.supplier_price is not none %}{{ item.supplier_currency }} {{ "%.2f"|format(item.supplier_price) }}{% else %}未填{% endif %} · 出单时用 SKU <span class="mono">{{ item.sku }}</span> 快查即可找到这条链接。</p>
+  {% else %}
+  <p class="empty">还没选定最优货源。先用下面的以图搜图找货源，找到后把链接加为候选，再点“设为最优”。</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>以图搜图找货源</h2><span class="card-hint">在对应网站打开后，把找到的货源链接粘回下面</span></div>
+  {% if search_links %}
+  <div class="link-list">
+    {% for link in search_links %}
+    <a class="btn" href="{{ link.url }}" target="_blank" rel="noopener">{{ link.name }}</a>
+    {% endfor %}
+  </div>
+  <p class="text-muted" style="margin-top:12px">
+    {% for link in search_links %}· {{ link.name }}：{{ link.note }}<br>{% endfor %}
+    注意：没有工具能自动跨平台比对图片并返回货源链接，以上是打开各家搜图页面的入口，找到的链接需要人工粘回来。
+  </p>
+  {% else %}
+  <p class="empty">请先填商品标题或图片链接，才能生成搜图入口。</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>候选货源（{{ item.candidates | length }}）</h2></div>
+  {% if item.candidates %}
+  <table class="table">
+    <thead><tr><th>平台</th><th>链接</th><th>价格</th><th>备注</th><th></th></tr></thead>
+    <tbody>
+      {% for c in item.candidates %}
+      <tr>
+        <td><strong>{{ c.platform }}</strong>{% if c.is_best %} <span class="badge badge-ok">最优</span>{% endif %}</td>
+        <td><a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.url }}</a></td>
+        <td>{% if c.price is not none %}{{ c.currency }} {{ "%.2f"|format(c.price) }}{% else %}—{% endif %}</td>
+        <td>{{ c.note or "—" }}</td>
+        <td>
+          {% if not c.is_best %}
+          <form method="post" action="/sourcing/{{ item.id }}/candidates/{{ c.id }}/best" style="display:inline">
+            <button class="btn btn-sm" type="submit">设为最优</button>
+          </form>
+          {% endif %}
+          <form method="post" action="/sourcing/{{ item.id }}/candidates/{{ c.id }}/delete" style="display:inline" onsubmit="return confirm('确定删除这条候选吗？')">
+            <button class="btn-ghost" type="submit" style="color:#b91c1c">删除</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">暂无候选货源。</p>
+  {% endif %}
+
+  <form method="post" action="/sourcing/{{ item.id }}/candidates" style="margin-top:16px">
+    <div class="form-grid">
+      <div class="field">
+        <label>平台 <span class="req">*</span></label>
+        <select name="platform" required>
+          {% for p in supplier_platforms %}
+          <option value="{{ p }}">{{ p }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>价格</label>
+        <input type="number" step="0.01" min="0" name="price">
+      </div>
+      <div class="field full">
+        <label>货源链接 <span class="req">*</span></label>
+        <input type="text" name="url" required placeholder="粘贴从 1688 / 拼多多等找到的货源链接">
+      </div>
+      <div class="field">
+        <label>货币</label>
+        <input type="text" name="currency" maxlength="3" value="USD">
+      </div>
+      <div class="field">
+        <label>备注</label>
+        <input type="text" name="note" placeholder="如：含运费 / 需 100 件起订">
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">+ 添加候选</button>
+    </div>
+  </form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/sourcing.js"></script>
+{% endblock %}

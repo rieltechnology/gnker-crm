@@ -1,0 +1,217 @@
+"""People (contacts) — list, create, edit, delete (pages + JSON API)."""
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import RedirectResponse
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import Company, Opportunity, Person
+from app.rendering import templates
+from app.routers.common import page_ctx, parse_int
+
+router = APIRouter(tags=["people"])
+
+
+def _serialize(p: Person) -> dict:
+    return {
+        "id": p.id,
+        "company_id": p.company_id,
+        "name": p.name,
+        "email": p.email,
+        "phone": p.phone,
+        "title": p.title,
+        "created_at": p.created_at.isoformat() if p.created_at else None,
+    }
+
+
+def _apply_filters(db: Session, q: str | None, company_id: int | None):
+    query = db.query(Person)
+    if q:
+        like = f"%{q}%"
+        query = query.filter(
+            (Person.name.ilike(like))
+            | (Person.email.ilike(like))
+            | (Person.title.ilike(like))
+        )
+    if company_id:
+        query = query.filter(Person.company_id == company_id)
+    return query.order_by(Person.name.asc())
+
+
+# ---- Pages ----
+
+@router.get("/people")
+def list_page(
+    request: Request,
+    q: str | None = None,
+    company_id: int | None = None,
+    db: Session = Depends(get_db),
+):
+    people = _apply_filters(db, q, company_id).all()
+    companies = db.query(Company).order_by(Company.name.asc()).all()
+    company_map = {c.id: c.name for c in companies}
+    return templates.TemplateResponse(
+        request,
+        "people/list.html",
+        page_ctx(
+            request,
+            "people",
+            people=people,
+            companies=companies,
+            company_map=company_map,
+            q=q or "",
+            company_id=company_id or "",
+        ),
+    )
+
+
+@router.get("/people/new")
+def new_page(request: Request, company_id: int | None = None, db: Session = Depends(get_db)):
+    companies = db.query(Company).order_by(Company.name.asc()).all()
+    return templates.TemplateResponse(
+        request,
+        "people/form.html",
+        page_ctx(
+            request, "people", person=None, companies=companies,
+            preselect_company=company_id or "",
+        ),
+    )
+
+
+@router.post("/people/new")
+def create_page(
+    company_id: int = Form(...),
+    name: str = Form(...),
+    email: str = Form(""),
+    phone: str = Form(""),
+    title: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    person = Person(
+        company_id=company_id,
+        name=name.strip(),
+        email=email.strip(),
+        phone=phone.strip(),
+        title=title.strip(),
+    )
+    db.add(person)
+    db.commit()
+    return RedirectResponse(url=f"/companies/{company_id}", status_code=303)
+
+
+@router.get("/people/{person_id}/edit")
+def edit_page(request: Request, person_id: int, db: Session = Depends(get_db)):
+    person = db.get(Person, person_id)
+    if person is None:
+        return RedirectResponse(url="/people", status_code=303)
+    companies = db.query(Company).order_by(Company.name.asc()).all()
+    return templates.TemplateResponse(
+        request,
+        "people/form.html",
+        page_ctx(
+            request, "people", person=person, companies=companies,
+            preselect_company=person.company_id,
+        ),
+    )
+
+
+@router.post("/people/{person_id}/edit")
+def update_page(
+    person_id: int,
+    company_id: int = Form(...),
+    name: str = Form(...),
+    email: str = Form(""),
+    phone: str = Form(""),
+    title: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    person = db.get(Person, person_id)
+    if person is None:
+        return RedirectResponse(url="/people", status_code=303)
+    person.company_id = company_id
+    person.name = name.strip()
+    person.email = email.strip()
+    person.phone = phone.strip()
+    person.title = title.strip()
+    db.commit()
+    return RedirectResponse(url=f"/companies/{company_id}", status_code=303)
+
+
+@router.post("/people/{person_id}/delete")
+def delete_page(person_id: int, db: Session = Depends(get_db)):
+    person = db.get(Person, person_id)
+    if person is not None:
+        # Opportunities pointing at this person keep working without a contact.
+        db.query(Opportunity).filter(Opportunity.person_id == person_id).update(
+            {Opportunity.person_id: None}
+        )
+        company_id = person.company_id
+        db.delete(person)
+        db.commit()
+        return RedirectResponse(url=f"/companies/{company_id}", status_code=303)
+    return RedirectResponse(url="/people", status_code=303)
+
+
+# ---- JSON API ----
+
+@router.get("/api/people")
+def api_list(
+    q: str | None = None,
+    company_id: int | None = None,
+    db: Session = Depends(get_db),
+):
+    return [_serialize(p) for p in _apply_filters(db, q, company_id).all()]
+
+
+@router.get("/api/people/{person_id}")
+def api_get(person_id: int, db: Session = Depends(get_db)):
+    person = db.get(Person, person_id)
+    if person is None:
+        raise HTTPException(status_code=404, detail="not found")
+    return _serialize(person)
+
+
+@router.post("/api/people", status_code=201)
+def api_create(payload: dict, db: Session = Depends(get_db)):
+    if not (payload.get("name") or "").strip():
+        raise HTTPException(status_code=400, detail="name is required")
+    if not parse_int(payload.get("company_id")):
+        raise HTTPException(status_code=400, detail="company_id is required")
+    person = Person(
+        company_id=int(payload["company_id"]),
+        name=payload["name"].strip(),
+        email=(payload.get("email") or "").strip(),
+        phone=(payload.get("phone") or "").strip(),
+        title=(payload.get("title") or "").strip(),
+    )
+    db.add(person)
+    db.commit()
+    db.refresh(person)
+    return _serialize(person)
+
+
+@router.put("/api/people/{person_id}")
+def api_update(person_id: int, payload: dict, db: Session = Depends(get_db)):
+    person = db.get(Person, person_id)
+    if person is None:
+        raise HTTPException(status_code=404, detail="not found")
+    if "company_id" in payload and parse_int(payload.get("company_id")):
+        person.company_id = int(payload["company_id"])
+    for field in ("name", "email", "phone", "title"):
+        if field in payload:
+            setattr(person, field, (payload[field] or "").strip())
+    db.commit()
+    return _serialize(person)
+
+
+@router.delete("/api/people/{person_id}")
+def api_delete(person_id: int, db: Session = Depends(get_db)):
+    person = db.get(Person, person_id)
+    if person is None:
+        raise HTTPException(status_code=404, detail="not found")
+    db.query(Opportunity).filter(Opportunity.person_id == person_id).update(
+        {Opportunity.person_id: None}
+    )
+    db.delete(person)
+    db.commit()
+    return {"deleted": person_id}

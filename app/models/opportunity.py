@@ -4,7 +4,7 @@ import enum
 from datetime import date, datetime
 
 from sqlalchemy import Date, DateTime, Enum, ForeignKey, Numeric, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
@@ -41,4 +41,13 @@ class Opportunity(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+    company: Mapped["Company"] = relationship(back_populates="opportunities")
+    person: Mapped["Person | None"] = relationship(back_populates="opportunities")
+    quotes: Mapped[list["Quote"]] = relationship(
+        back_populates="opportunity", cascade="all, delete-orphan"
+    )
+    samples: Mapped[list["Sample"]] = relationship(
+        back_populates="opportunity", cascade="all, delete-orphan"
     )

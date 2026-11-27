@@ -20,16 +20,23 @@ own business.
   activity. Light, minimal, card-based B2B style.
 - **Companies & contacts** — companies, people, types, countries, sources.
 - **Opportunities** — pipeline stages: 询盘 / 已确认 / 报价已发 / 样品已发 /
-  谈判 / 成交 / 丢单.
+  谈判 / 成交 / 丢单. List and kanban board views; drag cards to move stages.
 - **Quotes & samples** — quote records with amount, currency, validity,
   Incoterms, MOQ and payment terms; sample tracking with shipping and
-  feedback.
+  feedback. Quotes near expiry are highlighted.
+- **Tasks** — follow-up tasks linked to opportunities or companies, with
+  due dates and overdue highlighting.
+- **External link platforms** — the backlink / directory registry with
+  status （已上线 / 待审核 / 待注册 / 排队中 / 已跳过） and value （高 / 中 / 低 / 无）.
+- **Sourcing (货源采集）** — paste a marketplace link, prefill title/image
+  from the page, reverse-image-search to find a supplier on 1688 /
+  Pinduoduo / Taobao, pick the best supplier link. Later, look a SKU up
+  (top-bar quick search or `GET /api/sourcing/by-sku/{sku}`) and get the
+  purchase link back.
 - **Mail** — connected mail accounts, inbox, sending, signatures, quote
   attachments (see roadmap).
 - **Documents** — a central library for documents, quotations and product
   images.
-- **Tasks & reminders** — follow-up tasks, stale-opportunity reminders,
-  quote-expiry reminders.
 
 ## Quick start
 
@@ -97,15 +104,18 @@ gnker-crm/
 │   ├── main.py           # entrypoint, /health, page routes
 │   ├── config.py         # settings from environment variables
 │   ├── database.py       # SQLAlchemy engine / session
+│   ├── rendering.py      # shared Jinja2 templates object
 │   ├── models/           # company, person, opportunity, quote, sample,
-│   │                     # task, mail, document
+│   │                     # task, mail, document, external_link, sourcing
 │   ├── api/              # JSON APIs (dashboard stats, …)
+│   ├── routers/          # page + JSON API routers, one per module
+│   ├── services/         # OG fetch, reverse-image-search links
 │   ├── templates/        # Jinja2 pages (base, dashboard, …)
 │   └── static/           # css / js (Chart.js via CDN, no build step)
 ├── alembic/              # database migrations
 ├── docs/
 │   └── ARCHITECTURE.md   # architecture, data flow, roadmap
-├── tests/                # smoke tests
+├── tests/                # smoke + CRUD + sourcing tests (SQLite)
 ├── seed_demo.py          # optional fictional demo seed (off by default)
 ├── docker-compose.yml    # app + PostgreSQL
 ├── Dockerfile
@@ -114,10 +124,11 @@ gnker-crm/
 
 ## Roadmap
 
-1. **Skeleton** (this commit) — app boots, health check, dashboard shell,
+1. **Skeleton** — app boots, health check, dashboard shell,
    models, migrations, Docker, tests.
-2. **Core business** — companies, people, opportunities, quotes, samples,
-   registry, tasks: full CRUD pages and APIs.
+2. **Core business + sourcing** (this commit) — companies, people,
+   opportunities, quotes, samples, registry, tasks: full CRUD pages and
+   APIs; sourcing module (SKU → purchase link). Dashboard reads real data.
 3. **Mail** — account connect (Gmail API / IMAP+SMTP), sync worker, inbox,
    compose, signatures, quote attachments, read/unread, trash.
 4. **Documents / reminders / backups** — document library, quote-expiry and

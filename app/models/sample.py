@@ -3,7 +3,7 @@
 from datetime import date, datetime
 
 from sqlalchemy import Date, DateTime, ForeignKey, Numeric, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
@@ -24,3 +24,5 @@ class Sample(Base):
     delivered_date: Mapped[date | None] = mapped_column(Date)
     feedback: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    opportunity: Mapped["Opportunity"] = relationship(back_populates="samples")

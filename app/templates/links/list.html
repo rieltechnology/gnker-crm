@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block title %}外链平台 · {{ app_name }}{% endblock %}
+{% block page_title %}外链平台{% endblock %}
+
+{% block content %}
+<section class="card">
+  <form class="toolbar" method="get" action="/links">
+    <input type="text" name="q" value="{{ q }}" placeholder="搜索平台名 / 网址…">
+    <select name="status">
+      <option value="">全部状态</option>
+      {% for s in statuses %}
+      <option value="{{ s.value }}" {% if status == s.value %}selected{% endif %}>{{ s.value }}</option>
+      {% endfor %}
+    </select>
+    <select name="value">
+      <option value="">全部价值</option>
+      {% for v in values %}
+      <option value="{{ v.value }}" {% if value == v.value %}selected{% endif %}>{{ v.value }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="submit">筛选</button>
+    <span class="spacer"></span>
+    <a class="btn btn-primary" href="/links/new">+ 新建平台</a>
+  </form>
+</section>
+
+<section class="card">
+  {% if platforms %}
+  <table class="table">
+    <thead><tr><th>平台</th><th>网址</th><th>状态</th><th>价值</th><th>备注</th><th></th></tr></thead>
+    <tbody>
+      {% for p in platforms %}
+      <tr>
+        <td><strong>{{ p.name }}</strong></td>
+        <td>{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.url }}</a>{% else %}—{% endif %}</td>
+        <td>
+          {% if p.status.value == "已上线" %}<span class="badge badge-ok">{{ p.status.value }}</span>
+          {% elif p.status.value == "已跳过" %}<span class="badge">{{ p.status.value }}</span>
+          {% elif p.status.value == "待注册" %}<span class="badge badge-warn">{{ p.status.value }}</span>
+          {% else %}<span class="badge badge-accent">{{ p.status.value }}</span>{% endif %}
+        </td>
+        <td>{{ p.value.value }}</td>
+        <td>{{ p.notes or "—" }}</td>
+        <td><a class="btn-ghost" href="/links/{{ p.id }}/edit">编辑</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有外链平台。点右上角“新建平台”开始登记目录和外链渠道。</p>
+  {% endif %}
+</section>
+{% endblock %}

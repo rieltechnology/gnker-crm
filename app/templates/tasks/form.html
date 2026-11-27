@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+
+{% block title %}{% if task %}编辑 {{ task.title }}{% else %}新建任务{% endif %} · {{ app_name }}{% endblock %}
+{% block page_title %}{% if task %}编辑任务{% else %}新建任务{% endif %}{% endblock %}
+
+{% block content %}
+<section class="card form-card">
+  <form method="post" action="{% if task %}/tasks/{{ task.id }}/edit{% else %}/tasks/new{% endif %}">
+    <div class="form-grid">
+      <div class="field full">
+        <label>任务标题 <span class="req">*</span></label>
+        <input type="text" name="title" required placeholder="如：跟进 Acme 的报价反馈" value="{{ task.title if task else '' }}">
+      </div>
+      <div class="field">
+        <label>截止日</label>
+        <input type="date" name="due_date" value="{{ task.due_date if task and task.due_date else '' }}">
+      </div>
+      <div class="field">
+        <label>负责人</label>
+        <input type="text" name="owner" value="{{ task.owner if task else '' }}">
+      </div>
+      <div class="field">
+        <label>关联类型</label>
+        <select name="related_type" id="related-type">
+          <option value="">— 无关联 —</option>
+          <option value="opportunity" {% if preselect_type == "opportunity" %}selected{% endif %}>商机</option>
+          <option value="company" {% if preselect_type == "company" %}selected{% endif %}>公司</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>关联对象</label>
+        <select name="related_id" id="related-id">
+          <option value="">— 无 —</option>
+          <optgroup label="商机">
+            {% for o in opportunities %}
+            <option value="{{ o.id }}" data-type="opportunity" {% if preselect_type == "opportunity" and preselect_id|string == o.id|string %}selected{% endif %}>{{ o.title }}</option>
+            {% endfor %}
+          </optgroup>
+          <optgroup label="公司">
+            {% for c in companies %}
+            <option value="{{ c.id }}" data-type="company" {% if preselect_type == "company" and preselect_id|string == c.id|string %}selected{% endif %}>{{ c.name }}</option>
+            {% endfor %}
+          </optgroup>
+        </select>
+        <span class="hint">先选关联类型，再选对应的商机或公司。</span>
+      </div>
+      <div class="field full">
+        <label>备注</label>
+        <textarea name="notes">{{ task.notes if task else '' }}</textarea>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存</button>
+      <a class="btn" href="/tasks">取消</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

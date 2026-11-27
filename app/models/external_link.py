@@ -1,0 +1,51 @@
+"""External link platform model — the backlink / directory registry.
+
+One row per platform the team registers or lists the business on, with its
+review status and the value judgement for that platform.
+"""
+
+import enum
+from datetime import datetime
+
+from sqlalchemy import DateTime, Enum, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+
+
+class LinkStatus(str, enum.Enum):
+    """Registration / listing status of a platform."""
+
+    LIVE = "已上线"
+    PENDING = "待审核"
+    TO_REGISTER = "待注册"
+    QUEUED = "排队中"
+    SKIPPED = "已跳过"
+
+
+class LinkValue(str, enum.Enum):
+    """Value judgement for the platform."""
+
+    HIGH = "高"
+    MEDIUM = "中"
+    LOW = "低"
+    NONE = "无"
+
+
+class ExternalLinkPlatform(Base):
+    __tablename__ = "external_link_platforms"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    url: Mapped[str] = mapped_column(String(1000), default="")
+    status: Mapped[LinkStatus] = mapped_column(
+        Enum(LinkStatus), default=LinkStatus.QUEUED, nullable=False
+    )
+    value: Mapped[LinkValue] = mapped_column(
+        Enum(LinkValue), default=LinkValue.MEDIUM, nullable=False
+    )
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )

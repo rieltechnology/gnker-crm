@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block title %}{% if person %}编辑 {{ person.name }}{% else %}新建联系人{% endif %} · {{ app_name }}{% endblock %}
+{% block page_title %}{% if person %}编辑联系人{% else %}新建联系人{% endif %}{% endblock %}
+
+{% block content %}
+<section class="card form-card">
+  <form method="post" action="{% if person %}/people/{{ person.id }}/edit{% else %}/people/new{% endif %}">
+    <div class="form-grid">
+      <div class="field full">
+        <label>所属公司 <span class="req">*</span></label>
+        <select name="company_id" required>
+          <option value="">— 选择公司 —</option>
+          {% for c in companies %}
+          <option value="{{ c.id }}" {% if preselect_company|string == c.id|string %}selected{% endif %}>{{ c.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>姓名 <span class="req">*</span></label>
+        <input type="text" name="name" required value="{{ person.name if person else '' }}">
+      </div>
+      <div class="field">
+        <label>职位</label>
+        <input type="text" name="title" placeholder="如：采购经理" value="{{ person.title if person else '' }}">
+      </div>
+      <div class="field">
+        <label>邮箱</label>
+        <input type="email" name="email" value="{{ person.email if person else '' }}">
+      </div>
+      <div class="field">
+        <label>电话</label>
+        <input type="text" name="phone" value="{{ person.phone if person else '' }}">
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存</button>
+      <a class="btn" href="{% if person %}/companies/{{ person.company_id }}{% else %}/people{% endif %}">取消</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

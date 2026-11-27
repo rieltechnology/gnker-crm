@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}公司 · {{ app_name }}{% endblock %}
+{% block page_title %}公司{% endblock %}
+
+{% block content %}
+<section class="card">
+  <form class="toolbar" method="get" action="/companies">
+    <input type="text" name="q" value="{{ q }}" placeholder="搜索公司名 / 网址…">
+    <select name="type">
+      <option value="">全部类型</option>
+      {% for t in types %}
+      <option value="{{ t }}" {% if type == t %}selected{% endif %}>{{ t }}</option>
+      {% endfor %}
+    </select>
+    <select name="country">
+      <option value="">全部国家</option>
+      {% for c in countries %}
+      <option value="{{ c }}" {% if country == c %}selected{% endif %}>{{ c }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="submit">筛选</button>
+    <span class="spacer"></span>
+    <a class="btn btn-primary" href="/companies/new">+ 新建公司</a>
+  </form>
+</section>
+
+<section class="card">
+  {% if companies %}
+  <table class="table">
+    <thead>
+      <tr><th>公司</th><th>类型</th><th>国家</th><th>来源</th><th>网址</th></tr>
+    </thead>
+    <tbody>
+      {% for c in companies %}
+      <tr>
+        <td><a href="/companies/{{ c.id }}"><strong>{{ c.name }}</strong></a></td>
+        <td>{{ c.type or "—" }}</td>
+        <td>{{ c.country or "—" }}</td>
+        <td>{{ c.source or "—" }}</td>
+        <td>{% if c.website %}<a href="{{ c.website }}" target="_blank" rel="noopener">{{ c.website }}</a>{% else %}—{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有公司。点右上角“新建公司”录入第一家客户或潜在客户。</p>
+  {% endif %}
+</section>
+{% endblock %}

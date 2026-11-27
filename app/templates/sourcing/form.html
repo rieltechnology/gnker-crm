@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+
+{% block title %}{% if item %}编辑 {{ item.sku }}{% else %}新建采集{% endif %} · {{ app_name }}{% endblock %}
+{% block page_title %}{% if item %}编辑采集{% else %}新建采集{% endif %}{% endblock %}
+
+{% block content %}
+<section class="card form-card">
+  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="{% if item %}/sourcing/{{ item.id }}/edit{% else %}/sourcing/new{% endif %}">
+    <div class="form-grid">
+      <div class="field">
+        <label>SKU <span class="req">*</span></label>
+        <input type="text" name="sku" required placeholder="内部 SKU，唯一" value="{{ item.sku if item else '' }}">
+      </div>
+      <div class="field">
+        <label>状态</label>
+        <select name="status">
+          {% for s in statuses %}
+          <option value="{{ s.value }}" {% if item and item.status == s %}selected{% endif %}>{{ s.value }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field full">
+        <label>来源商品链接</label>
+        <div style="display:flex;gap:8px">
+          <input type="text" name="source_url" id="source-url" style="flex:1" placeholder="粘贴沃尔玛 / 亚马逊 / eBay 等商品链接" value="{{ item.source_url if item else '' }}">
+          <button class="btn" type="button" id="fetch-og-btn">抓取标题/图片</button>
+        </div>
+        <span class="hint" id="fetch-og-hint">点“抓取标题/图片”会尝试从该页读取标题和主图；很多平台会屏蔽抓取，抓不到就手动填。</span>
+      </div>
+      <div class="field">
+        <label>来源平台</label>
+        <select name="source_platform">
+          <option value="">— 未指定 —</option>
+          {% for p in source_platforms %}
+          <option value="{{ p }}" {% if item and item.source_platform == p %}selected{% endif %}>{{ p }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>标题</label>
+        <input type="text" name="title" id="title-input" value="{{ item.title if item else '' }}">
+      </div>
+      <div class="field">
+        <label>来源价格</label>
+        <input type="number" step="0.01" min="0" name="source_price" value="{{ item.source_price if item and item.source_price is not none else '' }}">
+      </div>
+      <div class="field">
+        <label>来源货币</label>
+        <input type="text" name="source_currency" maxlength="3" value="{{ item.source_currency if item else 'USD' }}">
+      </div>
+      <div class="field full">
+        <label>商品图片链接（每行一个）</label>
+        <textarea name="image_urls" id="image-urls-input" placeholder="https://…/image1.jpg&#10;https://…/image2.jpg">{{ "\n".join(item.images) if item else '' }}</textarea>
+      </div>
+      <div class="field">
+        <label>最优货源平台</label>
+        <select name="supplier_platform">
+          <option value="">— 未指定 —</option>
+          {% for p in supplier_platforms %}
+          <option value="{{ p }}" {% if item and item.supplier_platform == p %}selected{% endif %}>{{ p }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>最优货源链接</label>
+        <input type="text" name="supplier_url" placeholder="在详情页选最优候选后自动填入，也可直接填" value="{{ item.supplier_url if item else '' }}">
+      </div>
+      <div class="field">
+        <label>货源价格</label>
+        <input type="number" step="0.01" min="0" name="supplier_price" value="{{ item.supplier_price if item and item.supplier_price is not none else '' }}">
+      </div>
+      <div class="field">
+        <label>货源货币</label>
+        <input type="text" name="supplier_currency" maxlength="3" value="{{ item.supplier_currency if item else 'USD' }}">
+      </div>
+      <div class="field full">
+        <label>备注</label>
+        <textarea name="notes">{{ item.notes if item else '' }}</textarea>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存</button>
+      <a class="btn" href="{% if item %}/sourcing/{{ item.id }}{% else %}/sourcing{% endif %}">取消</a>
+    </div>
+  </form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/sourcing.js"></script>
+{% endblock %}

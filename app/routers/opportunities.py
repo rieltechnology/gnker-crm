@@ -1,0 +1,373 @@
+"""Opportunities — list, kanban board, detail, create, edit (pages + JSON API).
+
+Stages: 询盘 / 已确认 / 报价已发 / 样品已发 / 谈判 / 成交 / 丢单.
+"Open" means any stage except 成交 and 丢单.
+"""
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import Company, Opportunity, Person, Task
+from app.models.opportunity import OpportunityStage
+from app.rendering import templates
+from app.routers.common import (
+    page_ctx,
+    parse_date,
+    parse_decimal,
+    parse_int,
+)
+
+router = APIRouter(tags=["opportunities"])
+
+STAGES = list(OpportunityStage)
+OPEN_STAGES = [s for s in STAGES if s not in (OpportunityStage.WON, OpportunityStage.LOST)]
+
+
+def _serialize(o: Opportunity) -> dict:
+    return {
+        "id": o.id,
+        "company_id": o.company_id,
+        "person_id": o.person_id,
+        "title": o.title,
+        "stage": o.stage.value,
+        "amount": float(o.amount) if o.amount is not None else None,
+        "currency": o.currency,
+        "probability": o.probability,
+        "expected_close_date": (
+            o.expected_close_date.isoformat() if o.expected_close_date else None
+        ),
+        "notes": o.notes,
+        "created_at": o.created_at.isoformat() if o.created_at else None,
+    }
+
+
+def _apply_filters(db: Session, q: str | None, stage: str | None, company_id: int | None):
+    query = db.query(Opportunity)
+    if q:
+        like = f"%{q}%"
+        query = query.filter(Opportunity.title.ilike(like))
+    if stage:
+        try:
+            query = query.filter(Opportunity.stage == OpportunityStage(stage))
+        except ValueError:
+            pass
+    if company_id:
+        query = query.filter(Opportunity.company_id == company_id)
+    return query.order_by(Opportunity.id.desc())
+
+
+# ---- Pages ----
+
+@router.get("/opportunities")
+def list_page(
+    request: Request,
+    q: str | None = None,
+    stage: str | None = None,
+    company_id: int | None = None,
+    db: Session = Depends(get_db),
+):
+    opportunities = _apply_filters(db, q, stage, company_id).all()
+    companies = db.query(Company).order_by(Company.name.asc()).all()
+    company_map = {c.id: c.name for c in companies}
+    return templates.TemplateResponse(
+        request,
+        "opportunities/list.html",
+        page_ctx(
+            request,
+            "opportunities",
+            opportunities=opportunities,
+            companies=companies,
+            company_map=company_map,
+            stages=STAGES,
+            q=q or "",
+            stage=stage or "",
+            company_id=company_id or "",
+        ),
+    )
+
+
+@router.get("/opportunities/board")
+def board_page(request: Request, db: Session = Depends(get_db)):
+    opportunities = db.query(Opportunity).order_by(Opportunity.id.desc()).all()
+    companies = db.query(Company).order_by(Company.name.asc()).all()
+    company_map = {c.id: c.name for c in companies}
+    columns = {stage: [] for stage in STAGES}
+    for opp in opportunities:
+        columns[opp.stage].append(opp)
+    return templates.TemplateResponse(
+        request,
+        "opportunities/board.html",
+        page_ctx(
+            request,
+            "opportunities",
+            columns=columns,
+            stages=STAGES,
+            company_map=company_map,
+        ),
+    )
+
+
+@router.get("/opportunities/new")
+def new_page(
+    request: Request,
+    company_id: int | None = None,
+    db: Session = Depends(get_db),
+):
+    companies = db.query(Company).order_by(Company.name.asc()).all()
+    people = db.query(Person).order_by(Person.name.asc()).all()
+    return templates.TemplateResponse(
+        request,
+        "opportunities/form.html",
+        page_ctx(
+            request,
+            "opportunities",
+            opportunity=None,
+            companies=companies,
+            people=people,
+            stages=STAGES,
+            preselect_company=company_id or "",
+        ),
+    )
+
+
+@router.post("/opportunities/new")
+def create_page(
+    company_id: int = Form(...),
+    title: str = Form(...),
+    person_id: str = Form(""),
+    stage: str = Form(OpportunityStage.INQUIRY.value),
+    amount: str = Form(""),
+    currency: str = Form("USD"),
+    probability: str = Form(""),
+    expected_close_date: str = Form(""),
+    notes: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    try:
+        stage_value = OpportunityStage(stage)
+    except ValueError:
+        stage_value = OpportunityStage.INQUIRY
+    opp = Opportunity(
+        company_id=company_id,
+        person_id=parse_int(person_id),
+        title=title.strip(),
+        stage=stage_value,
+        amount=parse_decimal(amount),
+        currency=(currency or "USD").strip().upper()[:3],
+        probability=parse_int(probability, 0) or 0,
+        expected_close_date=parse_date(expected_close_date),
+        notes=notes.strip(),
+    )
+    db.add(opp)
+    db.commit()
+    return RedirectResponse(url=f"/opportunities/{opp.id}", status_code=303)
+
+
+@router.get("/opportunities/{opp_id}")
+def detail_page(request: Request, opp_id: int, db: Session = Depends(get_db)):
+    opp = db.get(Opportunity, opp_id)
+    if opp is None:
+        return RedirectResponse(url="/opportunities", status_code=303)
+    company = db.get(Company, opp.company_id)
+    person = db.get(Person, opp.person_id) if opp.person_id else None
+    tasks = (
+        db.query(Task)
+        .filter(Task.related_type == "opportunity", Task.related_id == opp_id)
+        .order_by(Task.id.desc())
+        .all()
+    )
+    return templates.TemplateResponse(
+        request,
+        "opportunities/detail.html",
+        page_ctx(
+            request,
+            "opportunities",
+            opportunity=opp,
+            company=company,
+            person=person,
+            tasks=tasks,
+            stages=STAGES,
+        ),
+    )
+
+
+@router.get("/opportunities/{opp_id}/edit")
+def edit_page(request: Request, opp_id: int, db: Session = Depends(get_db)):
+    opp = db.get(Opportunity, opp_id)
+    if opp is None:
+        return RedirectResponse(url="/opportunities", status_code=303)
+    companies = db.query(Company).order_by(Company.name.asc()).all()
+    people = db.query(Person).order_by(Person.name.asc()).all()
+    return templates.TemplateResponse(
+        request,
+        "opportunities/form.html",
+        page_ctx(
+            request,
+            "opportunities",
+            opportunity=opp,
+            companies=companies,
+            people=people,
+            stages=STAGES,
+            preselect_company=opp.company_id,
+        ),
+    )
+
+
+@router.post("/opportunities/{opp_id}/edit")
+def update_page(
+    opp_id: int,
+    company_id: int = Form(...),
+    title: str = Form(...),
+    person_id: str = Form(""),
+    stage: str = Form(...),
+    amount: str = Form(""),
+    currency: str = Form("USD"),
+    probability: str = Form(""),
+    expected_close_date: str = Form(""),
+    notes: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    opp = db.get(Opportunity, opp_id)
+    if opp is None:
+        return RedirectResponse(url="/opportunities", status_code=303)
+    try:
+        stage_value = OpportunityStage(stage)
+    except ValueError:
+        stage_value = opp.stage
+    opp.company_id = company_id
+    opp.person_id = parse_int(person_id)
+    opp.title = title.strip()
+    opp.stage = stage_value
+    opp.amount = parse_decimal(amount)
+    opp.currency = (currency or "USD").strip().upper()[:3]
+    opp.probability = parse_int(probability, 0) or 0
+    opp.expected_close_date = parse_date(expected_close_date)
+    opp.notes = notes.strip()
+    db.commit()
+    return RedirectResponse(url=f"/opportunities/{opp.id}", status_code=303)
+
+
+@router.post("/opportunities/{opp_id}/delete")
+def delete_page(opp_id: int, db: Session = Depends(get_db)):
+    opp = db.get(Opportunity, opp_id)
+    if opp is not None:
+        db.delete(opp)
+        db.commit()
+    return RedirectResponse(url="/opportunities", status_code=303)
+
+
+@router.post("/opportunities/{opp_id}/stage")
+def move_stage_page(
+    opp_id: int,
+    stage: str = Form(...),
+    format: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    """Move a stage from the board (drag-and-drop, format=json) or the
+    detail page (plain form post, redirects back to the detail page)."""
+    opp = db.get(Opportunity, opp_id)
+    if opp is None:
+        if format == "json":
+            return JSONResponse({"error": "not found"}, status_code=404)
+        return RedirectResponse(url="/opportunities", status_code=303)
+    try:
+        opp.stage = OpportunityStage(stage)
+    except ValueError:
+        if format == "json":
+            return JSONResponse({"error": "invalid stage"}, status_code=400)
+        return RedirectResponse(url=f"/opportunities/{opp_id}", status_code=303)
+    db.commit()
+    if format == "json":
+        return JSONResponse({"ok": True, "stage": opp.stage.value})
+    return RedirectResponse(url=f"/opportunities/{opp_id}", status_code=303)
+
+
+# ---- JSON API ----
+
+@router.get("/api/opportunities")
+def api_list(
+    q: str | None = None,
+    stage: str | None = None,
+    company_id: int | None = None,
+    db: Session = Depends(get_db),
+):
+    return [_serialize(o) for o in _apply_filters(db, q, stage, company_id).all()]
+
+
+@router.get("/api/opportunities/{opp_id}")
+def api_get(opp_id: int, db: Session = Depends(get_db)):
+    opp = db.get(Opportunity, opp_id)
+    if opp is None:
+        raise HTTPException(status_code=404, detail="not found")
+    return _serialize(opp)
+
+
+@router.post("/api/opportunities", status_code=201)
+def api_create(payload: dict, db: Session = Depends(get_db)):
+    if not (payload.get("title") or "").strip():
+        raise HTTPException(status_code=400, detail="title is required")
+    if not parse_int(payload.get("company_id")):
+        raise HTTPException(status_code=400, detail="company_id is required")
+    stage_value = OpportunityStage.INQUIRY
+    if payload.get("stage"):
+        try:
+            stage_value = OpportunityStage(payload["stage"])
+        except ValueError:
+            pass
+    opp = Opportunity(
+        company_id=int(payload["company_id"]),
+        person_id=parse_int(payload.get("person_id")),
+        title=payload["title"].strip(),
+        stage=stage_value,
+        amount=parse_decimal(payload.get("amount")),
+        currency=(payload.get("currency") or "USD").strip().upper()[:3],
+        probability=parse_int(payload.get("probability"), 0) or 0,
+        expected_close_date=parse_date(payload.get("expected_close_date")),
+        notes=(payload.get("notes") or "").strip(),
+    )
+    db.add(opp)
+    db.commit()
+    db.refresh(opp)
+    return _serialize(opp)
+
+
+@router.put("/api/opportunities/{opp_id}")
+def api_update(opp_id: int, payload: dict, db: Session = Depends(get_db)):
+    opp = db.get(Opportunity, opp_id)
+    if opp is None:
+        raise HTTPException(status_code=404, detail="not found")
+    if "company_id" in payload and parse_int(payload.get("company_id")):
+        opp.company_id = int(payload["company_id"])
+    if "person_id" in payload:
+        opp.person_id = parse_int(payload.get("person_id"))
+    if "title" in payload:
+        opp.title = (payload["title"] or "").strip()
+    if "stage" in payload:
+        try:
+            opp.stage = OpportunityStage(payload["stage"])
+        except ValueError:
+            pass
+    if "amount" in payload:
+        opp.amount = parse_decimal(payload.get("amount"))
+    if "currency" in payload:
+        opp.currency = (payload["currency"] or "USD").strip().upper()[:3]
+    if "probability" in payload:
+        opp.probability = parse_int(payload.get("probability"), 0) or 0
+    if "expected_close_date" in payload:
+        opp.expected_close_date = parse_date(payload.get("expected_close_date"))
+    if "notes" in payload:
+        opp.notes = (payload["notes"] or "").strip()
+    db.commit()
+    return _serialize(opp)
+
+
+@router.delete("/api/opportunities/{opp_id}")
+def api_delete(opp_id: int, db: Session = Depends(get_db)):
+    opp = db.get(Opportunity, opp_id)
+    if opp is None:
+        raise HTTPException(status_code=404, detail="not found")
+    db.delete(opp)
+    db.commit()
+    return {"deleted": opp_id}

@@ -15,14 +15,18 @@
         <span class="brand-name">{{ app_name }}</span>
       </div>
       <nav class="nav">
-        <a href="/dashboard" class="nav-item active">工作台</a>
-        <a href="/dashboard" class="nav-item">公司</a>
-        <a href="/dashboard" class="nav-item">商机</a>
-        <a href="/dashboard" class="nav-item">报价</a>
-        <a href="/dashboard" class="nav-item">样品</a>
-        <a href="/dashboard" class="nav-item">邮件</a>
-        <a href="/dashboard" class="nav-item">文档库</a>
-        <a href="/dashboard" class="nav-item">任务</a>
+        <a href="/dashboard" class="nav-item {% if active == 'dashboard' %}active{% endif %}">工作台</a>
+        <a href="/companies" class="nav-item {% if active == 'companies' %}active{% endif %}">公司</a>
+        <a href="/people" class="nav-item {% if active == 'people' %}active{% endif %}">联系人</a>
+        <a href="/opportunities" class="nav-item {% if active == 'opportunities' %}active{% endif %}">商机</a>
+        <a href="/opportunities/board" class="nav-item {% if active == 'board' %}active{% endif %}">商机看板</a>
+        <a href="/quotes" class="nav-item {% if active == 'quotes' %}active{% endif %}">报价</a>
+        <a href="/samples" class="nav-item {% if active == 'samples' %}active{% endif %}">样品</a>
+        <a href="/tasks" class="nav-item {% if active == 'tasks' %}active{% endif %}">任务</a>
+        <a href="/links" class="nav-item {% if active == 'links' %}active{% endif %}">外链平台</a>
+        <a href="/sourcing" class="nav-item {% if active == 'sourcing' %}active{% endif %}">货源采集</a>
+        <a href="/mail" class="nav-item {% if active == 'mail' %}active{% endif %}">邮件</a>
+        <a href="/documents" class="nav-item {% if active == 'documents' %}active{% endif %}">文档库</a>
       </nav>
       <div class="sidebar-foot">{{ company_name }}</div>
     </aside>
@@ -30,6 +34,10 @@
       <header class="topbar">
         <div class="topbar-title">{% block page_title %}工作台{% endblock %}</div>
         <div class="topbar-right">
+          <form class="sku-search" action="/sourcing/quick" method="get" title="输入 SKU，直接找到采购链接">
+            <input type="text" name="sku" placeholder="SKU 快查…" aria-label="SKU 快查">
+            <button type="submit">查采购链接</button>
+          </form>
           <span class="topbar-company">{{ company_name }}</span>
         </div>
       </header>

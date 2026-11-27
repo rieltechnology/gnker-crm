@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+
+{% block title %}{% if sample %}编辑 {{ sample.product_name }}{% else %}新建样品{% endif %} · {{ app_name }}{% endblock %}
+{% block page_title %}{% if sample %}编辑样品{% else %}新建样品{% endif %}{% endblock %}
+
+{% block content %}
+<section class="card form-card">
+  <form method="post" action="{% if sample %}/samples/{{ sample.id }}/edit{% else %}/samples/new{% endif %}">
+    <div class="form-grid">
+      <div class="field">
+        <label>商机 <span class="req">*</span></label>
+        <select name="opportunity_id" required>
+          <option value="">— 选择商机 —</option>
+          {% for o in opportunities %}
+          <option value="{{ o.id }}" {% if preselect_opportunity|string == o.id|string %}selected{% endif %}>{{ o.title }}（{{ companies.get(o.company_id, "") }}）</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>产品名 <span class="req">*</span></label>
+        <input type="text" name="product_name" required value="{{ sample.product_name if sample else '' }}">
+      </div>
+      <div class="field">
+        <label>样品数量</label>
+        <input type="number" min="0" name="quantity" value="{{ sample.quantity if sample else 1 }}">
+      </div>
+      <div class="field">
+        <label>样品费</label>
+        <input type="number" step="0.01" min="0" name="fee" value="{{ sample.fee if sample and sample.fee is not none else '' }}">
+      </div>
+      <div class="field">
+        <label>货币</label>
+        <input type="text" name="currency" maxlength="3" value="{{ sample.currency if sample else 'USD' }}">
+      </div>
+      <div class="field">
+        <label>快递单号</label>
+        <input type="text" name="tracking_number" value="{{ sample.tracking_number if sample else '' }}">
+      </div>
+      <div class="field">
+        <label>寄出日</label>
+        <input type="date" name="shipped_date" value="{{ sample.shipped_date if sample and sample.shipped_date else '' }}">
+      </div>
+      <div class="field">
+        <label>签收日</label>
+        <input type="date" name="delivered_date" value="{{ sample.delivered_date if sample and sample.delivered_date else '' }}">
+      </div>
+      <div class="field full">
+        <label>客户反馈</label>
+        <textarea name="feedback">{{ sample.feedback if sample else '' }}</textarea>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存</button>
+      <a class="btn" href="/samples">取消</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

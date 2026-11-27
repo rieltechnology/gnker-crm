@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}货源采集 · {{ app_name }}{% endblock %}
+{% block page_title %}货源采集{% endblock %}
+
+{% block content %}
+<section class="card">
+  <form class="toolbar" method="get" action="/sourcing">
+    <input type="text" name="q" value="{{ q }}" placeholder="搜索 SKU / 标题…">
+    <select name="status">
+      <option value="">全部状态</option>
+      {% for s in statuses %}
+      <option value="{{ s.value }}" {% if status == s.value %}selected{% endif %}>{{ s.value }}</option>
+      {% endfor %}
+    </select>
+    <select name="platform">
+      <option value="">全部平台</option>
+      {% for p in platforms %}
+      <option value="{{ p }}" {% if platform == p %}selected{% endif %}>{{ p }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="submit">筛选</button>
+    <span class="spacer"></span>
+    <a class="btn btn-primary" href="/sourcing/new">+ 新建采集</a>
+  </form>
+</section>
+
+<section class="card">
+  {% if items %}
+  <table class="table">
+    <thead><tr><th>商品</th><th>SKU</th><th>来源平台</th><th>状态</th><th>最优货源链接</th></tr></thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td>
+          <div style="display:flex;gap:12px;align-items:center">
+            {% if item.images %}<a href="/sourcing/{{ item.id }}"><img class="thumb" src="{{ item.images[0] }}" alt=""></a>{% endif %}
+            <a href="/sourcing/{{ item.id }}"><strong>{{ item.title or "（未命名）" }}</strong></a>
+          </div>
+        </td>
+        <td><span class="mono">{{ item.sku }}</span></td>
+        <td>{{ item.source_platform or "—" }}</td>
+        <td>
+          {% if item.status.value == "已确认" %}<span class="badge badge-ok">{{ item.status.value }}</span>
+          {% elif item.status.value == "待找货源" %}<span class="badge badge-warn">{{ item.status.value }}</span>
+          {% elif item.status.value == "已下架" %}<span class="badge">{{ item.status.value }}</span>
+          {% else %}<span class="badge badge-accent">{{ item.status.value }}</span>{% endif %}
+        </td>
+        <td>
+          {% if item.supplier_url %}
+          <a href="{{ item.supplier_url }}" target="_blank" rel="noopener">{{ item.supplier_platform or "货源" }}</a>
+          <button class="btn btn-sm copy-btn" type="button" data-copy="{{ item.supplier_url }}">复制</button>
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有采集记录。点右上角“新建采集”，粘贴沃尔玛 / 亚马逊等平台的商品链接开始找货源。</p>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/sourcing.js"></script>
+{% endblock %}

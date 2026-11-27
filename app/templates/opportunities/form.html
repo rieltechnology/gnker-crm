@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}{% if opportunity %}编辑 {{ opportunity.title }}{% else %}新建商机{% endif %} · {{ app_name }}{% endblock %}
+{% block page_title %}{% if opportunity %}编辑商机{% else %}新建商机{% endif %}{% endblock %}
+
+{% block content %}
+<section class="card form-card">
+  <form method="post" action="{% if opportunity %}/opportunities/{{ opportunity.id }}/edit{% else %}/opportunities/new{% endif %}">
+    <div class="form-grid">
+      <div class="field full">
+        <label>商机标题 <span class="req">*</span></label>
+        <input type="text" name="title" required value="{{ opportunity.title if opportunity else '' }}">
+      </div>
+      <div class="field">
+        <label>公司 <span class="req">*</span></label>
+        <select name="company_id" required>
+          <option value="">— 选择公司 —</option>
+          {% for c in companies %}
+          <option value="{{ c.id }}" {% if preselect_company|string == c.id|string %}selected{% endif %}>{{ c.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>联系人</label>
+        <select name="person_id">
+          <option value="">— 未指定 —</option>
+          {% for p in people %}
+          <option value="{{ p.id }}" {% if opportunity and opportunity.person_id == p.id %}selected{% endif %}>{{ p.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>阶段</label>
+        <select name="stage">
+          {% for s in stages %}
+          <option value="{{ s.value }}" {% if opportunity and opportunity.stage == s %}selected{% endif %}>{{ s.value }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>预计成交日</label>
+        <input type="date" name="expected_close_date" value="{{ opportunity.expected_close_date if opportunity and opportunity.expected_close_date else '' }}">
+      </div>
+      <div class="field">
+        <label>金额</label>
+        <input type="number" step="0.01" min="0" name="amount" value="{{ opportunity.amount if opportunity and opportunity.amount is not none else '' }}">
+      </div>
+      <div class="field">
+        <label>货币</label>
+        <input type="text" name="currency" maxlength="3" value="{{ opportunity.currency if opportunity else 'USD' }}">
+      </div>
+      <div class="field">
+        <label>成交概率（%）</label>
+        <input type="number" min="0" max="100" name="probability" value="{{ opportunity.probability if opportunity else '' }}">
+      </div>
+      <div class="field full">
+        <label>跟进备注</label>
+        <textarea name="notes">{{ opportunity.notes if opportunity else '' }}</textarea>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存</button>
+      <a class="btn" href="{% if opportunity %}/opportunities/{{ opportunity.id }}{% else %}/opportunities{% endif %}">取消</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

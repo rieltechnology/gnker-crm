@@ -24,7 +24,15 @@ Browser ──► FastAPI (app/main.py)
 - **Workbench dashboard** — KPI cards, trend/donut charts, recent-activity
   table. Data comes from `GET /api/dashboard/summary`.
 - **Core business** (phase 2) — companies, people, opportunities, quotes,
-  samples, tasks. One router + one page per module.
+  samples, tasks, external link platforms. One router + pages per module
+  under `app/routers/`; JSON APIs live in the same router files.
+- **Sourcing** (phase 2) — `sourcing_items` + `supplier_candidates`. The
+  detail page opens Google Lens / Bing Visual Search with the product
+  photo and keyword searches on 1688 / Pinduoduo; the user pastes candidate
+  links back and picks the best one. `GET /api/sourcing/by-sku/{sku}`
+  returns the purchase link for an order. No fake auto-matching: there is
+  no public API for it, so the module is an assisted workflow, not a
+  scraper.
 - **Mail** (phase 3) — a sync worker per provider (Gmail API, IMAP+SMTP)
   writes into `mail_accounts` / `messages`; the inbox UI reads those tables.
   Sending reuses the same provider clients. Secrets stay in environment
@@ -61,8 +69,8 @@ responsibility now.
 
 ## Roadmap
 
-1. Skeleton (this commit).
-2. Core business CRUD.
+1. Skeleton.
+2. Core business CRUD + sourcing.
 3. Mail sync + inbox + sending.
 4. Documents, reminders, backups.
 5. Cutover from the previous CRM.

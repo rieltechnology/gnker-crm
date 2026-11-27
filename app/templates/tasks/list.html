@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block title %}任务 · {{ app_name }}{% endblock %}
+{% block page_title %}任务{% endblock %}
+
+{% block content %}
+<section class="card">
+  <form class="toolbar" method="get" action="/tasks">
+    <select name="status">
+      <option value="">全部状态</option>
+      <option value="open" {% if status == "open" %}selected{% endif %}>待办</option>
+      <option value="done" {% if status == "done" %}selected{% endif %}>已完成</option>
+    </select>
+    <select name="related_type">
+      <option value="">全部关联</option>
+      <option value="opportunity" {% if related_type == "opportunity" %}selected{% endif %}>商机</option>
+      <option value="company" {% if related_type == "company" %}selected{% endif %}>公司</option>
+    </select>
+    <button class="btn" type="submit">筛选</button>
+    <span class="spacer"></span>
+    <a class="btn btn-primary" href="/tasks/new">+ 新建任务</a>
+  </form>
+</section>
+
+<section class="card">
+  {% if tasks %}
+  <table class="table">
+    <thead><tr><th></th><th>任务</th><th>关联</th><th>截止日</th><th>负责人</th><th></th></tr></thead>
+    <tbody>
+      {% for t in tasks %}
+      <tr>
+        <td>
+          <form method="post" action="/tasks/{{ t.id }}/toggle">
+            <button class="btn btn-sm" type="submit" title="切换完成状态">{% if t.status.value == "done" %}✓ 已完成{% else %}○ 待办{% endif %}</button>
+          </form>
+        </td>
+        <td><strong>{{ t.title }}</strong>{% if t.notes %}<div class="sub">{{ t.notes }}</div>{% endif %}</td>
+        <td>{{ labels.get(t.id, "—") }}</td>
+        <td>
+          {% if t.due_date %}
+            {% if t.id in overdue_ids %}<span class="text-danger">已逾期（{{ t.due_date }}）</span>
+            {% elif t.due_date == today %}<span class="badge badge-warn">今天到期</span>
+            {% else %}{{ t.due_date }}{% endif %}
+          {% else %}—{% endif %}
+        </td>
+        <td>{{ t.owner or "—" }}</td>
+        <td>
+          <a class="btn-ghost" href="/tasks/{{ t.id }}/edit">编辑</a>
+          <form method="post" action="/tasks/{{ t.id }}/delete" style="display:inline" onsubmit="return confirm('确定删除这个任务吗？')">
+            <button class="btn-ghost" type="submit" style="color:#b91c1c">删除</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有任务。点右上角“新建任务”安排第一次跟进。</p>
+  {% endif %}
+</section>
+{% endblock %}

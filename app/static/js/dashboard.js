@@ -1,32 +1,39 @@
 /* Workbench dashboard: load /api/dashboard/summary and render KPI cards,
-   a trend line chart, a stage donut and the recent-opportunities table.
+   a real monthly trend line chart, stage + link-status donuts, the
+   expiring-quotes table, recent opportunities and upcoming tasks.
    When the database is empty the charts render an honest empty state
-   (placeholder trend, empty donut) instead of fake numbers. */
+   instead of fake numbers. */
 
 (function () {
-  var TREND_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var STAGE_COLORS = ["#4f46e5", "#0f766e", "#0ea5e9", "#f59e0b", "#8b5cf6", "#22c55e", "#ef4444"];
+  var LINK_COLORS = ["#22c55e", "#f59e0b", "#0ea5e9", "#8b5cf6", "#9ca3af"];
 
   function setText(id, value) {
     var el = document.getElementById(id);
     if (el) el.textContent = value;
   }
 
-  function renderTrend() {
+  function renderTrend(monthly) {
     var ctx = document.getElementById("trendChart");
     if (!ctx || typeof Chart === "undefined") return;
+    var labels = (monthly && monthly.labels) || [];
+    var values = (monthly && monthly.values) || [];
+    if (labels.length === 0) {
+      labels = ["暂无数据"];
+      values = [0];
+    }
     new Chart(ctx, {
       type: "line",
       data: {
-        labels: TREND_LABELS,
+        labels: labels,
         datasets: [{
           label: "新增商机",
-          data: new Array(12).fill(0),
+          data: values,
           borderColor: "#4f46e5",
           backgroundColor: "rgba(79, 70, 229, 0.08)",
           fill: true,
           tension: 0.4,
-          pointRadius: 0
+          pointRadius: 3
         }]
       },
       options: {
@@ -37,24 +44,21 @@
     });
   }
 
-  function renderStages(byStage) {
-    var ctx = document.getElementById("stageChart");
+  function renderDonut(id, data, colors) {
+    var ctx = document.getElementById(id);
     if (!ctx || typeof Chart === "undefined") return;
-    var labels = Object.keys(byStage);
-    var values = Object.values(byStage);
+    var labels = Object.keys(data);
+    var values = Object.values(data);
     if (labels.length === 0) {
       labels = ["暂无数据"];
       values = [1];
+      colors = ["#e5e7eb"];
     }
     new Chart(ctx, {
       type: "doughnut",
       data: {
         labels: labels,
-        datasets: [{
-          data: values,
-          backgroundColor: labels[0] === "暂无数据" ? ["#e5e7eb"] : STAGE_COLORS,
-          borderWidth: 0
-        }]
+        datasets: [{ data: values, backgroundColor: colors, borderWidth: 0 }]
       },
       options: {
         responsive: true,
@@ -82,6 +86,37 @@
     }).join("");
   }
 
+  function renderTasks(list) {
+    var body = document.getElementById("tasks-body");
+    var count = document.getElementById("tasks-count");
+    if (!body) return;
+    if (count) count.textContent = list.length ? list.length + " 条" : "";
+    if (list.length === 0) {
+      body.innerHTML = '<tr><td colspan="2" class="empty">暂无数据</td></tr>';
+      return;
+    }
+    body.innerHTML = list.map(function (t) {
+      var due = t.due_date || "—";
+      if (t.overdue) due = '<span class="text-danger">已逾期（' + due + "）</span>";
+      return "<tr><td>" + t.title + "</td><td>" + due + "</td></tr>";
+    }).join("");
+  }
+
+  function renderExpiring(list) {
+    var body = document.getElementById("expiring-body");
+    if (!body) return;
+    if (list.length === 0) {
+      body.innerHTML = '<tr><td colspan="3" class="empty">暂无数据</td></tr>';
+      return;
+    }
+    body.innerHTML = list.map(function (q) {
+      var left = q.days_left < 0
+        ? '<span class="text-danger">已过期 ' + (-q.days_left) + " 天</span>"
+        : "剩 " + q.days_left + " 天";
+      return "<tr><td>" + q.quote_number + "</td><td>" + q.valid_until + "</td><td>" + left + "</td></tr>";
+    }).join("");
+  }
+
   fetch("/api/dashboard/summary")
     .then(function (r) { return r.json(); })
     .then(function (data) {
@@ -90,14 +125,20 @@
       setText("kpi-opportunities", kpis.opportunities ?? 0);
       setText("kpi-quotes", kpis.quotes ?? 0);
       setText("kpi-samples", kpis.samples ?? 0);
-      setText("kpi-documents", kpis.documents ?? 0);
-      renderTrend();
-      renderStages(data.pipeline_by_stage || {});
+      setText("kpi-tasks", kpis.tasks_open ?? 0);
+      renderTrend(data.monthly_new_opportunities);
+      renderDonut("stageChart", data.pipeline_by_stage || {}, STAGE_COLORS);
+      renderDonut("linksChart", data.links_by_status || {}, LINK_COLORS);
       renderRecent(data.recent_opportunities || []);
+      renderTasks(data.upcoming_tasks || []);
+      renderExpiring(data.expiring_quotes || []);
     })
     .catch(function () {
-      renderTrend();
-      renderStages({});
+      renderTrend(null);
+      renderDonut("stageChart", {}, STAGE_COLORS);
+      renderDonut("linksChart", {}, LINK_COLORS);
       renderRecent([]);
+      renderTasks([]);
+      renderExpiring([]);
     });
 })();

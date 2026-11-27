@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}报价 · {{ app_name }}{% endblock %}
+{% block page_title %}报价{% endblock %}
+
+{% block content %}
+<section class="card">
+  <form class="toolbar" method="get" action="/quotes">
+    <input type="text" name="q" value="{{ q }}" placeholder="搜索报价编号…">
+    <select name="opportunity_id">
+      <option value="">全部商机</option>
+      {% for o in opportunities %}
+      <option value="{{ o.id }}" {% if opportunity_id|string == o.id|string %}selected{% endif %}>{{ o.title }}（{{ companies.get(o.company_id, "") }}）</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="submit">筛选</button>
+    <span class="spacer"></span>
+    <a class="btn btn-primary" href="/quotes/new">+ 新建报价</a>
+  </form>
+</section>
+
+<section class="card">
+  {% if quotes %}
+  <table class="table">
+    <thead><tr><th>报价编号</th><th>商机</th><th>金额</th><th>有效期</th><th>Incoterms</th><th>MOQ</th><th>付款方式</th><th></th></tr></thead>
+    <tbody>
+      {% for q in quotes %}
+      {% set d = days_left.get(q.id) %}
+      <tr>
+        <td><strong>{{ q.quote_number }}</strong></td>
+        <td>{{ opp_map.get(q.opportunity_id).title if opp_map.get(q.opportunity_id) else "—" }}</td>
+        <td>{% if q.amount is not none %}{{ q.currency }} {{ "%.2f"|format(q.amount) }}{% else %}—{% endif %}</td>
+        <td>
+          {% if q.valid_until %}
+            {% if d is not none and d < 0 %}<span class="text-danger">已过期 {{ -d }} 天（{{ q.valid_until }}）</span>
+            {% elif d is not none and d <= 7 %}<span class="badge badge-warn">剩 {{ d }} 天（{{ q.valid_until }}）</span>
+            {% else %}{{ q.valid_until }}{% endif %}
+          {% else %}—{% endif %}
+        </td>
+        <td>{{ q.incoterms or "—" }}</td>
+        <td>{{ q.moq if q.moq is not none else "—" }}</td>
+        <td>{{ q.payment_terms or "—" }}</td>
+        <td><a class="btn-ghost" href="/quotes/{{ q.id }}/edit">编辑</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有报价。点右上角“新建报价”录入第一张报价单。</p>
+  {% endif %}
+</section>
+{% endblock %}

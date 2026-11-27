@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+
+{% block title %}{% if quote %}编辑 {{ quote.quote_number }}{% else %}新建报价{% endif %} · {{ app_name }}{% endblock %}
+{% block page_title %}{% if quote %}编辑报价{% else %}新建报价{% endif %}{% endblock %}
+
+{% block content %}
+<section class="card form-card">
+  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="{% if quote %}/quotes/{{ quote.id }}/edit{% else %}/quotes/new{% endif %}">
+    <div class="form-grid">
+      <div class="field">
+        <label>报价编号 <span class="req">*</span></label>
+        <input type="text" name="quote_number" required placeholder="如：Q-2026-001" value="{{ quote.quote_number if quote else '' }}">
+      </div>
+      <div class="field">
+        <label>商机 <span class="req">*</span></label>
+        <select name="opportunity_id" required>
+          <option value="">— 选择商机 —</option>
+          {% for o in opportunities %}
+          <option value="{{ o.id }}" {% if preselect_opportunity|string == o.id|string %}selected{% endif %}>{{ o.title }}（{{ companies.get(o.company_id, "") }}）</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>金额</label>
+        <input type="number" step="0.01" min="0" name="amount" value="{{ quote.amount if quote and quote.amount is not none else '' }}">
+      </div>
+      <div class="field">
+        <label>货币</label>
+        <input type="text" name="currency" maxlength="3" value="{{ quote.currency if quote else 'USD' }}">
+      </div>
+      <div class="field">
+        <label>有效期</label>
+        <input type="date" name="valid_until" value="{{ quote.valid_until if quote and quote.valid_until else '' }}">
+      </div>
+      <div class="field">
+        <label>Incoterms</label>
+        <input type="text" name="incoterms" maxlength="10" placeholder="如：FOB" value="{{ quote.incoterms if quote else '' }}">
+      </div>
+      <div class="field">
+        <label>MOQ</label>
+        <input type="number" min="0" name="moq" value="{{ quote.moq if quote and quote.moq is not none else '' }}">
+      </div>
+      <div class="field">
+        <label>付款方式</label>
+        <input type="text" name="payment_terms" placeholder="如：T/T" value="{{ quote.payment_terms if quote else '' }}">
+      </div>
+      <div class="field full">
+        <label>文件链接</label>
+        <input type="text" name="file_url" placeholder="报价文件链接（可选）" value="{{ quote.file_url if quote else '' }}">
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存</button>
+      <a class="btn" href="/quotes">取消</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

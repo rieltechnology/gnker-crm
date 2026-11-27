@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from sqlalchemy import DateTime, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
@@ -23,4 +23,11 @@ class Company(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+    people: Mapped[list["Person"]] = relationship(
+        back_populates="company", cascade="all, delete-orphan"
+    )
+    opportunities: Mapped[list["Opportunity"]] = relationship(
+        back_populates="company", cascade="all, delete-orphan"
     )

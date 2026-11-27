@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}联系人 · {{ app_name }}{% endblock %}
+{% block page_title %}联系人{% endblock %}
+
+{% block content %}
+<section class="card">
+  <form class="toolbar" method="get" action="/people">
+    <input type="text" name="q" value="{{ q }}" placeholder="搜索姓名 / 邮箱 / 职位…">
+    <select name="company_id">
+      <option value="">全部公司</option>
+      {% for c in companies %}
+      <option value="{{ c.id }}" {% if company_id|string == c.id|string %}selected{% endif %}>{{ c.name }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="submit">筛选</button>
+    <span class="spacer"></span>
+    <a class="btn btn-primary" href="/people/new">+ 新建联系人</a>
+  </form>
+</section>
+
+<section class="card">
+  {% if people %}
+  <table class="table">
+    <thead><tr><th>姓名</th><th>公司</th><th>职位</th><th>邮箱</th><th>电话</th><th></th></tr></thead>
+    <tbody>
+      {% for p in people %}
+      <tr>
+        <td><strong>{{ p.name }}</strong></td>
+        <td><a href="/companies/{{ p.company_id }}">{{ company_map.get(p.company_id, "—") }}</a></td>
+        <td>{{ p.title or "—" }}</td>
+        <td>{% if p.email %}<a href="mailto:{{ p.email }}">{{ p.email }}</a>{% else %}—{% endif %}</td>
+        <td>{{ p.phone or "—" }}</td>
+        <td><a class="btn-ghost" href="/people/{{ p.id }}/edit">编辑</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有联系人。先在公司详情页或这里新建联系人。</p>
+  {% endif %}
+</section>
+{% endblock %}

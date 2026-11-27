@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}商机看板 · {{ app_name }}{% endblock %}
+{% block page_title %}商机看板{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="toolbar">
+    <span class="text-muted">拖动卡片到另一列即可移动阶段；也可以在商机详情页点选阶段。</span>
+    <span class="spacer"></span>
+    <a class="btn" href="/opportunities">列表视图</a>
+    <a class="btn btn-primary" href="/opportunities/new">+ 新建商机</a>
+  </div>
+</section>
+
+<section class="board">
+  {% for stage in stages %}
+  <div class="board-col" data-stage="{{ stage.value }}">
+    <h3>{{ stage.value }}</h3>
+    <div class="col-count">{{ columns[stage] | length }} 个</div>
+    {% for o in columns[stage] %}
+    <div class="kanban-card" draggable="true" data-id="{{ o.id }}">
+      <div class="card-title"><a href="/opportunities/{{ o.id }}">{{ o.title }}</a></div>
+      <div class="card-meta">{{ company_map.get(o.company_id, "") }}</div>
+      <div class="card-meta">{% if o.amount is not none %}{{ o.currency }} {{ "%.2f"|format(o.amount) }}{% endif %}</div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/board.js"></script>
+{% endblock %}

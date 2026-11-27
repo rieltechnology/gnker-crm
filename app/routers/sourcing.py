@@ -1,0 +1,539 @@
+"""Sourcing (仓储采集 / 采购找货源) — list, detail, create, edit (pages + JSON API).
+
+Workflow: paste a marketplace link (Walmart, Amazon, …), optionally prefill
+the title/image from the page, reverse-image-search the photo to find a
+supplier on 1688 / Pinduoduo / Taobao, paste candidate links back, pick the
+best one. Later, an order is fulfilled by looking the SKU up here — the SKU
+quick lookup and GET /api/sourcing/by-sku/{sku} return the purchase link.
+
+No automatic cross-marketplace image matching is claimed or attempted: the
+reverse-image search happens on the search engines' own pages (links carry
+the image URL), and the user pastes back what they find.
+"""
+
+from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import SourcingItem, SupplierCandidate
+from app.models.sourcing import SourcingStatus
+from app.rendering import templates
+from app.routers.common import page_ctx, parse_decimal, parse_int
+from app.services.image_search import image_search_links
+from app.services.og_fetch import fetch_og
+
+router = APIRouter(tags=["sourcing"])
+
+STATUSES = list(SourcingStatus)
+SOURCE_PLATFORMS = ["Walmart", "Amazon", "eBay", "AliExpress", "其他"]
+SUPPLIER_PLATFORMS = ["1688", "拼多多", "淘宝", "其他"]
+
+
+def _serialize(item: SourcingItem) -> dict:
+    return {
+        "id": item.id,
+        "sku": item.sku,
+        "title": item.title,
+        "source_platform": item.source_platform,
+        "source_url": item.source_url,
+        "source_price": float(item.source_price) if item.source_price is not None else None,
+        "source_currency": item.source_currency,
+        "image_urls": item.images,
+        "supplier_platform": item.supplier_platform,
+        "supplier_url": item.supplier_url,
+        "supplier_price": float(item.supplier_price) if item.supplier_price is not None else None,
+        "supplier_currency": item.supplier_currency,
+        "status": item.status.value,
+        "notes": item.notes,
+        "candidates": [
+            {
+                "id": c.id,
+                "platform": c.platform,
+                "url": c.url,
+                "price": float(c.price) if c.price is not None else None,
+                "currency": c.currency,
+                "note": c.note,
+                "is_best": c.is_best,
+            }
+            for c in item.candidates
+        ],
+        "created_at": item.created_at.isoformat() if item.created_at else None,
+    }
+
+
+def _parse_images(raw: str) -> list:
+    """One image URL per line (also accepts semicolons)."""
+    urls = []
+    for part in (raw or "").replace(";", "\n").splitlines():
+        url = part.strip()
+        if url:
+            urls.append(url)
+    return urls
+
+
+def _apply_filters(db: Session, q: str | None, status: str | None, platform: str | None):
+    query = db.query(SourcingItem)
+    if q:
+        like = f"%{q}%"
+        query = query.filter(
+            (SourcingItem.sku.ilike(like)) | (SourcingItem.title.ilike(like))
+        )
+    if status:
+        try:
+            query = query.filter(SourcingItem.status == SourcingStatus(status))
+        except ValueError:
+            pass
+    if platform:
+        query = query.filter(
+            (SourcingItem.source_platform == platform)
+            | (SourcingItem.supplier_platform == platform)
+        )
+    return query.order_by(SourcingItem.id.desc())
+
+
+# ---- Pages ----
+
+@router.get("/sourcing")
+def list_page(
+    request: Request,
+    q: str | None = None,
+    status: str | None = None,
+    platform: str | None = None,
+    db: Session = Depends(get_db),
+):
+    items = _apply_filters(db, q, status, platform).all()
+    return templates.TemplateResponse(
+        request,
+        "sourcing/list.html",
+        page_ctx(
+            request,
+            "sourcing",
+            items=items,
+            statuses=STATUSES,
+            source_platforms=SOURCE_PLATFORMS,
+            supplier_platforms=SUPPLIER_PLATFORMS,
+            platforms=sorted(set(SOURCE_PLATFORMS + SUPPLIER_PLATFORMS)),
+            q=q or "",
+            status=status or "",
+            platform=platform or "",
+        ),
+    )
+
+
+@router.get("/sourcing/quick")
+def quick_lookup(request: Request, sku: str = "", db: Session = Depends(get_db)):
+    """SKU quick lookup: jump straight to the item, or to the list filtered
+    by that SKU when it does not exist yet."""
+    sku = (sku or "").strip()
+    if sku:
+        item = db.query(SourcingItem).filter(SourcingItem.sku == sku).first()
+        if item is not None:
+            return RedirectResponse(url=f"/sourcing/{item.id}", status_code=303)
+    return RedirectResponse(url=f"/sourcing?q={sku}", status_code=303)
+
+
+@router.get("/sourcing/new")
+def new_page(request: Request):
+    return templates.TemplateResponse(
+        request,
+        "sourcing/form.html",
+        page_ctx(
+            request,
+            "sourcing",
+            item=None,
+            statuses=STATUSES,
+            source_platforms=SOURCE_PLATFORMS,
+            supplier_platforms=SUPPLIER_PLATFORMS,
+            error="",
+        ),
+    )
+
+
+@router.post("/sourcing/new")
+def create_page(
+    request: Request,
+    sku: str = Form(...),
+    title: str = Form(""),
+    source_platform: str = Form(""),
+    source_url: str = Form(""),
+    source_price: str = Form(""),
+    source_currency: str = Form("USD"),
+    image_urls: str = Form(""),
+    supplier_platform: str = Form(""),
+    supplier_url: str = Form(""),
+    supplier_price: str = Form(""),
+    supplier_currency: str = Form("USD"),
+    status: str = Form(SourcingStatus.PENDING.value),
+    notes: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    sku = sku.strip()
+    if db.query(SourcingItem).filter(SourcingItem.sku == sku).first():
+        return templates.TemplateResponse(
+            request,
+            "sourcing/form.html",
+            page_ctx(
+                request,
+                "sourcing",
+                item=None,
+                statuses=STATUSES,
+                source_platforms=SOURCE_PLATFORMS,
+                supplier_platforms=SUPPLIER_PLATFORMS,
+                error=f"SKU {sku} 已存在",
+            ),
+            status_code=400,
+        )
+    try:
+        status_value = SourcingStatus(status)
+    except ValueError:
+        status_value = SourcingStatus.PENDING
+    item = SourcingItem(
+        sku=sku,
+        title=title.strip(),
+        source_platform=source_platform.strip(),
+        source_url=source_url.strip(),
+        source_price=parse_decimal(source_price),
+        source_currency=(source_currency or "USD").strip().upper()[:3],
+        supplier_platform=supplier_platform.strip(),
+        supplier_url=supplier_url.strip(),
+        supplier_price=parse_decimal(supplier_price),
+        supplier_currency=(supplier_currency or "USD").strip().upper()[:3],
+        status=status_value,
+        notes=notes.strip(),
+    )
+    item.images = _parse_images(image_urls)
+    db.add(item)
+    db.commit()
+    return RedirectResponse(url=f"/sourcing/{item.id}", status_code=303)
+
+
+@router.get("/sourcing/{item_id}")
+def detail_page(request: Request, item_id: int, db: Session = Depends(get_db)):
+    item = db.get(SourcingItem, item_id)
+    if item is None:
+        return RedirectResponse(url="/sourcing", status_code=303)
+    return templates.TemplateResponse(
+        request,
+        "sourcing/detail.html",
+        page_ctx(
+            request,
+            "sourcing",
+            item=item,
+            search_links=image_search_links(
+                item.images[0] if item.images else "", item.title
+            ),
+            supplier_platforms=SUPPLIER_PLATFORMS,
+        ),
+    )
+
+
+@router.get("/sourcing/{item_id}/edit")
+def edit_page(request: Request, item_id: int, db: Session = Depends(get_db)):
+    item = db.get(SourcingItem, item_id)
+    if item is None:
+        return RedirectResponse(url="/sourcing", status_code=303)
+    return templates.TemplateResponse(
+        request,
+        "sourcing/form.html",
+        page_ctx(
+            request,
+            "sourcing",
+            item=item,
+            statuses=STATUSES,
+            source_platforms=SOURCE_PLATFORMS,
+            supplier_platforms=SUPPLIER_PLATFORMS,
+            error="",
+        ),
+    )
+
+
+@router.post("/sourcing/{item_id}/edit")
+def update_page(
+    item_id: int,
+    sku: str = Form(...),
+    title: str = Form(""),
+    source_platform: str = Form(""),
+    source_url: str = Form(""),
+    source_price: str = Form(""),
+    source_currency: str = Form("USD"),
+    image_urls: str = Form(""),
+    supplier_platform: str = Form(""),
+    supplier_url: str = Form(""),
+    supplier_price: str = Form(""),
+    supplier_currency: str = Form("USD"),
+    status: str = Form(...),
+    notes: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    item = db.get(SourcingItem, item_id)
+    if item is None:
+        return RedirectResponse(url="/sourcing", status_code=303)
+    item.sku = sku.strip()
+    item.title = title.strip()
+    item.source_platform = source_platform.strip()
+    item.source_url = source_url.strip()
+    item.source_price = parse_decimal(source_price)
+    item.source_currency = (source_currency or "USD").strip().upper()[:3]
+    item.images = _parse_images(image_urls)
+    item.supplier_platform = supplier_platform.strip()
+    item.supplier_url = supplier_url.strip()
+    item.supplier_price = parse_decimal(supplier_price)
+    item.supplier_currency = (supplier_currency or "USD").strip().upper()[:3]
+    try:
+        item.status = SourcingStatus(status)
+    except ValueError:
+        pass
+    item.notes = notes.strip()
+    db.commit()
+    return RedirectResponse(url=f"/sourcing/{item.id}", status_code=303)
+
+
+@router.post("/sourcing/{item_id}/delete")
+def delete_page(item_id: int, db: Session = Depends(get_db)):
+    item = db.get(SourcingItem, item_id)
+    if item is not None:
+        db.delete(item)
+        db.commit()
+    return RedirectResponse(url="/sourcing", status_code=303)
+
+
+@router.post("/sourcing/{item_id}/candidates")
+def add_candidate_page(
+    item_id: int,
+    platform: str = Form(...),
+    url: str = Form(...),
+    price: str = Form(""),
+    currency: str = Form("USD"),
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    item = db.get(SourcingItem, item_id)
+    if item is None:
+        return RedirectResponse(url="/sourcing", status_code=303)
+    candidate = SupplierCandidate(
+        sourcing_item_id=item_id,
+        platform=platform.strip(),
+        url=url.strip(),
+        price=parse_decimal(price),
+        currency=(currency or "USD").strip().upper()[:3],
+        note=note.strip(),
+    )
+    db.add(candidate)
+    db.commit()
+    return RedirectResponse(url=f"/sourcing/{item_id}", status_code=303)
+
+
+@router.post("/sourcing/{item_id}/candidates/{candidate_id}/best")
+def set_best_page(item_id: int, candidate_id: int, db: Session = Depends(get_db)):
+    item = db.get(SourcingItem, item_id)
+    candidate = db.get(SupplierCandidate, candidate_id)
+    if item is None or candidate is None or candidate.sourcing_item_id != item_id:
+        return RedirectResponse(url="/sourcing", status_code=303)
+    _set_best(db, item, candidate)
+    db.commit()
+    return RedirectResponse(url=f"/sourcing/{item_id}", status_code=303)
+
+
+@router.post("/sourcing/{item_id}/candidates/{candidate_id}/delete")
+def delete_candidate_page(item_id: int, candidate_id: int, db: Session = Depends(get_db)):
+    candidate = db.get(SupplierCandidate, candidate_id)
+    if candidate is not None and candidate.sourcing_item_id == item_id:
+        db.delete(candidate)
+        db.commit()
+    return RedirectResponse(url=f"/sourcing/{item_id}", status_code=303)
+
+
+def _set_best(db: Session, item: SourcingItem, candidate: SupplierCandidate) -> None:
+    """Mark one candidate best and copy it into the item's supplier fields."""
+    for other in item.candidates:
+        other.is_best = False
+    candidate.is_best = True
+    item.supplier_platform = candidate.platform
+    item.supplier_url = candidate.url
+    item.supplier_price = candidate.price
+    item.supplier_currency = candidate.currency
+    if item.status == SourcingStatus.PENDING:
+        item.status = SourcingStatus.FOUND
+
+
+# ---- JSON API ----
+
+@router.get("/api/sourcing/by-sku/{sku}")
+def api_by_sku(sku: str, db: Session = Depends(get_db)):
+    """Look a product up by SKU and get its purchase link back."""
+    item = db.query(SourcingItem).filter(SourcingItem.sku == sku).first()
+    if item is None:
+        return JSONResponse({"error": "not found", "sku": sku}, status_code=404)
+    return {
+        "sku": item.sku,
+        "title": item.title,
+        "status": item.status.value,
+        "purchase_url": item.supplier_url,
+        "purchase_platform": item.supplier_platform,
+        "purchase_price": float(item.supplier_price) if item.supplier_price is not None else None,
+        "purchase_currency": item.supplier_currency,
+        "source_url": item.source_url,
+        "source_platform": item.source_platform,
+    }
+
+
+@router.get("/api/sourcing/fetch-og")
+def api_fetch_og(url: str):
+    """Best-effort prefill: fetch a product page's title and main image.
+
+    Returns {"title", "image", "description"}; empty strings when the page
+    could not be read (blocked, JS-rendered, timeout). Never errors out.
+    """
+    data = fetch_og(url)
+    return {
+        "title": data.get("title", ""),
+        "image": data.get("image", ""),
+        "description": data.get("description", ""),
+    }
+
+
+@router.get("/api/sourcing")
+def api_list(
+    q: str | None = None,
+    status: str | None = None,
+    platform: str | None = None,
+    db: Session = Depends(get_db),
+):
+    return [_serialize(i) for i in _apply_filters(db, q, status, platform).all()]
+
+
+@router.get("/api/sourcing/{item_id}")
+def api_get(item_id: int, db: Session = Depends(get_db)):
+    item = db.get(SourcingItem, item_id)
+    if item is None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return _serialize(item)
+
+
+@router.post("/api/sourcing", status_code=201)
+def api_create(payload: dict, db: Session = Depends(get_db)):
+    sku = (payload.get("sku") or "").strip()
+    if not sku:
+        return JSONResponse({"error": "sku is required"}, status_code=400)
+    if db.query(SourcingItem).filter(SourcingItem.sku == sku).first():
+        return JSONResponse({"error": "sku already exists"}, status_code=400)
+    status_value = SourcingStatus.PENDING
+    if payload.get("status"):
+        try:
+            status_value = SourcingStatus(payload["status"])
+        except ValueError:
+            pass
+    item = SourcingItem(
+        sku=sku,
+        title=(payload.get("title") or "").strip(),
+        source_platform=(payload.get("source_platform") or "").strip(),
+        source_url=(payload.get("source_url") or "").strip(),
+        source_price=parse_decimal(payload.get("source_price")),
+        source_currency=(payload.get("source_currency") or "USD").strip().upper()[:3],
+        supplier_platform=(payload.get("supplier_platform") or "").strip(),
+        supplier_url=(payload.get("supplier_url") or "").strip(),
+        supplier_price=parse_decimal(payload.get("supplier_price")),
+        supplier_currency=(payload.get("supplier_currency") or "USD").strip().upper()[:3],
+        status=status_value,
+        notes=(payload.get("notes") or "").strip(),
+    )
+    images = payload.get("image_urls") or []
+    if isinstance(images, str):
+        images = _parse_images(images)
+    item.images = images
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return _serialize(item)
+
+
+@router.put("/api/sourcing/{item_id}")
+def api_update(item_id: int, payload: dict, db: Session = Depends(get_db)):
+    item = db.get(SourcingItem, item_id)
+    if item is None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    if "sku" in payload:
+        item.sku = (payload["sku"] or "").strip()
+    if "title" in payload:
+        item.title = (payload["title"] or "").strip()
+    if "source_platform" in payload:
+        item.source_platform = (payload["source_platform"] or "").strip()
+    if "source_url" in payload:
+        item.source_url = (payload["source_url"] or "").strip()
+    if "source_price" in payload:
+        item.source_price = parse_decimal(payload.get("source_price"))
+    if "source_currency" in payload:
+        item.source_currency = (payload["source_currency"] or "USD").strip().upper()[:3]
+    if "image_urls" in payload:
+        images = payload.get("image_urls") or []
+        if isinstance(images, str):
+            images = _parse_images(images)
+        item.images = images
+    if "supplier_platform" in payload:
+        item.supplier_platform = (payload["supplier_platform"] or "").strip()
+    if "supplier_url" in payload:
+        item.supplier_url = (payload["supplier_url"] or "").strip()
+    if "supplier_price" in payload:
+        item.supplier_price = parse_decimal(payload.get("supplier_price"))
+    if "supplier_currency" in payload:
+        item.supplier_currency = (payload["supplier_currency"] or "USD").strip().upper()[:3]
+    if "status" in payload:
+        try:
+            item.status = SourcingStatus(payload["status"])
+        except ValueError:
+            pass
+    if "notes" in payload:
+        item.notes = (payload["notes"] or "").strip()
+    db.commit()
+    return _serialize(item)
+
+
+@router.delete("/api/sourcing/{item_id}")
+def api_delete(item_id: int, db: Session = Depends(get_db)):
+    item = db.get(SourcingItem, item_id)
+    if item is None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    db.delete(item)
+    db.commit()
+    return {"deleted": item_id}
+
+
+@router.post("/api/sourcing/{item_id}/candidates", status_code=201)
+def api_add_candidate(item_id: int, payload: dict, db: Session = Depends(get_db)):
+    item = db.get(SourcingItem, item_id)
+    if item is None:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    if not (payload.get("url") or "").strip():
+        return JSONResponse({"error": "url is required"}, status_code=400)
+    candidate = SupplierCandidate(
+        sourcing_item_id=item_id,
+        platform=(payload.get("platform") or "").strip(),
+        url=payload["url"].strip(),
+        price=parse_decimal(payload.get("price")),
+        currency=(payload.get("currency") or "USD").strip().upper()[:3],
+        note=(payload.get("note") or "").strip(),
+    )
+    db.add(candidate)
+    db.commit()
+    db.refresh(candidate)
+    return {
+        "id": candidate.id,
+        "platform": candidate.platform,
+        "url": candidate.url,
+        "price": float(candidate.price) if candidate.price is not None else None,
+        "currency": candidate.currency,
+        "note": candidate.note,
+        "is_best": candidate.is_best,
+    }
+
+
+@router.post("/api/sourcing/{item_id}/candidates/{candidate_id}/best")
+def api_set_best(item_id: int, candidate_id: int, db: Session = Depends(get_db)):
+    item = db.get(SourcingItem, item_id)
+    candidate = db.get(SupplierCandidate, candidate_id)
+    if item is None or candidate is None or candidate.sourcing_item_id != item_id:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    _set_best(db, item, candidate)
+    db.commit()
+    return _serialize(item)

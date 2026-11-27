@@ -1,0 +1,251 @@
+"""External link platforms (backlink / directory registry) — pages + JSON API."""
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import RedirectResponse
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import ExternalLinkPlatform
+from app.models.external_link import LinkStatus, LinkValue
+from app.rendering import templates
+from app.routers.common import page_ctx
+
+router = APIRouter(tags=["links"])
+
+STATUSES = list(LinkStatus)
+VALUES = list(LinkValue)
+
+
+def _serialize(p: ExternalLinkPlatform) -> dict:
+    return {
+        "id": p.id,
+        "name": p.name,
+        "url": p.url,
+        "status": p.status.value,
+        "value": p.value.value,
+        "notes": p.notes,
+        "created_at": p.created_at.isoformat() if p.created_at else None,
+    }
+
+
+def _apply_filters(db: Session, q: str | None, status: str | None, value: str | None):
+    query = db.query(ExternalLinkPlatform)
+    if q:
+        like = f"%{q}%"
+        query = query.filter(
+            (ExternalLinkPlatform.name.ilike(like))
+            | (ExternalLinkPlatform.url.ilike(like))
+        )
+    if status:
+        try:
+            query = query.filter(ExternalLinkPlatform.status == LinkStatus(status))
+        except ValueError:
+            pass
+    if value:
+        try:
+            query = query.filter(ExternalLinkPlatform.value == LinkValue(value))
+        except ValueError:
+            pass
+    return query.order_by(ExternalLinkPlatform.name.asc())
+
+
+# ---- Pages ----
+
+@router.get("/links")
+def list_page(
+    request: Request,
+    q: str | None = None,
+    status: str | None = None,
+    value: str | None = None,
+    db: Session = Depends(get_db),
+):
+    platforms = _apply_filters(db, q, status, value).all()
+    return templates.TemplateResponse(
+        request,
+        "links/list.html",
+        page_ctx(
+            request,
+            "links",
+            platforms=platforms,
+            statuses=STATUSES,
+            values=VALUES,
+            q=q or "",
+            status=status or "",
+            value=value or "",
+        ),
+    )
+
+
+@router.get("/links/new")
+def new_page(request: Request):
+    return templates.TemplateResponse(
+        request,
+        "links/form.html",
+        page_ctx(
+            request, "links", platform=None, statuses=STATUSES, values=VALUES
+        ),
+    )
+
+
+@router.post("/links/new")
+def create_page(
+    name: str = Form(...),
+    url: str = Form(""),
+    status: str = Form(LinkStatus.QUEUED.value),
+    value: str = Form(LinkValue.MEDIUM.value),
+    notes: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    try:
+        status_value = LinkStatus(status)
+    except ValueError:
+        status_value = LinkStatus.QUEUED
+    try:
+        value_value = LinkValue(value)
+    except ValueError:
+        value_value = LinkValue.MEDIUM
+    platform = ExternalLinkPlatform(
+        name=name.strip(),
+        url=url.strip(),
+        status=status_value,
+        value=value_value,
+        notes=notes.strip(),
+    )
+    db.add(platform)
+    db.commit()
+    return RedirectResponse(url="/links", status_code=303)
+
+
+@router.get("/links/{platform_id}/edit")
+def edit_page(request: Request, platform_id: int, db: Session = Depends(get_db)):
+    platform = db.get(ExternalLinkPlatform, platform_id)
+    if platform is None:
+        return RedirectResponse(url="/links", status_code=303)
+    return templates.TemplateResponse(
+        request,
+        "links/form.html",
+        page_ctx(
+            request, "links", platform=platform, statuses=STATUSES, values=VALUES
+        ),
+    )
+
+
+@router.post("/links/{platform_id}/edit")
+def update_page(
+    platform_id: int,
+    name: str = Form(...),
+    url: str = Form(""),
+    status: str = Form(...),
+    value: str = Form(...),
+    notes: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    platform = db.get(ExternalLinkPlatform, platform_id)
+    if platform is None:
+        return RedirectResponse(url="/links", status_code=303)
+    try:
+        platform.status = LinkStatus(status)
+    except ValueError:
+        pass
+    try:
+        platform.value = LinkValue(value)
+    except ValueError:
+        pass
+    platform.name = name.strip()
+    platform.url = url.strip()
+    platform.notes = notes.strip()
+    db.commit()
+    return RedirectResponse(url="/links", status_code=303)
+
+
+@router.post("/links/{platform_id}/delete")
+def delete_page(platform_id: int, db: Session = Depends(get_db)):
+    platform = db.get(ExternalLinkPlatform, platform_id)
+    if platform is not None:
+        db.delete(platform)
+        db.commit()
+    return RedirectResponse(url="/links", status_code=303)
+
+
+# ---- JSON API ----
+
+@router.get("/api/links")
+def api_list(
+    q: str | None = None,
+    status: str | None = None,
+    value: str | None = None,
+    db: Session = Depends(get_db),
+):
+    return [_serialize(p) for p in _apply_filters(db, q, status, value).all()]
+
+
+@router.get("/api/links/{platform_id}")
+def api_get(platform_id: int, db: Session = Depends(get_db)):
+    platform = db.get(ExternalLinkPlatform, platform_id)
+    if platform is None:
+        raise HTTPException(status_code=404, detail="not found")
+    return _serialize(platform)
+
+
+@router.post("/api/links", status_code=201)
+def api_create(payload: dict, db: Session = Depends(get_db)):
+    if not (payload.get("name") or "").strip():
+        raise HTTPException(status_code=400, detail="name is required")
+    status_value = LinkStatus.QUEUED
+    if payload.get("status"):
+        try:
+            status_value = LinkStatus(payload["status"])
+        except ValueError:
+            pass
+    value_value = LinkValue.MEDIUM
+    if payload.get("value"):
+        try:
+            value_value = LinkValue(payload["value"])
+        except ValueError:
+            pass
+    platform = ExternalLinkPlatform(
+        name=payload["name"].strip(),
+        url=(payload.get("url") or "").strip(),
+        status=status_value,
+        value=value_value,
+        notes=(payload.get("notes") or "").strip(),
+    )
+    db.add(platform)
+    db.commit()
+    db.refresh(platform)
+    return _serialize(platform)
+
+
+@router.put("/api/links/{platform_id}")
+def api_update(platform_id: int, payload: dict, db: Session = Depends(get_db)):
+    platform = db.get(ExternalLinkPlatform, platform_id)
+    if platform is None:
+        raise HTTPException(status_code=404, detail="not found")
+    if "name" in payload:
+        platform.name = (payload["name"] or "").strip()
+    if "url" in payload:
+        platform.url = (payload["url"] or "").strip()
+    if "status" in payload:
+        try:
+            platform.status = LinkStatus(payload["status"])
+        except ValueError:
+            pass
+    if "value" in payload:
+        try:
+            platform.value = LinkValue(payload["value"])
+        except ValueError:
+            pass
+    if "notes" in payload:
+        platform.notes = (payload["notes"] or "").strip()
+    db.commit()
+    return _serialize(platform)
+
+
+@router.delete("/api/links/{platform_id}")
+def api_delete(platform_id: int, db: Session = Depends(get_db)):
+    platform = db.get(ExternalLinkPlatform, platform_id)
+    if platform is None:
+        raise HTTPException(status_code=404, detail="not found")
+    db.delete(platform)
+    db.commit()
+    return {"deleted": platform_id}

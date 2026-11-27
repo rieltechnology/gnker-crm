@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+
+{% block title %}{{ opportunity.title }} · {{ app_name }}{% endblock %}
+{% block page_title %}商机详情{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="detail-head">
+    <h1>{{ opportunity.title }}</h1>
+    <span class="stage-pill">{{ opportunity.stage.value }}</span>
+    <span class="spacer" style="flex:1"></span>
+    <a class="btn" href="/opportunities/{{ opportunity.id }}/edit">编辑</a>
+    <form method="post" action="/opportunities/{{ opportunity.id }}/delete" onsubmit="return confirm('确定删除这个商机吗？名下的报价和样品也会一起删除。')">
+      <button class="btn btn-danger" type="submit">删除</button>
+    </form>
+  </div>
+  <dl class="kv" style="margin-top:16px">
+    <dt>公司</dt><dd>{% if company %}<a href="/companies/{{ company.id }}">{{ company.name }}</a>{% else %}—{% endif %}</dd>
+    <dt>联系人</dt><dd>{{ person.name if person else "—" }}</dd>
+    <dt>金额</dt><dd>{% if opportunity.amount is not none %}{{ opportunity.currency }} {{ "%.2f"|format(opportunity.amount) }}{% else %}—{% endif %}</dd>
+    <dt>成交概率</dt><dd>{{ opportunity.probability }}%</dd>
+    <dt>预计成交日</dt><dd>{{ opportunity.expected_close_date or "—" }}</dd>
+    <dt>跟进备注</dt><dd>{{ opportunity.notes or "—" }}</dd>
+  </dl>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>移动阶段</h2></div>
+  <div class="toolbar">
+    {% for s in stages %}
+    <form method="post" action="/opportunities/{{ opportunity.id }}/stage">
+      <input type="hidden" name="stage" value="{{ s.value }}">
+      <button class="btn {% if opportunity.stage == s %}btn-primary{% endif %}" type="submit">{{ s.value }}</button>
+    </form>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="detail-grid">
+  <div class="card">
+    <div class="card-head"><h2>报价（{{ opportunity.quotes | length }}）</h2><a class="btn btn-sm" href="/quotes/new?opportunity_id={{ opportunity.id }}">+ 新建报价</a></div>
+    {% if opportunity.quotes %}
+    <table class="table">
+      <thead><tr><th>编号</th><th>金额</th><th>有效期</th></tr></thead>
+      <tbody>
+        {% for q in opportunity.quotes %}
+        <tr>
+          <td><strong>{{ q.quote_number }}</strong></td>
+          <td>{% if q.amount is not none %}{{ q.currency }} {{ "%.2f"|format(q.amount) }}{% else %}—{% endif %}</td>
+          <td>{{ q.valid_until or "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">暂无报价。</p>
+    {% endif %}
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>样品（{{ opportunity.samples | length }}）</h2><a class="btn btn-sm" href="/samples/new?opportunity_id={{ opportunity.id }}">+ 新建样品</a></div>
+    {% if opportunity.samples %}
+    <table class="table">
+      <thead><tr><th>产品</th><th>数量</th><th>快递单号</th></tr></thead>
+      <tbody>
+        {% for s in opportunity.samples %}
+        <tr>
+          <td><strong>{{ s.product_name }}</strong></td>
+          <td>{{ s.quantity }}</td>
+          <td>{{ s.tracking_number or "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">暂无样品。</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>跟进任务（{{ tasks | length }}）</h2><a class="btn btn-sm" href="/tasks/new?related_type=opportunity&related_id={{ opportunity.id }}">+ 新建任务</a></div>
+  {% if tasks %}
+  <table class="table">
+    <thead><tr><th>任务</th><th>截止日</th><th>状态</th></tr></thead>
+    <tbody>
+      {% for t in tasks %}
+      <tr>
+        <td><strong>{{ t.title }}</strong></td>
+        <td>{{ t.due_date or "—" }}</td>
+        <td>{% if t.status.value == "done" %}<span class="badge badge-ok">已完成</span>{% else %}<span class="badge">待办</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">暂无跟进任务。</p>
+  {% endif %}
+</section>
+{% endblock %}

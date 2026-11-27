@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}{% if platform %}编辑 {{ platform.name }}{% else %}新建平台{% endif %} · {{ app_name }}{% endblock %}
+{% block page_title %}{% if platform %}编辑平台{% else %}新建平台{% endif %}{% endblock %}
+
+{% block content %}
+<section class="card form-card">
+  <form method="post" action="{% if platform %}/links/{{ platform.id }}/edit{% else %}/links/new{% endif %}">
+    <div class="form-grid">
+      <div class="field">
+        <label>平台名 <span class="req">*</span></label>
+        <input type="text" name="name" required value="{{ platform.name if platform else '' }}">
+      </div>
+      <div class="field">
+        <label>网址</label>
+        <input type="text" name="url" placeholder="https://…" value="{{ platform.url if platform else '' }}">
+      </div>
+      <div class="field">
+        <label>状态</label>
+        <select name="status">
+          {% for s in statuses %}
+          <option value="{{ s.value }}" {% if platform and platform.status == s %}selected{% endif %}>{{ s.value }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>价值</label>
+        <select name="value">
+          {% for v in values %}
+          <option value="{{ v.value }}" {% if platform and platform.value == v %}selected{% endif %}>{{ v.value }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field full">
+        <label>备注</label>
+        <textarea name="notes">{{ platform.notes if platform else '' }}</textarea>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存</button>
+      <a class="btn" href="/links">取消</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

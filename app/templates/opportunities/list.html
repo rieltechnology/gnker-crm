@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}商机 · {{ app_name }}{% endblock %}
+{% block page_title %}商机{% endblock %}
+
+{% block content %}
+<section class="card">
+  <form class="toolbar" method="get" action="/opportunities">
+    <input type="text" name="q" value="{{ q }}" placeholder="搜索商机标题…">
+    <select name="stage">
+      <option value="">全部阶段</option>
+      {% for s in stages %}
+      <option value="{{ s.value }}" {% if stage == s.value %}selected{% endif %}>{{ s.value }}</option>
+      {% endfor %}
+    </select>
+    <select name="company_id">
+      <option value="">全部公司</option>
+      {% for c in companies %}
+      <option value="{{ c.id }}" {% if company_id|string == c.id|string %}selected{% endif %}>{{ c.name }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="submit">筛选</button>
+    <span class="spacer"></span>
+    <a class="btn" href="/opportunities/board">看板视图</a>
+    <a class="btn btn-primary" href="/opportunities/new">+ 新建商机</a>
+  </form>
+</section>
+
+<section class="card">
+  {% if opportunities %}
+  <table class="table">
+    <thead><tr><th>商机</th><th>公司</th><th>阶段</th><th>金额</th><th>预计成交</th></tr></thead>
+    <tbody>
+      {% for o in opportunities %}
+      <tr>
+        <td><a href="/opportunities/{{ o.id }}"><strong>{{ o.title }}</strong></a></td>
+        <td><a href="/companies/{{ o.company_id }}">{{ company_map.get(o.company_id, "—") }}</a></td>
+        <td><span class="stage-pill">{{ o.stage.value }}</span></td>
+        <td>{% if o.amount is not none %}{{ o.currency }} {{ "%.2f"|format(o.amount) }}{% else %}—{% endif %}</td>
+        <td>{{ o.expected_close_date or "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有商机。点右上角“新建商机”录入第一笔询盘。</p>
+  {% endif %}
+</section>
+{% endblock %}

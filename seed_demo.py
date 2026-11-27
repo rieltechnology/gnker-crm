@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from app.database import Base, SessionLocal, engine  # noqa: E402
 from app.models import Company, Opportunity, Person, Quote, Sample  # noqa: E402
 from app.models.opportunity import OpportunityStage  # noqa: E402
+from app.models.sourcing import SourcingItem, SourcingStatus, SupplierCandidate  # noqa: E402
 
 
 def main() -> None:
@@ -107,9 +108,48 @@ def main() -> None:
                 tracking_number="DEMO123456789",
             )
         )
+
+        # Fictional sourcing examples (Demo Store is not a real platform).
+        item1 = SourcingItem(
+            sku="DEMO-001",
+            title="Demo Widget Pro",
+            source_platform="Demo Store",
+            source_url="https://example.com/products/demo-widget-pro",
+            source_price=29.99,
+            source_currency="USD",
+            supplier_platform="1688",
+            supplier_url="https://example.com/supplier/demo-widget-pro",
+            supplier_price=12.50,
+            supplier_currency="USD",
+            status=SourcingStatus.CONFIRMED,
+        )
+        item1.images = ["https://example.com/images/demo-widget-pro.jpg"]
+        item2 = SourcingItem(
+            sku="DEMO-002",
+            title="Demo Gadget Mini",
+            source_platform="Demo Store",
+            source_url="https://example.com/products/demo-gadget-mini",
+            source_price=19.99,
+            source_currency="USD",
+            status=SourcingStatus.PENDING,
+        )
+        item2.images = ["https://example.com/images/demo-gadget-mini.jpg"]
+        db.add_all([item1, item2])
+        db.flush()
+        db.add(
+            SupplierCandidate(
+                sourcing_item_id=item1.id,
+                platform="1688",
+                url="https://example.com/supplier/demo-widget-pro",
+                price=12.50,
+                currency="USD",
+                note="Fictional demo supplier link.",
+                is_best=True,
+            )
+        )
         db.commit()
         print("Demo seed inserted: 2 companies, 2 people, 2 opportunities, "
-              "1 quote, 1 sample.")
+              "1 quote, 1 sample, 2 sourcing items.")
     finally:
         db.close()
 

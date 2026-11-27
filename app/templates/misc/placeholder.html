@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} · {{ app_name }}{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+
+{% block content %}
+<section class="card">
+  <p>{{ body }}</p>
+  <p><a class="btn" href="/dashboard">回工作台</a></p>
+</section>
+{% endblock %}

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}样品 · {{ app_name }}{% endblock %}
+{% block page_title %}样品{% endblock %}
+
+{% block content %}
+<section class="card">
+  <form class="toolbar" method="get" action="/samples">
+    <input type="text" name="q" value="{{ q }}" placeholder="搜索产品名 / 快递单号…">
+    <select name="opportunity_id">
+      <option value="">全部商机</option>
+      {% for o in opportunities %}
+      <option value="{{ o.id }}" {% if opportunity_id|string == o.id|string %}selected{% endif %}>{{ o.title }}（{{ companies.get(o.company_id, "") }}）</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="submit">筛选</button>
+    <span class="spacer"></span>
+    <a class="btn btn-primary" href="/samples/new">+ 新建样品</a>
+  </form>
+</section>
+
+<section class="card">
+  {% if samples %}
+  <table class="table">
+    <thead><tr><th>产品</th><th>商机</th><th>数量</th><th>样品费</th><th>快递单号</th><th>寄出日</th><th>签收日</th><th></th></tr></thead>
+    <tbody>
+      {% for s in samples %}
+      <tr>
+        <td><strong>{{ s.product_name }}</strong></td>
+        <td>{{ opp_map.get(s.opportunity_id).title if opp_map.get(s.opportunity_id) else "—" }}</td>
+        <td>{{ s.quantity }}</td>
+        <td>{% if s.fee is not none %}{{ s.currency }} {{ "%.2f"|format(s.fee) }}{% else %}—{% endif %}</td>
+        <td>{{ s.tracking_number or "—" }}</td>
+        <td>{{ s.shipped_date or "—" }}</td>
+        <td>{{ s.delivered_date or "—" }}</td>
+        <td><a class="btn-ghost" href="/samples/{{ s.id }}/edit">编辑</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有样品。点右上角“新建样品”录入第一批寄出的样品。</p>
+  {% endif %}
+</section>
+{% endblock %}

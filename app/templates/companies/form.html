@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}{% if company %}编辑 {{ company.name }}{% else %}新建公司{% endif %} · {{ app_name }}{% endblock %}
+{% block page_title %}{% if company %}编辑公司{% else %}新建公司{% endif %}{% endblock %}
+
+{% block content %}
+<section class="card form-card">
+  <form method="post" action="{% if company %}/companies/{{ company.id }}/edit{% else %}/companies/new{% endif %}">
+    <div class="form-grid">
+      <div class="field full">
+        <label>公司名 <span class="req">*</span></label>
+        <input type="text" name="name" required value="{{ company.name if company else '' }}">
+      </div>
+      <div class="field">
+        <label>网址</label>
+        <input type="text" name="website" placeholder="https://…" value="{{ company.website if company else '' }}">
+      </div>
+      <div class="field">
+        <label>国家</label>
+        <input type="text" name="country" value="{{ company.country if company else '' }}">
+      </div>
+      <div class="field">
+        <label>类型</label>
+        <input type="text" name="type" placeholder="如：分销商 / 零售商 / OEM 买家" value="{{ company.type if company else '' }}">
+      </div>
+      <div class="field">
+        <label>来源</label>
+        <input type="text" name="source" placeholder="如：网站 / 展会 / 介绍" value="{{ company.source if company else '' }}">
+      </div>
+      <div class="field full">
+        <label>备注</label>
+        <textarea name="notes">{{ company.notes if company else '' }}</textarea>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存</button>
+      <a class="btn" href="{% if company %}/companies/{{ company.id }}{% else %}/companies{% endif %}">取消</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

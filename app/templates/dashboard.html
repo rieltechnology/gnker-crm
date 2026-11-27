@@ -15,9 +15,9 @@
     <div class="kpi-sub">全部客户与潜在客户</div>
   </div>
   <div class="card kpi">
-    <div class="kpi-label">商机</div>
+    <div class="kpi-label">进行中商机</div>
     <div class="kpi-value" id="kpi-opportunities">–</div>
-    <div class="kpi-sub">进行中的销售机会</div>
+    <div class="kpi-sub">未成交 / 未丢单的商机</div>
   </div>
   <div class="card kpi">
     <div class="kpi-label">报价</div>
@@ -30,16 +30,16 @@
     <div class="kpi-sub">寄出的样品</div>
   </div>
   <div class="card kpi">
-    <div class="kpi-label">文档</div>
-    <div class="kpi-value" id="kpi-documents">–</div>
-    <div class="kpi-sub">文档库文件</div>
+    <div class="kpi-label">待办任务</div>
+    <div class="kpi-value" id="kpi-tasks">–</div>
+    <div class="kpi-sub">未完成的跟进任务</div>
   </div>
 </section>
 
 <section class="grid-2">
   <div class="card">
     <div class="card-head">
-      <h2>商机趋势</h2>
+      <h2>新增商机趋势</h2>
       <span class="card-hint">近 12 个月</span>
     </div>
     <canvas id="trendChart" height="120"></canvas>
@@ -53,19 +53,57 @@
   </div>
 </section>
 
-<section class="card">
-  <div class="card-head">
-    <h2>最近商机</h2>
-    <span class="card-hint" id="recent-count"></span>
+<section class="grid-2">
+  <div class="card">
+    <div class="card-head">
+      <h2>外链平台状态</h2>
+      <span class="card-hint">按状态</span>
+    </div>
+    <canvas id="linksChart" height="120"></canvas>
   </div>
-  <table class="table" id="recent-table">
-    <thead>
-      <tr><th>商机</th><th>阶段</th><th>金额</th></tr>
-    </thead>
-    <tbody id="recent-body">
-      <tr><td colspan="3" class="empty">暂无数据</td></tr>
-    </tbody>
-  </table>
+  <div class="card">
+    <div class="card-head">
+      <h2>即将到期报价</h2>
+      <span class="card-hint">7 天内到期 / 已过期</span>
+    </div>
+    <table class="table">
+      <thead><tr><th>报价编号</th><th>有效期</th><th>剩余</th></tr></thead>
+      <tbody id="expiring-body">
+        <tr><td colspan="3" class="empty">暂无数据</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="grid-2">
+  <div class="card">
+    <div class="card-head">
+      <h2>最近商机</h2>
+      <span class="card-hint" id="recent-count"></span>
+    </div>
+    <table class="table" id="recent-table">
+      <thead>
+        <tr><th>商机</th><th>阶段</th><th>金额</th></tr>
+      </thead>
+      <tbody id="recent-body">
+        <tr><td colspan="3" class="empty">暂无数据</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="card">
+    <div class="card-head">
+      <h2>待办任务</h2>
+      <span class="card-hint" id="tasks-count"></span>
+    </div>
+    <table class="table">
+      <thead>
+        <tr><th>任务</th><th>截止日</th></tr>
+      </thead>
+      <tbody id="tasks-body">
+        <tr><td colspan="2" class="empty">暂无数据</td></tr>
+      </tbody>
+    </table>
+  </div>
 </section>
 {% endblock %}
 
