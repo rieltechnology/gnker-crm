@@ -3,7 +3,7 @@
 from app.models.company import Company  # noqa: F401
 from app.models.document import Document  # noqa: F401
 from app.models.external_link import ExternalLinkPlatform  # noqa: F401
-from app.models.mail import MailAccount, Message  # noqa: F401
+from app.models.mail import MailAccount, MailProvider, Message, MessageDirection  # noqa: F401
 from app.models.note import Note, NoteType  # noqa: F401
 from app.models.opportunity import Opportunity  # noqa: F401
 from app.models.person import Person  # noqa: F401
@@ -12,6 +12,7 @@ from app.models.quote import Quote, QuoteLineItem  # noqa: F401
 from app.models.sample import Sample  # noqa: F401
 from app.models.sourcing import SourcingItem, SupplierCandidate  # noqa: F401
 from app.models.task import Task  # noqa: F401
+from app.models.user import User, UserRole  # noqa: F401
 
 __all__ = [
     "Company",
@@ -25,7 +26,9 @@ __all__ = [
     "Sample",
     "Task",
     "MailAccount",
+    "MailProvider",
     "Message",
+    "MessageDirection",
     "Document",
     "ExternalLinkPlatform",
     "SourcingItem",

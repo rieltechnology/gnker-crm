@@ -67,6 +67,23 @@ docker compose up --build
 
 Then open http://localhost:8000 — the dashboard is the home page.
 
+### First setup and login
+
+The app has no default account. On first use, open `/setup` and create the
+first administrator (email + password, at least 8 characters). Once any user
+exists, `/setup` stops working — new members are added by an admin on the
+**用户管理** page (admin only; an admin cannot deactivate their own account).
+
+Every page except `/login`, `/setup` and `/health` requires a signed-in
+session. Sessions are HMAC-signed cookies (`SECRET_KEY`, httponly,
+samesite=lax, 30 days). Roles are minimal for now: `admin` can manage users,
+`member` can use everything else.
+
+> **Set `SECRET_KEY` (and `MAIL_ENCRYPTION_KEY`, below) once and never change
+> them after connecting mail accounts** — stored mail credentials are
+> encrypted with a key derived from them, and changing the key makes those
+> credentials unreadable.
+
 For local development without Docker:
 
 ```bash
@@ -95,9 +112,48 @@ All configuration comes from environment variables (see `.env.example`):
 | `COMPANY_PHONE` | Your public contact phone | _(empty)_ |
 | `COMPANY_WEBSITE` | Your website | _(empty)_ |
 | `MAIL_DEFAULT_FROM` | Default sender for outgoing mail | `sales@example.com` |
+| `MAIL_ENCRYPTION_KEY` | Fernet key / passphrase for stored mail credentials; when empty, derived from `SECRET_KEY` — set once, never change after connecting mail | _(empty)_ |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Gmail OAuth client (Google Cloud Console) | _(empty)_ |
+| `GOOGLE_REDIRECT_URI` | Gmail OAuth callback URL — add this exact URI to the OAuth client in Google Cloud Console | `https://crm-preview.gnker.com/auth/google/callback` |
+| `SYNC_INTERVAL_MINUTES` | Mail sync worker interval | `5` |
 | `SEED_DEMO` | Enable the fictional demo seed (`true`/`false`) | `false` |
 
 Never put real credentials in the repository. `.env` is git-ignored.
+
+## Mail
+
+Connect mail accounts from **邮件 → 邮箱设置** in the app (never from the
+command line, and never paste a password anywhere else):
+
+- **Gmail**: click **连接 Gmail 账号**, authorize in Google, and the account
+  is stored with its access + refresh tokens encrypted in the database.
+  Before connecting, add the redirect URI above
+  (`GOOGLE_REDIRECT_URI`, default
+  `https://crm-preview.gnker.com/auth/google/callback`) to your OAuth client
+  in Google Cloud Console (APIs & Services → Credentials → OAuth 2.0 Client
+  IDs). Tokens refresh automatically when they expire.
+- **IMAP / SMTP** (e.g. Tencent Exmail): fill in the form (hosts, ports,
+  SSL, email, password) and use **测试连接** to check it. The password is
+  encrypted in the database and never written to logs.
+
+A separate `worker` service (`docker-compose.yml`, `python -m app.worker`)
+syncs every `SYNC_INTERVAL_MINUTES` minutes: Gmail via `history.list`
+(incremental, falls back to a full list when the history id is stale), IMAP
+via UIDVALIDITY/UID per folder. Folders: 收件箱 / 已发送 / 垃圾箱. Messages
+are de-duplicated by provider id (and by Message-ID when a message moves
+folders), grouped into threads from References / In-Reply-To / subject, and
+matched to companies/people by email address or website domain — unmatched
+mail stays in the inbox only.
+
+The inbox shows sync status per account (last sync time, error message) and
+an empty state when there is no mail. Marking a message read or deleting it
+in the app writes the change back to the provider (best effort; the local
+state stands if the provider call fails). Compose and reply attach the
+signature from `COMPANY_*` automatically and can attach a quote PDF.
+
+> Real mail sync can only be verified after you connect an account in the
+> deployed app — the test suite covers parsing, threading and de-duplication
+> with fixture messages, not a live mailbox.
 
 ## Demo data (optional)
 
@@ -153,8 +209,11 @@ gnker-crm/
    quote PDF, product catalogue + quote lines, customer timeline, Excel
    import/export, sales reports + funnel, 17track links, WhatsApp
    shortcuts, mobile layout.
-4. **Mail** — account connect (Gmail API / IMAP+SMTP), sync worker, inbox,
-   compose, signatures, quote attachments, read/unread, trash.
+4. **Login + mail** (this commit) — user accounts with bcrypt + signed-cookie
+   sessions, first-admin setup, Gmail OAuth + IMAP/SMTP connect, sync worker
+   (Gmail history / IMAP UID incremental), inbox with folders/search/threads,
+   compose + reply with signature and quote-PDF attach, read/trash write-back,
+   mail events on the customer timeline.
 5. **Documents / reminders / backups** — document library, quote-expiry and
    stale-opportunity reminders, scheduled backups.
 6. **Cutover** — migrate data from the previous CRM, run in parallel, then

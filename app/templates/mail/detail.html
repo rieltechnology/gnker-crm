@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block title %}{{ message.subject or "(无主题)" }} · {{ app_name }}{% endblock %}
+{% block page_title %}邮件详情{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>{{ message.subject or "(无主题)" }}</h2></div>
+  <p class="text-muted">
+    发件人：{{ message.sender }}<br>
+    收件人：{{ message.recipients }}{% if message.cc %}<br>抄送：{{ message.cc }}{% endif %}<br>
+    时间：{{ message.received_at.strftime('%Y-%m-%d %H:%M') if message.received_at else "—" }} · 账号：{{ account.email if account else "—" }}
+    {% if message.company_id %} · 已关联公司 <a href="/companies/{{ message.company_id }}">查看</a>{% endif %}
+  </p>
+  {% if attachments %}
+  <p>附件：
+    {% for a in attachments %}
+    <span class="badge badge-accent">{{ a.filename }} ({{ a.size }} B)</span>
+    {% endfor %}
+    <span class="text-muted">（附件内容暂不下载，只记录了文件名和大小）</span>
+  </p>
+  {% endif %}
+  <div class="form-actions">
+    <a class="btn btn-primary" href="/mail/compose?reply_to={{ message.id }}">回复</a>
+    {% if message.is_read %}
+    <form method="post" action="/mail/{{ message.id }}/read" style="display:inline">
+      <input type="hidden" name="read" value="0">
+      <button class="btn" type="submit">标为未读</button>
+    </form>
+    {% endif %}
+    {% if message.is_deleted %}
+    <form method="post" action="/mail/{{ message.id }}/restore" style="display:inline">
+      <button class="btn" type="submit">恢复到收件箱</button>
+    </form>
+    {% else %}
+    <form method="post" action="/mail/{{ message.id }}/delete" style="display:inline">
+      <button class="btn" type="submit" onclick="return confirm('移到垃圾箱？')">删除</button>
+    </form>
+    {% endif %}
+    <a class="btn" href="/mail">回邮件列表</a>
+  </div>
+</section>
+
+<section class="card">
+  {% if message.body_html %}
+  <div>{{ message.body_html | safe }}</div>
+  {% elif message.body_text %}
+  <pre style="white-space: pre-wrap; font-family: inherit; margin: 0">{{ message.body_text }}</pre>
+  {% else %}
+  <p class="empty">这封邮件没有正文。</p>
+  {% endif %}
+</section>
+
+{% if thread and thread | length > 1 %}
+<section class="card">
+  <div class="card-head"><h2>同主题往来（{{ thread | length }} 封）</h2></div>
+  <table class="table">
+    <tbody>
+      {% for t in thread %}
+      <tr {% if t.id == message.id %}style="background: var(--surface-muted)"{% endif %}>
+        <td>{{ t.sender }}</td>
+        <td><a href="/mail/{{ t.id }}">{{ t.subject or "(无主题)" }}</a></td>
+        <td>{{ t.received_at.strftime('%m-%d %H:%M') if t.received_at else "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

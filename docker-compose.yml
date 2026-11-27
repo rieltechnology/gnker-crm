@@ -31,5 +31,18 @@ services:
       retries: 10
     restart: unless-stopped
 
+  worker:
+    build: .
+    container_name: gnker-crm-worker
+    command: python -m app.worker
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-user}:${POSTGRES_PASSWORD:-password}@db:5432/${POSTGRES_DB:-gnker_crm}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>登录 · {{ app_name }}</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="auth-page">
+  <div class="auth-shell">
+    <aside class="auth-brand">
+      <div class="auth-brand-lines"></div>
+      <div>
+        <span class="auth-brand-mark">{{ app_name[:1] | upper }}</span>
+        <h2 class="auth-brand-name">{{ company_name }}</h2>
+        <p class="auth-brand-tag">询盘 · 报价 · 样品 · 邮件，一个工作台全搞定。</p>
+      </div>
+      <div class="auth-brand-foot">{{ app_name }}</div>
+    </aside>
+    <main class="auth-card" id="auth-card">
+      <h1>欢迎回来</h1>
+      <p class="auth-sub">登录你的工作台，继续跟进生意。</p>
+      {% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+      <form method="post" action="/login">
+        <input type="hidden" name="next" value="{{ request.query_params.get('next', '/dashboard') }}">
+        <div class="float-field">
+          <input type="email" id="email" name="email" required autofocus placeholder=" " autocomplete="username">
+          <label for="email">邮箱</label>
+        </div>
+        <div class="float-field">
+          <input type="password" id="password" name="password" required placeholder=" " autocomplete="current-password">
+          <label for="password">密码</label>
+          <button class="pw-toggle" type="button" id="pw-toggle">显示</button>
+        </div>
+        <button class="auth-btn" type="submit">登录</button>
+      </form>
+      <p class="auth-link">还没有任何账号？先去<a href="/setup">创建第一个管理员</a>。</p>
+    </main>
+  </div>
+  <script>
+    (function () {
+      var toggle = document.getElementById("pw-toggle");
+      var input = document.getElementById("password");
+      if (toggle && input) {
+        toggle.addEventListener("click", function () {
+          var show = input.type === "password";
+          input.type = show ? "text" : "password";
+          toggle.textContent = show ? "隐藏" : "显示";
+          input.focus();
+        });
+      }
+      if (document.querySelector(".form-error")) {
+        document.getElementById("auth-card").classList.add("shake");
+      }
+    })();
+  </script>
+</body>
+</html>

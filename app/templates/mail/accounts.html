@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+
+{% block title %}邮箱设置 · {{ app_name }}{% endblock %}
+{% block page_title %}邮箱设置{% endblock %}
+
+{% block content %}
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+{% if ok %}<p class="text-muted">{{ ok }}</p>{% endif %}
+
+<section class="card">
+  <div class="card-head"><h2>已连接的邮箱</h2></div>
+  {% if accounts %}
+  <table class="table">
+    <thead><tr><th>邮箱</th><th>类型</th><th>上次同步</th><th>同步状态</th><th></th></tr></thead>
+    <tbody>
+      {% for a in accounts %}
+      <tr>
+        <td>{{ a.email }}</td>
+        <td>{{ "Gmail" if a.provider.value == 'gmail' else "IMAP / SMTP" }}</td>
+        <td>{{ a.last_sync_at.strftime('%Y-%m-%d %H:%M') if a.last_sync_at else "尚未同步" }}</td>
+        <td>
+          {% if a.last_sync_error %}<span style="color:#b91c1c">{{ a.last_sync_error }}</span>{% else %}正常{% endif %}
+        </td>
+        <td>
+          <form method="post" action="/mail/accounts/{{ a.id }}/sync" style="display:inline">
+            <button class="btn btn-sm" type="submit">立即同步</button>
+          </form>
+          {% if a.provider.value != 'gmail' %}
+          <button class="btn btn-sm" type="button" onclick="testConn({{ a.id }}, this)">测试连接</button>
+          {% endif %}
+          <form method="post" action="/mail/accounts/{{ a.id }}/delete" style="display:inline">
+            <button class="btn btn-sm" type="submit" onclick="return confirm('删除这个邮箱账号及已同步的邮件？')">删除</button>
+          </form>
+          <span class="test-result" id="test-{{ a.id }}"></span>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有连接任何邮箱。邮箱密码只保存在这台服务器的数据库里（加密存储），不会进代码仓库。</p>
+  {% endif %}
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>连接 Gmail</h2></div>
+  {% if google_configured %}
+  <p class="text-muted">点下面按钮去 Google 授权，授权后这个 Gmail 账号就连进来了（可收可发）。授权成功后如需在 Google Cloud Console 里核对，回调地址是：<code>{{ google_redirect_uri }}</code></p>
+  <p><a class="btn btn-primary" href="/mail/accounts/gmail/connect">连接 Gmail 账号</a></p>
+  {% else %}
+  <p class="text-muted">服务器还没配置 Google OAuth（需要 GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET），配好后这里会出现连接按钮。回调地址请填：<code>{{ google_redirect_uri }}</code></p>
+  {% endif %}
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>连接 IMAP / SMTP 邮箱（Exmail 等）</h2></div>
+  <form method="post" action="/mail/accounts/imap">
+    <div class="form-grid">
+      <div class="field">
+        <label>显示名</label>
+        <input type="text" name="name" placeholder="例如：销售部">
+      </div>
+      <div class="field">
+        <label>邮箱地址</label>
+        <input type="email" name="email" required placeholder="sales@example.com">
+      </div>
+      <div class="field">
+        <label>IMAP 服务器</label>
+        <input type="text" name="imap_host" required placeholder="imap.exmail.qq.com">
+      </div>
+      <div class="field">
+        <label>IMAP 端口</label>
+        <input type="number" name="imap_port" value="993">
+      </div>
+      <div class="field">
+        <label>IMAP 加密</label>
+        <select name="imap_ssl"><option value="1">SSL</option><option value="0">不加密 / STARTTLS</option></select>
+      </div>
+      <div class="field">
+        <label>SMTP 服务器</label>
+        <input type="text" name="smtp_host" required placeholder="smtp.exmail.qq.com">
+      </div>
+      <div class="field">
+        <label>SMTP 端口</label>
+        <input type="number" name="smtp_port" value="465">
+      </div>
+      <div class="field">
+        <label>SMTP 加密</label>
+        <select name="smtp_ssl"><option value="1">SSL</option><option value="0">不加密 / STARTTLS</option></select>
+      </div>
+      <div class="field full">
+        <label>密码（加密保存，不会记日志）</label>
+        <input type="password" name="password" required>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">连接邮箱</button>
+    </div>
+  </form>
+</section>
+
+<script>
+  function testConn(id, btn) {
+    var el = document.getElementById("test-" + id);
+    el.textContent = "测试中…";
+    fetch("/mail/accounts/" + id + "/test", {method: "POST"})
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        el.textContent = d.ok ? "连接正常" : ("失败：" + (d.error || "未知错误"));
+        el.style.color = d.ok ? "#0f766e" : "#b91c1c";
+      })
+      .catch(function () { el.textContent = "请求失败"; el.style.color = "#b91c1c"; });
+  }
+</script>
+{% endblock %}

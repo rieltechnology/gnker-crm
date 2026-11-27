@@ -1,14 +1,23 @@
 """Mail models — connected accounts and synced messages.
 
-Sync workers (phase 3) fill these tables from Gmail / IMAP. No credentials
-are stored here; account secrets live in environment variables or the
-deployment secret store, never in the repository.
+Sync workers (phase 3) fill these tables from Gmail / IMAP. Credentials
+(OAuth tokens, IMAP/SMTP passwords) are stored encrypted in
+`credentials_encrypted` — see app/services/crypto.py. The encryption key
+lives in environment variables, never in the repository.
 """
 
 import enum
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -31,6 +40,17 @@ class MailAccount(Base):
     email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     can_send: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    # Fernet-encrypted JSON with the account's secrets: Gmail OAuth tokens
+    # ({access_token, refresh_token, expires_at}) or IMAP/SMTP settings
+    # ({imap_host, imap_port, imap_ssl, smtp_host, smtp_port, smtp_ssl,
+    # password}). Empty until the account is connected.
+    credentials_encrypted: Mapped[str] = mapped_column(Text, default="")
+    # Gmail historyId for incremental sync (empty = full list on next run).
+    gmail_history_id: Mapped[str] = mapped_column(String(255), default="")
+    # Per-folder IMAP state as JSON: {folder: {uidvalidity, last_uid}}.
+    sync_state: Mapped[str] = mapped_column(Text, default="{}")
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_sync_error: Mapped[str] = mapped_column(Text, default="")
 
 
 class MessageDirection(str, enum.Enum):
@@ -40,21 +60,41 @@ class MessageDirection(str, enum.Enum):
 
 class Message(Base):
     __tablename__ = "messages"
+    __table_args__ = (
+        UniqueConstraint("account_id", "provider_id", name="uq_message_account_provider"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     account_id: Mapped[int] = mapped_column(
         ForeignKey("mail_accounts.id"), nullable=False
     )
+    # Provider-side id (Gmail message id / IMAP UID scoped by folder is
+    # NOT enough — the unique key is (account, provider_id); IMAP ids are
+    # stored as "<folder>:<uid>").
+    provider_id: Mapped[str | None] = mapped_column(String(255))
     direction: Mapped[MessageDirection] = mapped_column(
         Enum(MessageDirection), nullable=False
     )
     subject: Mapped[str] = mapped_column(String(500), default="")
     sender: Mapped[str] = mapped_column(String(255), default="")
     recipients: Mapped[str] = mapped_column(String(1000), default="")
+    cc: Mapped[str] = mapped_column(String(1000), default="")
     body_text: Mapped[str] = mapped_column(Text, default="")
-    # Mail folder as synced from the provider, e.g. INBOX, Sent, Drafts.
+    body_html: Mapped[str] = mapped_column(Text, default="")
+    # Mail folder as synced from the provider, e.g. INBOX, Sent, Trash.
     folder: Mapped[str] = mapped_column(String(50), default="INBOX")
     is_read: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     thread_id: Mapped[str] = mapped_column(String(255), default="")
+    # Raw RFC 5322 headers used for threading.
+    message_id_header: Mapped[str] = mapped_column(String(255), default="")
+    in_reply_to: Mapped[str] = mapped_column(String(255), default="")
+    references_header: Mapped[str] = mapped_column(Text, default="")
+    # Attachments as JSON: [{filename, size, content_type}].
+    attachments_json: Mapped[str] = mapped_column(Text, default="[]")
+    # Best-guess link to the CRM's own records (matched at sync time by
+    # email address / domain; empty when nothing matches).
+    company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"))
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"))
     received_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

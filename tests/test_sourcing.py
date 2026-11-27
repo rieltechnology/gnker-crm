@@ -1,16 +1,13 @@
 """Sourcing module tests: SKU -> purchase link, candidates, best pick,
 OG parsing and reverse-image-search link builders."""
 
-from fastapi.testclient import TestClient
 
-from app.main import app
 from app.services.image_search import image_search_links
 from app.services.og_fetch import parse_og_html
 
-client = TestClient(app, raise_server_exceptions=False)
 
 
-def _item(sku="SKU-1001"):
+def _item(client, sku="SKU-1001"):
     resp = client.post(
         "/api/sourcing",
         json={
@@ -26,8 +23,8 @@ def _item(sku="SKU-1001"):
     return resp.json()
 
 
-def test_sourcing_create_and_by_sku_lookup():
-    item = _item()
+def test_sourcing_create_and_by_sku_lookup(client):
+    item = _item(client)
     assert item["status"] == "待找货源"
     assert item["image_urls"] == ["https://example.com/images/demo-widget-pro.jpg"]
 
@@ -44,8 +41,8 @@ def test_sourcing_create_and_by_sku_lookup():
     assert dup.status_code == 400
 
 
-def test_candidate_best_pick_fills_purchase_link():
-    item = _item("SKU-1002")
+def test_candidate_best_pick_fills_purchase_link(client):
+    item = _item(client, "SKU-1002")
 
     cand1 = client.post(
         f"/api/sourcing/{item['id']}/candidates",
@@ -99,8 +96,8 @@ def test_candidate_best_pick_fills_purchase_link():
     assert len([c for c in best2.json()["candidates"] if c["is_best"]]) == 1
 
 
-def test_sourcing_list_page_and_quick_lookup():
-    item = _item("SKU-1003")
+def test_sourcing_list_page_and_quick_lookup(client):
+    item = _item(client, "SKU-1003")
     page = client.get("/sourcing")
     assert page.status_code == 200
     assert "SKU-1003" in page.text
@@ -115,7 +112,7 @@ def test_sourcing_list_page_and_quick_lookup():
     assert "Bing Visual Search" in detail.text
 
 
-def test_og_parser_extracts_title_and_image():
+def test_og_parser_extracts_title_and_image(client):
     html = """<html><head>
       <meta property="og:title" content="Demo Widget Pro — Buy Now">
       <meta property="og:image" content="https://example.com/images/main.jpg">
@@ -132,7 +129,7 @@ def test_og_parser_extracts_title_and_image():
     assert parse_og_html("<html></html>")["title"] == ""
 
 
-def test_image_search_links_are_honest_about_kind():
+def test_image_search_links_are_honest_about_kind(client):
     links = image_search_links(
         "https://example.com/images/demo.jpg", "Demo Widget Pro"
     )
@@ -157,7 +154,7 @@ def test_image_search_links_are_honest_about_kind():
     ]
 
 
-def test_fetch_og_endpoint_tolerates_bad_urls():
+def test_fetch_og_endpoint_tolerates_bad_urls(client):
     resp = client.get("/api/sourcing/fetch-og", params={"url": "not-a-url"})
     assert resp.status_code == 200
     assert resp.json() == {"title": "", "image": "", "description": ""}

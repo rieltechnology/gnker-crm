@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+
+{% block title %}邮件 · {{ app_name }}{% endblock %}
+{% block page_title %}邮件{% endblock %}
+
+{% block content %}
+{% if not accounts %}
+<section class="card">
+  <p>还没有连接任何邮箱。先去<a href="/mail/accounts">邮箱设置</a>连接 Gmail 或 IMAP 账号，同步后邮件会出现在这里。</p>
+  <p><a class="btn btn-primary" href="/mail/accounts">去连接邮箱</a></p>
+</section>
+{% else %}
+<section class="card">
+  <form class="toolbar" method="get" action="/mail">
+    <select name="account_id" onchange="this.form.submit()">
+      {% for a in accounts %}
+      <option value="{{ a.id }}" {% if account and a.id == account.id %}selected{% endif %}>{{ a.email }}</option>
+      {% endfor %}
+    </select>
+    <input type="text" name="q" value="{{ q }}" placeholder="搜索主题 / 发件人…">
+    <button class="btn" type="submit">搜索</button>
+    <span class="spacer"></span>
+    <a class="btn" href="/mail/accounts">邮箱设置</a>
+    <a class="btn btn-primary" href="/mail/compose{% if account %}?account_id={{ account.id }}{% endif %}">+ 写邮件</a>
+  </form>
+  {% if account %}
+  <div class="toolbar" style="margin-top: 12px">
+    <span class="text-muted">
+      {% if account.last_sync_at %}上次同步 {{ account.last_sync_at.strftime('%m-%d %H:%M') }}{% else %}尚未同步{% endif %}
+      {% if account.last_sync_error %} · <span style="color:#b91c1c">同步出错：{{ account.last_sync_error }}</span>{% endif %}
+    </span>
+    <form method="post" action="/mail/accounts/{{ account.id }}/sync" style="display:inline">
+      <button class="btn" type="submit">立即同步</button>
+    </form>
+  </div>
+  {% endif %}
+  <div class="toolbar" style="margin-top: 12px">
+    {% for f, label in folders %}
+    <a class="btn {% if folder == f %}btn-primary{% endif %}" href="/mail?account_id={{ account.id }}&folder={{ f }}">{{ label }}{% if counts.get(f) %} ({{ counts[f].total }}){% endif %}{% if counts.get(f) and counts[f].unread %} · {{ counts[f].unread }} 封未读{% endif %}</a>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card">
+  {% if messages %}
+  <table class="table">
+    <thead><tr><th></th><th>发件人 / 收件人</th><th>主题</th><th>时间</th></tr></thead>
+    <tbody>
+      {% for m in messages %}
+      <tr {% if not m.is_read %}style="font-weight: 700"{% endif %}>
+        <td>{% if not m.is_read %}<span class="badge badge-accent">未读</span>{% endif %}</td>
+        <td>{{ m.sender if m.direction.value == 'incoming' else m.recipients }}</td>
+        <td><a href="/mail/{{ m.id }}">{{ m.subject or "(无主题)" }}</a></td>
+        <td>{{ m.received_at.strftime('%m-%d %H:%M') if m.received_at else "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">这个文件夹是空的。{% if folder == 'INBOX' %}同步后新邮件会出现在这里。{% endif %}</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

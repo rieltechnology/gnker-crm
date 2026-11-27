@@ -16,6 +16,7 @@ def page_ctx(request: Request, active: str, **extra):
         "app_name": settings.app_name,
         "company_name": settings.company_name,
         "active": active,
+        "current_user": getattr(request.state, "user", None),
     }
     ctx.update(extra)
     return ctx

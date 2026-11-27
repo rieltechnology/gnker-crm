@@ -1,0 +1,539 @@
+"""Mail module — inbox, accounts, compose, send (phase 3).
+
+Accounts are connected by the user in the UI: Gmail via OAuth 2.0,
+other mailboxes via IMAP/SMTP. Credentials are encrypted in the
+database (see app/services/crypto.py) and never leave the server.
+"""
+
+import hashlib
+import hmac
+import json
+import secrets
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database import get_db
+from app.models import (
+    MailAccount,
+    MailProvider,
+    Message,
+    MessageDirection,
+    Opportunity,
+    Quote,
+    Company,
+)
+from app.rendering import templates
+from app.routers.common import page_ctx
+from app.services import gmail as gmail_api
+from app.services import imap_client
+from app.services.auth import current_user_from_request, get_current_user
+from app.services.crypto import decrypt_str, encrypt_str
+from app.services.mail_send import default_from_account, send_mail
+from app.services.mail_sync import (
+    get_credentials,
+    mark_message_read,
+    restore_message,
+    save_credentials,
+    sync_account,
+    trash_message,
+)
+from app.services.quote_pdf import build_quote_pdf
+from app.services.sessions import make_session_cookie  # noqa: F401  (kept for symmetry)
+
+router = APIRouter(tags=["mail"])
+
+FOLDERS = [("INBOX", "收件箱"), ("Sent", "已发送"), ("Trash", "垃圾箱"), ("Spam", "垃圾邮件")]
+
+
+# ---- Helpers ----
+
+def _oauth_state() -> str:
+    raw = secrets.token_urlsafe(16)
+    sig = hmac.new(settings.secret_key.encode(), raw.encode(), hashlib.sha256).hexdigest()
+    return f"{raw}.{sig}"
+
+
+def _oauth_state_ok(state: str | None) -> bool:
+    if not state or "." not in state:
+        return False
+    raw, sig = state.split(".", 1)
+    want = hmac.new(settings.secret_key.encode(), raw.encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(sig, want)
+
+
+def _folder_counts(db: Session, account_id: int) -> dict:
+    counts = {}
+    for folder, _ in FOLDERS:
+        if folder == "Trash":
+            total = (
+                db.query(Message)
+                .filter(Message.account_id == account_id, Message.is_deleted == True)  # noqa: E712
+                .count()
+            )
+            unread = 0
+        else:
+            base = db.query(Message).filter(
+                Message.account_id == account_id,
+                Message.folder == folder,
+                Message.is_deleted == False,  # noqa: E712
+            )
+            total = base.count()
+            unread = base.filter(Message.is_read == False).count()  # noqa: E712
+        counts[folder] = {"total": total, "unread": unread}
+    return counts
+
+
+def _list_messages(db: Session, account_id: int, folder: str, q: str):
+    query = db.query(Message).filter(Message.account_id == account_id)
+    if folder == "Trash":
+        query = query.filter(Message.is_deleted == True)  # noqa: E712
+    else:
+        query = query.filter(Message.folder == folder, Message.is_deleted == False)  # noqa: E712
+    if q:
+        like = f"%{q}%"
+        query = query.filter(
+            (Message.subject.ilike(like))
+            | (Message.sender.ilike(like))
+            | (Message.recipients.ilike(like))
+        )
+    return query.order_by(Message.received_at.desc().nulls_last(), Message.id.desc())
+
+
+# ---- Inbox ----
+
+@router.get("/mail")
+def inbox_page(
+    request: Request,
+    account_id: int | None = None,
+    folder: str = "INBOX",
+    q: str = "",
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    accounts = db.query(MailAccount).order_by(MailAccount.id.asc()).all()
+    account = None
+    if account_id:
+        account = db.get(MailAccount, account_id)
+    if account is None and accounts:
+        account = accounts[0]
+    if folder not in [f for f, _ in FOLDERS]:
+        folder = "INBOX"
+    messages = []
+    counts = {}
+    if account is not None:
+        counts = _folder_counts(db, account.id)
+        messages = _list_messages(db, account.id, folder, q.strip()).limit(100).all()
+    return templates.TemplateResponse(
+        request,
+        "mail/inbox.html",
+        page_ctx(
+            request,
+            "mail",
+            accounts=accounts,
+            account=account,
+            folder=folder,
+            folders=FOLDERS,
+            counts=counts,
+            messages=messages,
+            q=q or "",
+        ),
+    )
+
+
+# ---- Accounts ----
+
+@router.get("/mail/accounts")
+def accounts_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    accounts = db.query(MailAccount).order_by(MailAccount.id.asc()).all()
+    return templates.TemplateResponse(
+        request,
+        "mail/accounts.html",
+        page_ctx(
+            request,
+            "mail",
+            accounts=accounts,
+            google_configured=bool(settings.google_client_id and settings.google_client_secret),
+            google_redirect_uri=settings.google_redirect_uri,
+            error="",
+            ok="",
+        ),
+    )
+
+
+@router.get("/mail/accounts/gmail/connect")
+def gmail_connect(
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    if not settings.google_client_id or not settings.google_client_secret:
+        return RedirectResponse(url="/mail/accounts", status_code=303)
+    state = _oauth_state()
+    resp = RedirectResponse(url=gmail_api.build_auth_url(state), status_code=303)
+    resp.set_cookie("gmail_oauth_state", state, max_age=600, httponly=True, samesite="lax", path="/")
+    return resp
+
+
+@router.get("/auth/google/callback")
+def gmail_callback(
+    request: Request,
+    code: str = "",
+    state: str = "",
+    error: str = "",
+    db: Session = Depends(get_db),
+):
+    # The OAuth round-trip goes through the user's browser; the CRM
+    # session cookie is still present, but this route is public in the
+    # auth middleware, so check the session here.
+    user = current_user_from_request(request, db)
+    if user is None:
+        return RedirectResponse(url="/login", status_code=303)
+    if error:
+        return RedirectResponse(url="/mail/accounts", status_code=303)
+    if not code or not _oauth_state_ok(state):
+        return RedirectResponse(url="/mail/accounts", status_code=303)
+    if state != request.cookies.get("gmail_oauth_state"):
+        return RedirectResponse(url="/mail/accounts", status_code=303)
+    try:
+        tokens = gmail_api.exchange_code(code)
+        profile = gmail_api.get_profile(tokens["access_token"])
+    except gmail_api.GmailApiError:
+        return RedirectResponse(url="/mail/accounts", status_code=303)
+    email = (profile.get("emailAddress") or "").strip().lower()
+    if not email:
+        return RedirectResponse(url="/mail/accounts", status_code=303)
+    account = db.query(MailAccount).filter(MailAccount.email == email).first()
+    if account is None:
+        account = MailAccount(
+            name=email.split("@")[0],
+            provider=MailProvider.GMAIL,
+            email=email,
+            can_send=True,
+        )
+        db.add(account)
+        db.flush()
+    account.provider = MailProvider.GMAIL
+    account.can_send = True
+    save_credentials(db, account, tokens)
+    db.commit()
+    resp = RedirectResponse(url="/mail/accounts", status_code=303)
+    resp.delete_cookie("gmail_oauth_state", path="/")
+    return resp
+
+
+@router.post("/mail/accounts/imap")
+def imap_create(
+    request: Request,
+    name: str = Form(...),
+    email: str = Form(...),
+    imap_host: str = Form(...),
+    imap_port: str = Form("993"),
+    imap_ssl: str = Form("1"),
+    smtp_host: str = Form(...),
+    smtp_port: str = Form("465"),
+    smtp_ssl: str = Form("1"),
+    password: str = Form(...),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    email = email.strip().lower()
+    accounts = db.query(MailAccount).order_by(MailAccount.id.asc()).all()
+    error = ""
+    if db.query(MailAccount).filter(MailAccount.email == email).first():
+        error = "这个邮箱已经连接过了"
+    if not error and not imap_host.strip():
+        error = "请填写 IMAP 服务器地址"
+    if error:
+        return templates.TemplateResponse(
+            request,
+            "mail/accounts.html",
+            page_ctx(
+                request,
+                "mail",
+                accounts=accounts,
+                google_configured=bool(settings.google_client_id and settings.google_client_secret),
+                google_redirect_uri=settings.google_redirect_uri,
+                error=error,
+                ok="",
+            ),
+            status_code=400,
+        )
+    account = MailAccount(
+        name=name.strip() or email.split("@")[0],
+        provider=MailProvider.IMAP_SMTP,
+        email=email,
+        can_send=True,
+    )
+    db.add(account)
+    db.flush()
+    save_credentials(
+        db,
+        account,
+        {
+            "imap_host": imap_host.strip(),
+            "imap_port": int(imap_port or 993),
+            "imap_ssl": imap_ssl == "1",
+            "smtp_host": smtp_host.strip(),
+            "smtp_port": int(smtp_port or 465),
+            "smtp_ssl": smtp_ssl == "1",
+            "email": email,
+            "password": password,
+        },
+    )
+    db.commit()
+    return RedirectResponse(url="/mail/accounts", status_code=303)
+
+
+@router.post("/mail/accounts/{account_id}/test")
+def imap_test(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    account = db.get(MailAccount, account_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail="not found")
+    if account.provider == MailProvider.GMAIL:
+        return JSONResponse({"ok": True, "message": "Gmail 账号用 OAuth 连接，无需测试 IMAP"})
+    creds = get_credentials(account)
+    ok, error = imap_client.test_connection(creds)
+    return JSONResponse({"ok": ok, "error": error})
+
+
+@router.post("/mail/accounts/{account_id}/sync")
+def sync_now(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    account = db.get(MailAccount, account_id)
+    if account is not None:
+        try:
+            sync_account(db, account)
+        except Exception as e:
+            account.last_sync_error = str(e)[:500]
+            db.add(account)
+            db.commit()
+    return RedirectResponse(url="/mail", status_code=303)
+
+
+@router.post("/mail/accounts/{account_id}/delete")
+def account_delete(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    account = db.get(MailAccount, account_id)
+    if account is not None:
+        db.query(Message).filter(Message.account_id == account.id).delete()
+        db.delete(account)
+        db.commit()
+    return RedirectResponse(url="/mail/accounts", status_code=303)
+
+
+# ---- Compose & send ----
+
+@router.get("/mail/compose")
+def compose_page(
+    request: Request,
+    account_id: int | None = None,
+    reply_to: int | None = None,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    accounts = db.query(MailAccount).filter(MailAccount.can_send == True).all()  # noqa: E712
+    if not accounts:
+        return RedirectResponse(url="/mail/accounts", status_code=303)
+    account = None
+    if account_id:
+        account = db.get(MailAccount, account_id)
+    reply_msg = None
+    if reply_to:
+        reply_msg = db.get(Message, reply_to)
+        if reply_msg is not None:
+            account = db.get(MailAccount, reply_msg.account_id) or account
+    if account is None:
+        account = default_from_account(db) or accounts[0]
+    quotes = db.query(Quote).order_by(Quote.id.desc()).limit(50).all()
+    to = ""
+    subject = ""
+    if reply_msg is not None:
+        if reply_msg.direction == MessageDirection.INCOMING:
+            to = reply_msg.sender
+        else:
+            to = reply_msg.recipients
+        subject = reply_msg.subject or ""
+        if subject and not subject.lower().startswith("re:"):
+            subject = "Re: " + subject
+    return templates.TemplateResponse(
+        request,
+        "mail/compose.html",
+        page_ctx(
+            request,
+            "mail",
+            accounts=accounts,
+            account=account,
+            reply_msg=reply_msg,
+            to=to,
+            subject=subject,
+            quotes=quotes,
+            default_from=settings.mail_default_from,
+        ),
+    )
+
+
+@router.post("/mail/send")
+def send_page(
+    request: Request,
+    account_id: int = Form(...),
+    to: str = Form(...),
+    cc: str = Form(""),
+    subject: str = Form(...),
+    body: str = Form(...),
+    reply_to: str = Form(""),
+    quote_id: str = Form(""),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    account = db.get(MailAccount, account_id)
+    if account is None or not account.can_send:
+        return RedirectResponse(url="/mail/compose", status_code=303)
+    to_addrs = [a.strip() for a in to.replace(";", ",").split(",") if a.strip()]
+    cc_addrs = [a.strip() for a in cc.replace(";", ",").split(",") if a.strip()]
+    if not to_addrs or not subject.strip():
+        return RedirectResponse(url="/mail/compose", status_code=303)
+    reply_msg = None
+    if reply_to.strip():
+        try:
+            reply_msg = db.get(Message, int(reply_to.strip()))
+        except ValueError:
+            reply_msg = None
+    quote_pdf = None
+    if quote_id.strip():
+        try:
+            quote = db.get(Quote, int(quote_id.strip()))
+        except ValueError:
+            quote = None
+        if quote is not None:
+            opp = db.get(Opportunity, quote.opportunity_id)
+            company_name = ""
+            person_name = ""
+            if opp is not None:
+                company = db.get(Company, opp.company_id)
+                company_name = company.name if company else ""
+                if opp.person is not None:
+                    person_name = opp.person.name
+            pdf_bytes = build_quote_pdf(quote, company_name, person_name, settings)
+            quote_pdf = (f"quotation-{quote.quote_number}.pdf", pdf_bytes)
+    try:
+        sent = send_mail(
+            db,
+            account,
+            to_addrs,
+            cc_addrs,
+            subject.strip(),
+            body,
+            in_reply_to_msg=reply_msg,
+            quote_pdf=quote_pdf,
+        )
+    except Exception:
+        return RedirectResponse(url="/mail/compose", status_code=303)
+    return RedirectResponse(url=f"/mail/{sent.id}", status_code=303)
+
+
+# ---- Message detail ----
+
+@router.get("/mail/{message_id}")
+def detail_page(
+    request: Request,
+    message_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    message = db.get(Message, message_id)
+    if message is None:
+        return RedirectResponse(url="/mail", status_code=303)
+    account = db.get(MailAccount, message.account_id)
+    # Opening an unread incoming message marks it read (also on the
+    # provider — best effort inside mark_message_read).
+    if not message.is_read and message.direction == MessageDirection.INCOMING:
+        mark_message_read(db, account, message, True)
+        db.refresh(message)
+    thread = []
+    if message.thread_id:
+        thread = (
+            db.query(Message)
+            .filter(
+                Message.account_id == message.account_id,
+                Message.thread_id == message.thread_id,
+                Message.is_deleted == False,  # noqa: E712
+            )
+            .order_by(Message.received_at.asc().nulls_last(), Message.id.asc())
+            .all()
+        )
+    attachments = []
+    try:
+        attachments = json.loads(message.attachments_json or "[]")
+    except ValueError:
+        attachments = []
+    return templates.TemplateResponse(
+        request,
+        "mail/detail.html",
+        page_ctx(
+            request,
+            "mail",
+            message=message,
+            account=account,
+            thread=thread,
+            attachments=attachments,
+        ),
+    )
+
+
+@router.post("/mail/{message_id}/read")
+def mark_read_page(
+    message_id: int,
+    read: str = Form("1"),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    message = db.get(Message, message_id)
+    if message is not None:
+        account = db.get(MailAccount, message.account_id)
+        mark_message_read(db, account, message, read == "1")
+    return RedirectResponse(url=f"/mail/{message_id}", status_code=303)
+
+
+@router.post("/mail/{message_id}/delete")
+def delete_page(
+    message_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    message = db.get(Message, message_id)
+    if message is not None:
+        account = db.get(MailAccount, message.account_id)
+        trash_message(db, account, message)
+    return RedirectResponse(url="/mail", status_code=303)
+
+
+@router.post("/mail/{message_id}/restore")
+def restore_page(
+    message_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    message = db.get(Message, message_id)
+    if message is not None:
+        account = db.get(MailAccount, message.account_id)
+        restore_message(db, account, message)
+    return RedirectResponse(url=f"/mail/{message_id}", status_code=303)
+
+

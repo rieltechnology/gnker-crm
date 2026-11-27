@@ -8,31 +8,47 @@
 {% endblock %}
 
 {% block content %}
+<section class="greeting">
+  <div>
+    <h1 class="greeting-title">{% if current_user and current_user.display_name %}<span id="greeting-word">你好</span>，{{ current_user.display_name }}{% else %}你好{% endif %}</h1>
+    <p class="greeting-sub">今天的业务情况一览。</p>
+  </div>
+  <div class="greeting-actions">
+    <form class="greeting-search" action="/companies" method="get">
+      <input type="text" name="q" placeholder="搜索公司…" aria-label="搜索公司">
+      <button type="submit">搜索</button>
+    </form>
+    <a class="btn" href="/opportunities/new">+ 新建商机</a>
+    <a class="btn btn-primary" href="/quotes/new">+ 新建报价</a>
+  </div>
+</section>
+
 <section class="kpi-row">
-  <div class="card kpi">
-    <div class="kpi-label">公司</div>
-    <div class="kpi-value" id="kpi-companies">–</div>
-    <div class="kpi-sub">全部客户与潜在客户</div>
+  <div class="card kpi kpi-hero">
+    <div class="kpi-label">进行中商机总金额</div>
+    <div class="kpi-value" id="kpi-open-amount">–</div>
+    <div class="kpi-delta-row"><span class="pill pill-flat" id="kpi-open-amount-mom">—</span><span class="kpi-sub">较上月新增</span></div>
+    <div class="kpi-sub" id="kpi-open-amount-other"></div>
   </div>
   <div class="card kpi">
     <div class="kpi-label">进行中商机</div>
     <div class="kpi-value" id="kpi-opportunities">–</div>
-    <div class="kpi-sub">未成交 / 未丢单的商机</div>
+    <div class="kpi-delta-row"><span class="pill pill-flat" id="kpi-opportunities-mom">—</span><span class="kpi-sub">较上月</span></div>
   </div>
   <div class="card kpi">
     <div class="kpi-label">报价</div>
     <div class="kpi-value" id="kpi-quotes">–</div>
-    <div class="kpi-sub">已发出的报价单</div>
+    <div class="kpi-delta-row"><span class="pill pill-flat" id="kpi-quotes-mom">—</span><span class="kpi-sub">较上月</span></div>
   </div>
   <div class="card kpi">
     <div class="kpi-label">样品</div>
     <div class="kpi-value" id="kpi-samples">–</div>
-    <div class="kpi-sub">寄出的样品</div>
+    <div class="kpi-delta-row"><span class="pill pill-flat" id="kpi-samples-mom">—</span><span class="kpi-sub">较上月</span></div>
   </div>
   <div class="card kpi">
     <div class="kpi-label">待办任务</div>
     <div class="kpi-value" id="kpi-tasks">–</div>
-    <div class="kpi-sub">未完成的跟进任务</div>
+    <div class="kpi-delta-row"><span class="pill pill-flat" id="kpi-tasks-mom">—</span><span class="kpi-sub">较上月</span></div>
   </div>
 </section>
 

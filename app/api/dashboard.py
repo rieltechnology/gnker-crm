@@ -43,6 +43,76 @@ def _count(db: Session, model) -> int:
         return 0
 
 
+def _month_pair(today: date) -> tuple[tuple[int, int], tuple[int, int]]:
+    """(this year-month, last year-month) as (year, month) tuples."""
+    this_ym = (today.year, today.month)
+    if today.month > 1:
+        last_ym = (today.year, today.month - 1)
+    else:
+        last_ym = (today.year - 1, 12)
+    return this_ym, last_ym
+
+
+def _created_counts(db: Session, model, this_ym, last_ym) -> tuple[int, int]:
+    """Records created this month / last month (from created_at, real data)."""
+    try:
+        rows = (
+            db.query(
+                func.extract("year", model.created_at).label("y"),
+                func.extract("month", model.created_at).label("m"),
+                func.count(model.id),
+            )
+            .filter(
+                (
+                    (func.extract("year", model.created_at) == this_ym[0])
+                    & (func.extract("month", model.created_at) == this_ym[1])
+                )
+                | (
+                    (func.extract("year", model.created_at) == last_ym[0])
+                    & (func.extract("month", model.created_at) == last_ym[1])
+                )
+            )
+            .group_by("y", "m")
+            .all()
+        )
+    except Exception:
+        return 0, 0
+    counts = {(int(y), int(m)): n for y, m, n in rows}
+    return counts.get(this_ym, 0), counts.get(last_ym, 0)
+
+
+def _mom(this_n, last_n):
+    """Month-over-month change in whole percent, or None with no baseline.
+
+    No baseline (last month = 0) renders as "—" on the page — never invented.
+    """
+    if not last_n:
+        return None
+    return round((this_n - last_n) / last_n * 100)
+
+
+def _open_amounts(db: Session, ym=None) -> dict[str, float]:
+    """Open-opportunity amounts summed per currency.
+
+    ym is None for the all-time total, or a (year, month) pair to restrict
+    to opportunities created in that month.
+    """
+    try:
+        query = db.query(
+            Opportunity.currency,
+            func.coalesce(func.sum(Opportunity.amount), 0),
+        ).filter(Opportunity.stage.in_(OPEN_STAGES))
+        if ym is not None:
+            query = query.filter(
+                func.extract("year", Opportunity.created_at) == ym[0],
+                func.extract("month", Opportunity.created_at) == ym[1],
+            )
+        rows = query.group_by(Opportunity.currency).all()
+    except Exception:
+        return {}
+    return {cur: float(total) for cur, total in rows if float(total) > 0}
+
+
 @router.get("/summary")
 def summary(db: Session = Depends(get_db)):
     companies = _count(db, Company)
@@ -214,6 +284,41 @@ def summary(db: Session = Depends(get_db)):
     except Exception:
         expiring_quotes = []
 
+    # Month-over-month (from created_at) and the open-pipeline amount.
+    # All numbers are real; a missing baseline yields None -> "—" on the page.
+    this_ym, last_ym = _month_pair(date.today())
+    mom = {
+        "companies": _mom(*_created_counts(db, Company, this_ym, last_ym)),
+        "opportunities": _mom(*_created_counts(db, Opportunity, this_ym, last_ym)),
+        "quotes": _mom(*_created_counts(db, Quote, this_ym, last_ym)),
+        "samples": _mom(*_created_counts(db, Sample, this_ym, last_ym)),
+        "tasks": _mom(*_created_counts(db, Task, this_ym, last_ym)),
+    }
+    open_amount = None
+    try:
+        totals = _open_amounts(db)
+        if totals:
+            # Hero metric uses the currency with the largest open total;
+            # other currencies are listed, not converted or hidden.
+            dominant = max(totals, key=lambda cur: totals[cur])
+            other = {cur: val for cur, val in totals.items() if cur != dominant}
+            this_month_amounts = _open_amounts(db, this_ym)
+            last_month_amounts = _open_amounts(db, last_ym)
+            mom["open_amount"] = _mom(
+                this_month_amounts.get(dominant, 0.0),
+                last_month_amounts.get(dominant, 0.0),
+            )
+            open_amount = {
+                "currency": dominant,
+                "value": totals[dominant],
+                "other": other,
+            }
+        else:
+            mom["open_amount"] = None
+    except Exception:
+        open_amount = None
+        mom["open_amount"] = None
+
     return {
         "kpis": {
             "companies": companies,
@@ -224,6 +329,8 @@ def summary(db: Session = Depends(get_db)):
             "tasks_open": open_tasks,
             "sourcing_total": sourcing_total,
             "sourcing_pending": sourcing_pending,
+            "open_amount": open_amount,
+            "mom": mom,
         },
         "pipeline_by_stage": by_stage,
         "funnel": funnel,

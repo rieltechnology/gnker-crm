@@ -37,6 +37,22 @@ class Settings:
     mail_imap_user: str = _get("MAIL_IMAP_USER", "")
     mail_imap_password: str = _get("MAIL_IMAP_PASSWORD", "")
 
+    # Mail credential encryption. When empty, the key is derived from
+    # SECRET_KEY — see app/services/crypto.py. Changing this key (or
+    # SECRET_KEY) makes stored mail credentials unreadable.
+    mail_encryption_key: str = _get("MAIL_ENCRYPTION_KEY", "")
+
+    # Gmail OAuth (phase 3). The redirect URI must be registered in the
+    # Google Cloud Console OAuth client; see README.
+    google_client_id: str = _get("GOOGLE_CLIENT_ID", "")
+    google_client_secret: str = _get("GOOGLE_CLIENT_SECRET", "")
+    google_redirect_uri: str = _get(
+        "GOOGLE_REDIRECT_URI", "https://crm-preview.gnker.com/auth/google/callback"
+    )
+
+    # Sync worker interval in minutes (worker service only).
+    sync_interval_minutes: int = int(_get("SYNC_INTERVAL_MINUTES", "5") or "5")
+
     # Demo seed is off by default; see seed_demo.py.
     seed_demo: bool = _get("SEED_DEMO", "false").lower() in ("1", "true", "yes")
 

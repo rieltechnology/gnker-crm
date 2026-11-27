@@ -7,7 +7,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Company, Note, Opportunity, Person, Quote, Sample, Task
+from app.models import Company, Message, Note, Opportunity, Person, Quote, Sample, Task
 from app.models.note import NoteType
 from app.models.task import TaskStatus
 from app.rendering import templates
@@ -190,6 +190,27 @@ def _timeline(db: Session, company: Company, opportunities, quotes, samples):
                 "label": task.title,
                 "detail": "已完成" if task.status == TaskStatus.DONE else "待办",
                 "url": "/tasks",
+            }
+        )
+    # Mail synced through the mail module (phase 3). Only messages that
+    # were matched to this company at sync time appear here.
+    for msg in (
+        db.query(Message)
+        .filter(Message.company_id == company.id, Message.is_deleted == False)  # noqa: E712
+        .order_by(Message.received_at.desc().nulls_last())
+        .all()
+    ):
+        if msg.direction.value == "incoming":
+            detail = f"来自 {msg.sender}"
+        else:
+            detail = f"发往 {msg.recipients}"
+        events.append(
+            {
+                "when": msg.received_at or msg.created_at,
+                "kind": "邮件",
+                "label": msg.subject or "(无主题)",
+                "detail": detail,
+                "url": f"/mail/{msg.id}",
             }
         )
     events.sort(key=lambda e: e["when"] or datetime.min, reverse=True)

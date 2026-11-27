@@ -1,14 +1,11 @@
 """End-to-end CRUD flow: company -> person -> opportunity -> quote/sample/task,
 plus the link-platform registry and the dashboard summary."""
 
-from fastapi.testclient import TestClient
-
-from app.main import app
-
-client = TestClient(app, raise_server_exceptions=False)
 
 
-def _company(name="Acme Trading Co."):
+
+
+def _company(client, name="Acme Trading Co."):
     resp = client.post(
         "/api/companies",
         json={"name": name, "country": "United States", "type": "Distributor"},
@@ -17,7 +14,7 @@ def _company(name="Acme Trading Co."):
     return resp.json()
 
 
-def _opportunity(company_id, title="Demo order — 500 units"):
+def _opportunity(client, company_id, title="Demo order — 500 units"):
     resp = client.post(
         "/api/opportunities",
         json={
@@ -32,8 +29,8 @@ def _opportunity(company_id, title="Demo order — 500 units"):
     return resp.json()
 
 
-def test_company_person_opportunity_quote_flow():
-    company = _company()
+def test_company_person_opportunity_quote_flow(client):
+    company = _company(client)
     assert company["name"] == "Acme Trading Co."
 
     person = client.post(
@@ -48,7 +45,7 @@ def test_company_person_opportunity_quote_flow():
     assert person.status_code == 201, person.text
     person = person.json()
 
-    opp = _opportunity(company["id"])
+    opp = _opportunity(client, company["id"])
     assert opp["stage"] == "询盘"
     assert opp["amount"] == 12500.0
 
@@ -101,9 +98,9 @@ def test_company_person_opportunity_quote_flow():
     assert "Q-2026-001" in page.text
 
 
-def test_task_follow_up_and_overdue_flag():
-    company = _company()
-    opp = _opportunity(company["id"])
+def test_task_follow_up_and_overdue_flag(client):
+    company = _company(client)
+    opp = _opportunity(client, company["id"])
     task = client.post(
         "/api/tasks",
         json={
@@ -127,7 +124,7 @@ def test_task_follow_up_and_overdue_flag():
     assert "Follow up on the quote" in page.text
 
 
-def test_link_platform_registry_crud_and_filters():
+def test_link_platform_registry_crud_and_filters(client):
     created = client.post(
         "/api/links",
         json={
@@ -159,10 +156,10 @@ def test_link_platform_registry_crud_and_filters():
     assert client.get(f"/api/links/{platform['id']}").status_code == 404
 
 
-def test_dashboard_summary_reflects_real_data():
-    company = _company()
-    _opportunity(company["id"])
-    _opportunity(company["id"], title="Second inquiry")
+def test_dashboard_summary_reflects_real_data(client):
+    company = _company(client)
+    _opportunity(client, company["id"])
+    _opportunity(client, company["id"], title="Second inquiry")
     client.post(
         "/api/links",
         json={"name": "Example Directory", "status": "已上线", "value": "中"},
@@ -178,7 +175,7 @@ def test_dashboard_summary_reflects_real_data():
     assert len(data["recent_opportunities"]) == 2
 
 
-def test_company_create_via_html_form():
+def test_company_create_via_html_form(client):
     resp = client.post(
         "/companies/new",
         data={"name": "Form Company", "country": "Germany", "type": "Retailer"},
@@ -191,7 +188,7 @@ def test_company_create_via_html_form():
     assert "Form Company" in page.text
 
 
-def test_all_list_pages_render():
+def test_all_list_pages_render(client):
     for path in (
         "/companies",
         "/people",

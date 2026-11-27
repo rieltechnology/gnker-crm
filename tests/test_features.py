@@ -4,16 +4,13 @@ quote lines, customer timeline, Excel import/export, sales funnel,
 
 from io import BytesIO
 
-from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
-from app.main import app
 from app.services.excel import COMPANY_HEADERS
 
-client = TestClient(app, raise_server_exceptions=False)
 
 
-def _company(name="Acme Trading Co."):
+def _company(client, name="Acme Trading Co."):
     resp = client.post(
         "/api/companies",
         json={"name": name, "country": "United States", "type": "Distributor"},
@@ -22,7 +19,7 @@ def _company(name="Acme Trading Co."):
     return resp.json()
 
 
-def _opportunity(company_id, title="Demo order — 500 units", stage=None, amount=12500):
+def _opportunity(client, company_id, title="Demo order — 500 units", stage=None, amount=12500):
     payload = {
         "company_id": company_id,
         "title": title,
@@ -39,7 +36,7 @@ def _opportunity(company_id, title="Demo order — 500 units", stage=None, amoun
 
 # ---- 0. Sourcing cost price + margin ----
 
-def test_cost_price_in_api_and_by_sku():
+def test_cost_price_in_api_and_by_sku(client):
     item = client.post(
         "/api/sourcing",
         json={
@@ -75,7 +72,7 @@ def test_cost_price_in_api_and_by_sku():
     assert "10.50" in client.get("/sourcing").text
 
 
-def test_margin_is_none_when_currencies_differ():
+def test_margin_is_none_when_currencies_differ(client):
     item = client.post(
         "/api/sourcing",
         json={
@@ -95,9 +92,9 @@ def test_margin_is_none_when_currencies_differ():
 
 # ---- 1. Quote PDF ----
 
-def _quote_with_lines():
-    company = _company()
-    opp = _opportunity(company["id"])
+def _quote_with_lines(client):
+    company = _company(client)
+    opp = _opportunity(client, company["id"])
     product = client.post(
         "/api/products",
         json={"name": "Demo Widget", "sku": "DEMO-WIDGET", "default_price": 25.00},
@@ -126,8 +123,8 @@ def _quote_with_lines():
     return quote.json()
 
 
-def test_quote_pdf_returns_pdf():
-    quote = _quote_with_lines()
+def test_quote_pdf_returns_pdf(client):
+    quote = _quote_with_lines(client)
     assert quote["total"] == 10600.00  # 400*25 + 400*1.5
     assert len(quote["lines"]) == 2
 
@@ -144,9 +141,9 @@ def test_quote_pdf_returns_pdf():
     assert "10600.00" in page.text
 
 
-def test_quote_without_lines_uses_header_amount():
-    company = _company()
-    opp = _opportunity(company["id"])
+def test_quote_without_lines_uses_header_amount(client):
+    company = _company(client)
+    opp = _opportunity(client, company["id"])
     quote = client.post(
         "/api/quotes",
         json={"opportunity_id": opp["id"], "quote_number": "Q-PDF-002", "amount": 5000},
@@ -160,7 +157,7 @@ def test_quote_without_lines_uses_header_amount():
 
 # ---- 2. Products + quote lines ----
 
-def test_product_crud_and_quote_line_totals():
+def test_product_crud_and_quote_line_totals(client):
     product = client.post(
         "/api/products",
         json={
@@ -178,8 +175,8 @@ def test_product_crud_and_quote_line_totals():
     dup = client.post("/api/products", json={"name": "Other", "sku": "W-1"})
     assert dup.status_code == 400
 
-    company = _company()
-    opp = _opportunity(company["id"])
+    company = _company(client)
+    opp = _opportunity(client, company["id"])
     quote = client.post(
         "/api/quotes",
         json={"opportunity_id": opp["id"], "quote_number": "Q-LINE-001"},
@@ -211,9 +208,9 @@ def test_product_crud_and_quote_line_totals():
     assert "Demo Widget" in page.text
 
 
-def test_quote_form_with_lines():
-    company = _company()
-    opp = _opportunity(company["id"])
+def test_quote_form_with_lines(client):
+    company = _company(client)
+    opp = _opportunity(client, company["id"])
     product = client.post(
         "/api/products",
         json={"name": "Demo Widget", "sku": "W-2", "default_price": 10.00},
@@ -240,9 +237,9 @@ def test_quote_form_with_lines():
 
 # ---- 3. Customer timeline ----
 
-def test_timeline_records_and_renders():
-    company = _company()
-    opp = _opportunity(company["id"])
+def test_timeline_records_and_renders(client):
+    company = _company(client)
+    opp = _opportunity(client, company["id"])
     quote = client.post(
         "/api/quotes",
         json={"opportunity_id": opp["id"], "quote_number": "Q-TL-001", "amount": 100},
@@ -287,9 +284,9 @@ def _workbook_bytes(rows):
     return buf.getvalue()
 
 
-def test_excel_export_and_import_roundtrip():
-    company = _company("Export Co")
-    _opportunity(company["id"])
+def test_excel_export_and_import_roundtrip(client):
+    company = _company(client, "Export Co")
+    _opportunity(client, company["id"])
     client.post(
         "/api/sourcing",
         json={"sku": "XL-001", "title": "Demo Widget", "cost_price": 10.50},
@@ -329,7 +326,7 @@ def test_excel_export_and_import_roundtrip():
     assert len(names) == 2
 
 
-def test_excel_import_rejects_non_xlsx():
+def test_excel_import_rejects_non_xlsx(client):
     resp = client.post(
         "/companies/import",
         files={"file": ("companies.csv", b"a,b,c", "text/csv")},
@@ -340,11 +337,11 @@ def test_excel_import_rejects_non_xlsx():
 
 # ---- 5. Sales funnel ----
 
-def test_funnel_stats_and_reports_page():
-    company = _company()
-    _opportunity(company["id"], title="Won deal", stage="成交", amount=10000)
-    _opportunity(company["id"], title="Lost deal", stage="丢单", amount=5000)
-    _opportunity(company["id"], title="Open deal", stage="谈判", amount=8000)
+def test_funnel_stats_and_reports_page(client):
+    company = _company(client)
+    _opportunity(client, company["id"], title="Won deal", stage="成交", amount=10000)
+    _opportunity(client, company["id"], title="Lost deal", stage="丢单", amount=5000)
+    _opportunity(client, company["id"], title="Open deal", stage="谈判", amount=8000)
 
     data = client.get("/api/reports/funnel").json()
     by_stage = {s["stage"]: s for s in data["by_stage"]}
@@ -367,9 +364,9 @@ def test_funnel_stats_and_reports_page():
 
 # ---- 6. Tracking link + 7. WhatsApp ----
 
-def test_sample_detail_has_tracking_link():
-    company = _company()
-    opp = _opportunity(company["id"])
+def test_sample_detail_has_tracking_link(client):
+    company = _company(client)
+    opp = _opportunity(client, company["id"])
     sample = client.post(
         "/api/samples",
         json={
@@ -386,8 +383,8 @@ def test_sample_detail_has_tracking_link():
     assert "TRACK123456" in page.text
 
 
-def test_whatsapp_links_on_people_list():
-    company = _company()
+def test_whatsapp_links_on_people_list(client):
+    company = _company(client)
     person = client.post(
         "/api/people",
         json={

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+
+{% block title %}用户管理 · {{ app_name }}{% endblock %}
+{% block page_title %}用户管理{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>账号列表</h2></div>
+  <table class="table">
+    <thead><tr><th>邮箱</th><th>显示名</th><th>角色</th><th>状态</th><th></th></tr></thead>
+    <tbody>
+      {% for u in users %}
+      <tr>
+        <td>{{ u.email }}</td>
+        <td>{{ u.display_name }}</td>
+        <td>{{ "管理员" if u.is_admin else "成员" }}</td>
+        <td>{{ "启用" if u.is_active else "已停用" }}</td>
+        <td>
+          {% if current_user and u.id != current_user.id %}
+          <form method="post" action="/users/{{ u.id }}/toggle" style="display:inline">
+            <button class="btn btn-sm" type="submit">{{ "停用" if u.is_active else "启用" }}</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="empty">暂无账号</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>新建账号</h2></div>
+  {% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+  <form method="post" action="/users/new">
+    <div class="form-grid">
+      <div class="field">
+        <label>邮箱</label>
+        <input type="email" name="email" required placeholder="member@example.com">
+      </div>
+      <div class="field">
+        <label>显示名</label>
+        <input type="text" name="display_name" placeholder="可不填">
+      </div>
+      <div class="field">
+        <label>密码（至少 8 位）</label>
+        <input type="password" name="password" required minlength="8">
+      </div>
+      <div class="field">
+        <label>角色</label>
+        <select name="role">
+          <option value="member">成员</option>
+          <option value="admin">管理员</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">创建账号</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

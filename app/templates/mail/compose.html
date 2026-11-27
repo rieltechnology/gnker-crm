@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}写邮件 · {{ app_name }}{% endblock %}
+{% block page_title %}写邮件{% endblock %}
+
+{% block content %}
+<section class="card form-card">
+  <div class="card-head"><h2>{% if reply_msg %}回复邮件{% else %}写邮件{% endif %}</h2></div>
+  <p class="text-muted">签名（{{ company_name }}、电话、邮箱）会在发送时自动附加在正文后面，回复时放在引用原文之前。</p>
+  <form method="post" action="/mail/send">
+    {% if reply_msg %}<input type="hidden" name="reply_to" value="{{ reply_msg.id }}">{% endif %}
+    <div class="form-grid">
+      <div class="field full">
+        <label>发件账号</label>
+        <select name="account_id">
+          {% for a in accounts %}
+          <option value="{{ a.id }}" {% if account and a.id == account.id %}selected{% endif %}>{{ a.email }}{% if a.email == default_from %}（默认）{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field full">
+        <label>收件人（多个用逗号分开）</label>
+        <input type="text" name="to" required value="{{ to }}">
+      </div>
+      <div class="field full">
+        <label>抄送（可不填）</label>
+        <input type="text" name="cc" value="">
+      </div>
+      <div class="field full">
+        <label>主题</label>
+        <input type="text" name="subject" required value="{{ subject }}">
+      </div>
+      <div class="field full">
+        <label>正文</label>
+        <textarea name="body" rows="12" required></textarea>
+      </div>
+      <div class="field full">
+        <label>附报价单（可选）</label>
+        <select name="quote_id">
+          <option value="">不附报价单</option>
+          {% for q in quotes %}
+          <option value="{{ q.id }}">{{ q.quote_number }}（{{ q.currency }} {{ "%.2f"|format(q.total) if q.total is not none else "—" }}）</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">发送</button>
+      <a class="btn" href="/mail">取消</a>
+    </div>
+  </form>
+</section>
+{% endblock %}
