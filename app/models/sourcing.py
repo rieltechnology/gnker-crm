@@ -62,6 +62,12 @@ class SourcingItem(Base):
     supplier_price: Mapped[float | None] = mapped_column(Numeric(14, 2))
     supplier_currency: Mapped[str] = mapped_column(String(3), default="USD")
 
+    # Actual purchase cost price — what we really pay for the item. This is
+    # NOT the supplier's listed price: it is the negotiated / landed cost
+    # (may include freight) and is what margins are computed against.
+    cost_price: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    cost_currency: Mapped[str] = mapped_column(String(3), default="USD")
+
     status: Mapped[SourcingStatus] = mapped_column(
         Enum(SourcingStatus), default=SourcingStatus.PENDING, nullable=False
     )
@@ -94,6 +100,22 @@ class SourcingItem(Base):
             if cand.is_best:
                 return cand
         return None
+
+    @property
+    def margin(self) -> dict | None:
+        """Gross margin of the sales-side price over the purchase cost.
+
+        Returns {"amount", "pct"} only when the source price and the cost
+        price are both filled and in the same currency; otherwise None.
+        Never mixes currencies.
+        """
+        if self.source_price is None or self.cost_price is None:
+            return None
+        if (self.source_currency or "") != (self.cost_currency or ""):
+            return None
+        amount = float(self.source_price) - float(self.cost_price)
+        pct = (amount / float(self.source_price) * 100) if float(self.source_price) else None
+        return {"amount": amount, "pct": pct}
 
 
 class SupplierCandidate(Base):

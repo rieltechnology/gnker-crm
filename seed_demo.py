@@ -17,7 +17,17 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from app.database import Base, SessionLocal, engine  # noqa: E402
-from app.models import Company, Opportunity, Person, Quote, Sample  # noqa: E402
+from app.models import (  # noqa: E402
+    Company,
+    Note,
+    Opportunity,
+    Person,
+    Product,
+    Quote,
+    QuoteLineItem,
+    Sample,
+)
+from app.models.note import NoteType  # noqa: E402
 from app.models.opportunity import OpportunityStage  # noqa: E402
 from app.models.sourcing import SourcingItem, SourcingStatus, SupplierCandidate  # noqa: E402
 
@@ -98,6 +108,60 @@ def main() -> None:
                 payment_terms="T/T",
             )
         )
+        db.flush()
+        demo_quote = (
+            db.query(Quote).filter(Quote.quote_number == "Q-2026-001").first()
+        )
+        widget = Product(
+            name="Demo Widget",
+            sku="DEMO-WIDGET",
+            category="Demo",
+            spec="Fictional demo product, standard size.",
+            unit="pc",
+            default_price=25.00,
+            currency="USD",
+        )
+        gadget = Product(
+            name="Demo Gadget",
+            sku="DEMO-GADGET",
+            category="Demo",
+            spec="Fictional demo gadget, mini size.",
+            unit="pc",
+            default_price=15.00,
+            currency="USD",
+        )
+        db.add_all([widget, gadget])
+        db.flush()
+        db.add_all(
+            [
+                QuoteLineItem(
+                    quote_id=demo_quote.id,
+                    product_id=widget.id,
+                    description="Demo Widget",
+                    quantity=400,
+                    unit_price=25.00,
+                    amount=10000.00,
+                ),
+                QuoteLineItem(
+                    quote_id=demo_quote.id,
+                    product_id=gadget.id,
+                    description="Demo Gadget",
+                    quantity=100,
+                    unit_price=25.00,
+                    amount=2500.00,
+                ),
+            ]
+        )
+        db.add(
+            Note(
+                company_id=acme.id,
+                person_id=john.id,
+                opportunity_id=opp1.id,
+                type=NoteType.CALL,
+                content="Fictional demo note: called John Doe to confirm the "
+                "500-unit order and the FOB terms.",
+            )
+        )
         db.add(
             Sample(
                 opportunity_id=opp1.id,
@@ -121,6 +185,8 @@ def main() -> None:
             supplier_url="https://example.com/supplier/demo-widget-pro",
             supplier_price=12.50,
             supplier_currency="USD",
+            cost_price=10.50,
+            cost_currency="USD",
             status=SourcingStatus.CONFIRMED,
         )
         item1.images = ["https://example.com/images/demo-widget-pro.jpg"]
@@ -149,7 +215,8 @@ def main() -> None:
         )
         db.commit()
         print("Demo seed inserted: 2 companies, 2 people, 2 opportunities, "
-              "1 quote, 1 sample, 2 sourcing items.")
+              "1 quote (2 lines), 1 sample, 2 products, 1 note, "
+              "2 sourcing items.")
     finally:
         db.close()
 

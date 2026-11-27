@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block title %}{{ sample.product_name }} · {{ app_name }}{% endblock %}
+{% block page_title %}样品详情{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="detail-head">
+    <h1>{{ sample.product_name }}</h1>
+    <span class="spacer" style="flex:1"></span>
+    <a class="btn" href="/samples/{{ sample.id }}/edit">编辑</a>
+    <form method="post" action="/samples/{{ sample.id }}/delete" onsubmit="return confirm('确定删除这条样品记录吗？')">
+      <button class="btn btn-danger" type="submit">删除</button>
+    </form>
+  </div>
+  <dl class="kv" style="margin-top:16px">
+    <dt>商机</dt><dd>{% if opportunity %}<a href="/opportunities/{{ opportunity.id }}">{{ opportunity.title }}</a>{% else %}—{% endif %}</dd>
+    <dt>客户</dt><dd>{{ company_name or "—" }}</dd>
+    <dt>数量</dt><dd>{{ sample.quantity }}</dd>
+    <dt>样品费</dt><dd>{% if sample.fee is not none %}{{ sample.currency }} {{ "%.2f"|format(sample.fee) }}{% else %}—{% endif %}</dd>
+    <dt>寄出日</dt><dd>{{ sample.shipped_date or "—" }}</dd>
+    <dt>签收日</dt><dd>{{ sample.delivered_date or "—" }}</dd>
+    <dt>客户反馈</dt><dd>{{ sample.feedback or "—" }}</dd>
+  </dl>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>物流</h2></div>
+  {% if sample.tracking_number %}
+  <p>快递单号：<strong class="mono">{{ sample.tracking_number }}</strong></p>
+  <p>
+    <a class="btn btn-primary" href="https://t.17track.net/zh-cn#nums={{ sample.tracking_number }}" target="_blank" rel="noopener">一键查物流（17track）</a>
+  </p>
+  <p class="text-muted">跳转到 17track 查询页查看物流状态；本系统不自动抓取快递状态。</p>
+  {% else %}
+  <p class="empty">还没有快递单号，编辑样品时填上。</p>
+  {% endif %}
+</section>
+{% endblock %}

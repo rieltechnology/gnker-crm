@@ -26,7 +26,7 @@
     <tbody>
       {% for s in samples %}
       <tr>
-        <td><strong>{{ s.product_name }}</strong></td>
+        <td><a href="/samples/{{ s.id }}"><strong>{{ s.product_name }}</strong></a></td>
         <td>{{ opp_map.get(s.opportunity_id).title if opp_map.get(s.opportunity_id) else "—" }}</td>
         <td>{{ s.quantity }}</td>
         <td>{% if s.fee is not none %}{{ s.currency }} {{ "%.2f"|format(s.fee) }}{% else %}—{% endif %}</td>

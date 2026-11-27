@@ -23,16 +23,36 @@ own business.
   谈判 / 成交 / 丢单. List and kanban board views; drag cards to move stages.
 - **Quotes & samples** — quote records with amount, currency, validity,
   Incoterms, MOQ and payment terms; sample tracking with shipping and
-  feedback. Quotes near expiry are highlighted.
+  feedback. Quotes near expiry are highlighted. A quote downloads as a
+  branded PDF (`/quotes/{id}/pdf`, CJK font in the image); samples link
+  out to 17track from their tracking number.
+- **Products & quote lines** — a product catalogue (name, SKU, category,
+  spec, default price). Quote lines pick products (price auto-filled) or
+  are typed by hand; the quote total is the line sum when lines exist.
+- **Customer timeline** — each company page shows notes, opportunities,
+  quotes, samples and tasks in one chronological feed; add a call /
+  meeting / email / note inline.
+- **Excel import/export** — companies, opportunities and sourcing lists
+  export to .xlsx; companies import from a template with per-row
+  validation (duplicates are skipped and reported, never overwritten).
+- **Sales reports** — funnel by stage with amounts per currency (never
+  converted), win rate, 12-month new-opportunity and won-amount trends,
+  expiring-quote reminders. The dashboard has a mini funnel bar.
 - **Tasks** — follow-up tasks linked to opportunities or companies, with
   due dates and overdue highlighting.
 - **External link platforms** — the backlink / directory registry with
   status （已上线 / 待审核 / 待注册 / 排队中 / 已跳过） and value （高 / 中 / 低 / 无）.
 - **Sourcing (货源采集）** — paste a marketplace link, prefill title/image
   from the page, reverse-image-search to find a supplier on 1688 /
-  Pinduoduo / Taobao, pick the best supplier link. Later, look a SKU up
+  Pinduoduo / Taobao, pick the best supplier link. Each item also carries
+  a purchase cost price (采购成本价， separate from the supplier's listed
+  price) with gross margin against the sales price. Later, look a SKU up
   (top-bar quick search or `GET /api/sourcing/by-sku/{sku}`) and get the
   purchase link back.
+- **WhatsApp** — contacts with a phone number get a wa.me shortcut
+  (numbers without a country code are flagged in the tooltip).
+- **Mobile-friendly** — responsive layout: the sidebar becomes a slide-over
+  menu, tables scroll horizontally, touch targets are at least 44px.
 - **Mail** — connected mail accounts, inbox, sending, signatures, quote
   attachments (see roadmap).
 - **Documents** — a central library for documents, quotations and product
@@ -126,14 +146,18 @@ gnker-crm/
 
 1. **Skeleton** — app boots, health check, dashboard shell,
    models, migrations, Docker, tests.
-2. **Core business + sourcing** (this commit) — companies, people,
-   opportunities, quotes, samples, registry, tasks: full CRUD pages and
-   APIs; sourcing module (SKU → purchase link). Dashboard reads real data.
-3. **Mail** — account connect (Gmail API / IMAP+SMTP), sync worker, inbox,
+2. **Core business + sourcing** — companies, people, opportunities,
+   quotes, samples, registry, tasks: full CRUD pages and APIs; sourcing
+   module (SKU → purchase link). Dashboard reads real data.
+3. **Practical features** (this commit) — sourcing cost price + margin,
+   quote PDF, product catalogue + quote lines, customer timeline, Excel
+   import/export, sales reports + funnel, 17track links, WhatsApp
+   shortcuts, mobile layout.
+4. **Mail** — account connect (Gmail API / IMAP+SMTP), sync worker, inbox,
    compose, signatures, quote attachments, read/unread, trash.
-4. **Documents / reminders / backups** — document library, quote-expiry and
+5. **Documents / reminders / backups** — document library, quote-expiry and
    stale-opportunity reminders, scheduled backups.
-5. **Cutover** — migrate data from the previous CRM, run in parallel, then
+6. **Cutover** — migrate data from the previous CRM, run in parallel, then
    switch over.
 
 ## License

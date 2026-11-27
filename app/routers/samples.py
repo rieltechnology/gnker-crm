@@ -125,6 +125,29 @@ def create_page(
     return RedirectResponse(url="/samples", status_code=303)
 
 
+@router.get("/samples/{sample_id}")
+def detail_page(request: Request, sample_id: int, db: Session = Depends(get_db)):
+    sample = db.get(Sample, sample_id)
+    if sample is None:
+        return RedirectResponse(url="/samples", status_code=303)
+    opp = db.get(Opportunity, sample.opportunity_id)
+    company_name = ""
+    if opp is not None:
+        company = db.get(Company, opp.company_id)
+        company_name = company.name if company else ""
+    return templates.TemplateResponse(
+        request,
+        "samples/detail.html",
+        page_ctx(
+            request,
+            "samples",
+            sample=sample,
+            opportunity=opp,
+            company_name=company_name,
+        ),
+    )
+
+
 @router.get("/samples/{sample_id}/edit")
 def edit_page(request: Request, sample_id: int, db: Session = Depends(get_db)):
     sample = db.get(Sample, sample_id)

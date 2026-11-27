@@ -74,6 +74,14 @@
         <label>货源货币</label>
         <input type="text" name="supplier_currency" maxlength="3" value="{{ item.supplier_currency if item else 'USD' }}">
       </div>
+      <div class="field">
+        <label>采购成本价</label>
+        <input type="number" step="0.01" min="0" name="cost_price" placeholder="实际谈下来的采购成本" value="{{ item.cost_price if item and item.cost_price is not none else '' }}">
+      </div>
+      <div class="field">
+        <label>成本货币</label>
+        <input type="text" name="cost_currency" maxlength="3" value="{{ item.cost_currency if item else 'USD' }}">
+      </div>
       <div class="field full">
         <label>备注</label>
         <textarea name="notes">{{ item.notes if item else '' }}</textarea>

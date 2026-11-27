@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+
+{% block title %}销售报表 · {{ app_name }}{% endblock %}
+{% block page_title %}销售报表{% endblock %}
+
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<section class="kpi-row">
+  <div class="card kpi">
+    <div class="kpi-label">赢单率</div>
+    <div class="kpi-value">{% if funnel.win_rate is not none %}{{ "%.1f"|format(funnel.win_rate) }}%{% else %}—{% endif %}</div>
+    <div class="kpi-sub">成交 {{ funnel.won }} / 丢单 {{ funnel.lost }}</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">进行中商机金额</div>
+    <div class="kpi-value" style="font-size:22px">
+      {% if funnel.open_total %}{% for cur, amt in funnel.open_total.items() %}{{ cur }} {{ "{:,.0f}".format(amt) }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% else %}—{% endif %}
+    </div>
+    <div class="kpi-sub">未成交 / 未丢单的商机合计，按币种分开</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">7 天内到期报价</div>
+    <div class="kpi-value">{{ funnel.expiring_quotes | length }}</div>
+    <div class="kpi-sub">含已过期的报价</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>销售漏斗</h2><span class="card-hint">各阶段商机数量与金额，金额按币种分开、不换算</span></div>
+  <table class="table">
+    <thead><tr><th>阶段</th><th>数量</th><th>金额</th></tr></thead>
+    <tbody>
+      {% for s in funnel.by_stage %}
+      <tr>
+        <td><span class="stage-pill">{{ s.stage }}</span></td>
+        <td><strong>{{ s.count }}</strong></td>
+        <td>
+          {% if s.amounts %}{% for cur, amt in s.amounts.items() %}{{ cur }} {{ "{:,.2f}".format(amt) }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% else %}—{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="grid-2">
+  <div class="card">
+    <div class="card-head"><h2>新增商机</h2><span class="card-hint">近 12 个月</span></div>
+    <canvas id="newChart" height="120"></canvas>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>赢单金额</h2><span class="card-hint">近 12 个月，按赢单月份、按币种分开</span></div>
+    <canvas id="wonChart" height="120"></canvas>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>7 天内到期报价</h2></div>
+  {% if funnel.expiring_quotes %}
+  <table class="table">
+    <thead><tr><th>报价编号</th><th>有效期</th><th>剩余</th></tr></thead>
+    <tbody>
+      {% for q in funnel.expiring_quotes %}
+      <tr>
+        <td><a href="/quotes/{{ q.id }}"><strong>{{ q.quote_number }}</strong></a></td>
+        <td>{{ q.valid_until }}</td>
+        <td>{% if q.days_left < 0 %}<span class="text-danger">已过期 {{ -q.days_left }} 天</span>{% else %}剩 {{ q.days_left }} 天{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">没有 7 天内到期的报价。</p>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var funnel = {{ funnel | tojson }};
+  var monthly = funnel.monthly || { labels: [], new_opportunities: [], won_amounts: {} };
+  if (typeof Chart === "undefined") return;
+  var newCtx = document.getElementById("newChart");
+  if (newCtx) {
+    new Chart(newCtx, {
+      type: "bar",
+      data: {
+        labels: monthly.labels,
+        datasets: [{ label: "新增商机", data: monthly.new_opportunities, backgroundColor: "#4f46e5" }]
+      },
+      options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+    });
+  }
+  var wonCtx = document.getElementById("wonChart");
+  if (wonCtx) {
+    var colors = ["#0f766e", "#4f46e5", "#f59e0b", "#8b5cf6"];
+    var datasets = Object.keys(monthly.won_amounts || {}).map(function (cur, i) {
+      return { label: "赢单金额（" + cur + "）", data: monthly.won_amounts[cur], borderColor: colors[i % colors.length], backgroundColor: "rgba(15, 118, 110, 0.08)", fill: true, tension: 0.4 };
+    });
+    if (datasets.length === 0) datasets = [{ label: "赢单金额", data: monthly.labels.map(function () { return 0; }), borderColor: "#0f766e" }];
+    new Chart(wonCtx, {
+      type: "line",
+      data: { labels: monthly.labels, datasets: datasets },
+      options: { responsive: true, plugins: { legend: { position: "bottom" } }, scales: { y: { beginAtZero: true } } }
+    });
+  }
+})();
+</script>
+{% endblock %}

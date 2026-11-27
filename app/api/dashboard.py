@@ -135,6 +135,24 @@ def summary(db: Session = Depends(get_db)):
     except Exception:
         open_tasks = 0
 
+    funnel = []
+    try:
+        for stage in OpportunityStage:
+            stage_opps = (
+                db.query(Opportunity).filter(Opportunity.stage == stage).all()
+            )
+            amounts: dict[str, float] = {}
+            for opp in stage_opps:
+                if opp.amount is not None:
+                    amounts[opp.currency] = (
+                        amounts.get(opp.currency, 0.0) + float(opp.amount)
+                    )
+            funnel.append(
+                {"stage": stage.value, "count": len(stage_opps), "amounts": amounts}
+            )
+    except Exception:
+        funnel = []
+
     recent = []
     try:
         for opp in (
@@ -208,6 +226,7 @@ def summary(db: Session = Depends(get_db)):
             "sourcing_pending": sourcing_pending,
         },
         "pipeline_by_stage": by_stage,
+        "funnel": funnel,
         "monthly_new_opportunities": monthly,
         "links_by_status": links_by_status,
         "recent_opportunities": recent,

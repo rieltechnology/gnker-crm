@@ -44,6 +44,8 @@ def _serialize(item: SourcingItem) -> dict:
         "supplier_url": item.supplier_url,
         "supplier_price": float(item.supplier_price) if item.supplier_price is not None else None,
         "supplier_currency": item.supplier_currency,
+        "cost_price": float(item.cost_price) if item.cost_price is not None else None,
+        "cost_currency": item.cost_currency,
         "status": item.status.value,
         "notes": item.notes,
         "candidates": [
@@ -164,6 +166,8 @@ def create_page(
     supplier_url: str = Form(""),
     supplier_price: str = Form(""),
     supplier_currency: str = Form("USD"),
+    cost_price: str = Form(""),
+    cost_currency: str = Form("USD"),
     status: str = Form(SourcingStatus.PENDING.value),
     notes: str = Form(""),
     db: Session = Depends(get_db),
@@ -199,6 +203,8 @@ def create_page(
         supplier_url=supplier_url.strip(),
         supplier_price=parse_decimal(supplier_price),
         supplier_currency=(supplier_currency or "USD").strip().upper()[:3],
+        cost_price=parse_decimal(cost_price),
+        cost_currency=(cost_currency or "USD").strip().upper()[:3],
         status=status_value,
         notes=notes.strip(),
     )
@@ -262,6 +268,8 @@ def update_page(
     supplier_url: str = Form(""),
     supplier_price: str = Form(""),
     supplier_currency: str = Form("USD"),
+    cost_price: str = Form(""),
+    cost_currency: str = Form("USD"),
     status: str = Form(...),
     notes: str = Form(""),
     db: Session = Depends(get_db),
@@ -280,6 +288,8 @@ def update_page(
     item.supplier_url = supplier_url.strip()
     item.supplier_price = parse_decimal(supplier_price)
     item.supplier_currency = (supplier_currency or "USD").strip().upper()[:3]
+    item.cost_price = parse_decimal(cost_price)
+    item.cost_currency = (cost_currency or "USD").strip().upper()[:3]
     try:
         item.status = SourcingStatus(status)
     except ValueError:
@@ -373,6 +383,8 @@ def api_by_sku(sku: str, db: Session = Depends(get_db)):
         "purchase_platform": item.supplier_platform,
         "purchase_price": float(item.supplier_price) if item.supplier_price is not None else None,
         "purchase_currency": item.supplier_currency,
+        "cost_price": float(item.cost_price) if item.cost_price is not None else None,
+        "cost_currency": item.cost_currency,
         "source_url": item.source_url,
         "source_platform": item.source_platform,
     }
@@ -435,6 +447,8 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
         supplier_url=(payload.get("supplier_url") or "").strip(),
         supplier_price=parse_decimal(payload.get("supplier_price")),
         supplier_currency=(payload.get("supplier_currency") or "USD").strip().upper()[:3],
+        cost_price=parse_decimal(payload.get("cost_price")),
+        cost_currency=(payload.get("cost_currency") or "USD").strip().upper()[:3],
         status=status_value,
         notes=(payload.get("notes") or "").strip(),
     )
@@ -478,6 +492,10 @@ def api_update(item_id: int, payload: dict, db: Session = Depends(get_db)):
         item.supplier_price = parse_decimal(payload.get("supplier_price"))
     if "supplier_currency" in payload:
         item.supplier_currency = (payload["supplier_currency"] or "USD").strip().upper()[:3]
+    if "cost_price" in payload:
+        item.cost_price = parse_decimal(payload.get("cost_price"))
+    if "cost_currency" in payload:
+        item.cost_currency = (payload["cost_currency"] or "USD").strip().upper()[:3]
     if "status" in payload:
         try:
             item.status = SourcingStatus(payload["status"])

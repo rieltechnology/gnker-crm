@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+
+{% block title %}{{ quote.quote_number }} · {{ app_name }}{% endblock %}
+{% block page_title %}报价详情{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="detail-head">
+    <h1>{{ quote.quote_number }}</h1>
+    {% if days_left is not none and days_left < 0 %}<span class="badge badge-danger">已过期 {{ -days_left }} 天</span>
+    {% elif days_left is not none and days_left <= 7 %}<span class="badge badge-warn">剩 {{ days_left }} 天</span>{% endif %}
+    <span class="spacer" style="flex:1"></span>
+    <a class="btn btn-primary" href="/quotes/{{ quote.id }}/pdf">下载 PDF</a>
+    <a class="btn" href="/quotes/{{ quote.id }}/edit">编辑</a>
+    <form method="post" action="/quotes/{{ quote.id }}/delete" onsubmit="return confirm('确定删除这张报价单吗？明细行也会一起删除。')">
+      <button class="btn btn-danger" type="submit">删除</button>
+    </form>
+  </div>
+  <dl class="kv" style="margin-top:16px">
+    <dt>商机</dt><dd>{% if opportunity %}<a href="/opportunities/{{ opportunity.id }}">{{ opportunity.title }}</a>{% else %}—{% endif %}</dd>
+    <dt>客户</dt><dd>{{ company_name or "—" }}</dd>
+    <dt>有效期</dt><dd>{{ quote.valid_until or "—" }}</dd>
+    <dt>Incoterms</dt><dd>{{ quote.incoterms or "—" }}</dd>
+    <dt>MOQ</dt><dd>{{ quote.moq if quote.moq is not none else "—" }}</dd>
+    <dt>付款方式</dt><dd>{{ quote.payment_terms or "—" }}</dd>
+    <dt>备注</dt><dd>{{ quote.notes or "—" }}</dd>
+    <dt>文件链接</dt><dd>{% if quote.file_url %}<a href="{{ quote.file_url }}" target="_blank" rel="noopener">{{ quote.file_url }}</a>{% else %}—{% endif %}</dd>
+  </dl>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>报价明细</h2><span class="card-hint">合计 {{ quote.currency }} {{ "%.2f"|format(quote.total) if quote.total is not none else "—" }}</span></div>
+  {% if quote.lines %}
+  <table class="table">
+    <thead><tr><th>#</th><th>描述</th><th>数量</th><th>单价</th><th>金额</th><th></th></tr></thead>
+    <tbody>
+      {% for line in quote.lines %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td><strong>{{ line.description }}</strong></td>
+        <td>{{ line.quantity }}</td>
+        <td>{% if line.unit_price is not none %}{{ quote.currency }} {{ "%.2f"|format(line.unit_price) }}{% else %}—{% endif %}</td>
+        <td>{% if line.amount is not none %}{{ quote.currency }} {{ "%.2f"|format(line.amount) }}{% else %}—{% endif %}</td>
+        <td>
+          <form method="post" action="/quotes/{{ quote.id }}/lines/{{ line.id }}/delete" onsubmit="return confirm('确定删除这一行吗？')">
+            <button class="btn-ghost" type="submit" style="color:#b91c1c">删除</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">没有明细行，报价总额使用表头金额{% if quote.amount is not none %}（{{ quote.currency }} {{ "%.2f"|format(quote.amount) }}）{% endif %}。</p>
+  {% endif %}
+
+  <form method="post" action="/quotes/{{ quote.id }}/lines" style="margin-top:16px">
+    <div class="form-grid">
+      <div class="field">
+        <label>产品</label>
+        <select name="product_id">
+          <option value="">— 手工行 —</option>
+          {% for p in products %}
+          <option value="{{ p.id }}">{{ p.name }}（{{ p.sku }}）{% if p.default_price is not none %} · {{ p.currency }} {{ "%.2f"|format(p.default_price) }}{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>描述</label>
+        <input type="text" name="description" placeholder="选产品可留空自动带入名称">
+      </div>
+      <div class="field">
+        <label>数量</label>
+        <input type="number" name="quantity" min="1" value="1">
+      </div>
+      <div class="field">
+        <label>单价</label>
+        <input type="number" step="0.01" min="0" name="unit_price" placeholder="选产品可留空自动带入单价">
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">+ 加一行</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

@@ -15,11 +15,14 @@ from app.config import settings
 from app.rendering import templates
 from app.routers import (
     companies,
+    exports,
     links,
     misc,
     opportunities,
     people,
+    products,
     quotes,
+    reports,
     samples,
     sourcing,
     tasks,
@@ -33,6 +36,7 @@ app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
 app.include_router(dashboard_api.router)
 for module in (
+    exports,
     companies,
     people,
     opportunities,
@@ -41,6 +45,8 @@ for module in (
     tasks,
     links,
     sourcing,
+    products,
+    reports,
     misc,
 ):
     app.include_router(module.router)

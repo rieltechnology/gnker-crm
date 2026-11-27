@@ -25,6 +25,8 @@
         <a href="/tasks" class="nav-item {% if active == 'tasks' %}active{% endif %}">任务</a>
         <a href="/links" class="nav-item {% if active == 'links' %}active{% endif %}">外链平台</a>
         <a href="/sourcing" class="nav-item {% if active == 'sourcing' %}active{% endif %}">货源采集</a>
+        <a href="/products" class="nav-item {% if active == 'products' %}active{% endif %}">产品库</a>
+        <a href="/reports" class="nav-item {% if active == 'reports' %}active{% endif %}">销售报表</a>
         <a href="/mail" class="nav-item {% if active == 'mail' %}active{% endif %}">邮件</a>
         <a href="/documents" class="nav-item {% if active == 'documents' %}active{% endif %}">文档库</a>
       </nav>
@@ -32,6 +34,7 @@
     </aside>
     <div class="main">
       <header class="topbar">
+        <button class="nav-toggle" id="nav-toggle" type="button" aria-label="打开菜单">☰</button>
         <div class="topbar-title">{% block page_title %}工作台{% endblock %}</div>
         <div class="topbar-right">
           <form class="sku-search" action="/sourcing/quick" method="get" title="输入 SKU，直接找到采购链接">
@@ -46,6 +49,15 @@
       </main>
     </div>
   </div>
+  <script>
+    (function () {
+      var btn = document.getElementById("nav-toggle");
+      if (!btn) return;
+      btn.addEventListener("click", function () {
+        document.body.classList.toggle("nav-open");
+      });
+    })();
+  </script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

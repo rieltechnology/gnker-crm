@@ -1,13 +1,17 @@
 """Companies — list, detail, create, edit, delete (pages + JSON API)."""
 
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Company, Opportunity, Quote, Sample
+from app.models import Company, Note, Opportunity, Person, Quote, Sample, Task
+from app.models.note import NoteType
+from app.models.task import TaskStatus
 from app.rendering import templates
-from app.routers.common import page_ctx
+from app.routers.common import page_ctx, parse_int
 
 router = APIRouter(tags=["companies"])
 
@@ -98,6 +102,100 @@ def create_page(
     return RedirectResponse(url=f"/companies/{company.id}", status_code=303)
 
 
+def _timeline(db: Session, company: Company, opportunities, quotes, samples):
+    """One chronological feed for a company: notes + opportunities +
+    quotes + samples + tasks. Mail events are a placeholder until the
+    mail module (phase 3) feeds them in — nothing is faked here."""
+    events = []
+    opp_ids = [o.id for o in opportunities]
+
+    for note in (
+        db.query(Note)
+        .filter(Note.company_id == company.id)
+        .order_by(Note.recorded_at.desc())
+        .all()
+    ):
+        who = ""
+        if note.person_id:
+            person = db.get(Person, note.person_id)
+            who = person.name if person else ""
+        if note.opportunity_id:
+            opp = db.get(Opportunity, note.opportunity_id)
+            who = (who + " · " + opp.title) if who and opp else (opp.title if opp else who)
+        events.append(
+            {
+                "when": note.recorded_at,
+                "kind": f"沟通 · {note.type.value}",
+                "label": note.content,
+                "detail": who,
+                "url": None,
+            }
+        )
+    for opp in opportunities:
+        events.append(
+            {
+                "when": opp.created_at,
+                "kind": "商机新建",
+                "label": opp.title,
+                "detail": f"阶段：{opp.stage.value}",
+                "url": f"/opportunities/{opp.id}",
+            }
+        )
+        if opp.updated_at and opp.updated_at != opp.created_at:
+            events.append(
+                {
+                    "when": opp.updated_at,
+                    "kind": "商机更新",
+                    "label": opp.title,
+                    "detail": f"当前阶段：{opp.stage.value}",
+                    "url": f"/opportunities/{opp.id}",
+                }
+            )
+    for quote in quotes:
+        events.append(
+            {
+                "when": quote.created_at,
+                "kind": "报价",
+                "label": quote.quote_number,
+                "detail": f"{quote.currency} {quote.total:,.2f}"
+                if quote.total is not None
+                else "",
+                "url": f"/quotes/{quote.id}",
+            }
+        )
+    for sample in samples:
+        events.append(
+            {
+                "when": sample.created_at,
+                "kind": "样品",
+                "label": sample.product_name,
+                "detail": f"数量 {sample.quantity}"
+                + (f" · 快递 {sample.tracking_number}" if sample.tracking_number else ""),
+                "url": f"/samples/{sample.id}",
+            }
+        )
+    task_query = db.query(Task).filter(
+        (Task.related_type == "company") & (Task.related_id == company.id)
+    )
+    if opp_ids:
+        task_query = db.query(Task).filter(
+            ((Task.related_type == "company") & (Task.related_id == company.id))
+            | ((Task.related_type == "opportunity") & (Task.related_id.in_(opp_ids)))
+        )
+    for task in task_query.all():
+        events.append(
+            {
+                "when": task.created_at,
+                "kind": "任务",
+                "label": task.title,
+                "detail": "已完成" if task.status == TaskStatus.DONE else "待办",
+                "url": "/tasks",
+            }
+        )
+    events.sort(key=lambda e: e["when"] or datetime.min, reverse=True)
+    return events
+
+
 @router.get("/companies/{company_id}")
 def detail_page(request: Request, company_id: int, db: Session = Depends(get_db)):
     company = db.get(Company, company_id)
@@ -136,8 +234,48 @@ def detail_page(request: Request, company_id: int, db: Session = Depends(get_db)
             opportunities=opportunities,
             quotes=quotes,
             samples=samples,
+            timeline=_timeline(db, company, opportunities, quotes, samples),
+            note_types=list(NoteType),
         ),
     )
+
+
+@router.post("/companies/{company_id}/notes")
+def add_note_page(
+    company_id: int,
+    type: str = Form("备注"),
+    content: str = Form(...),
+    person_id: str = Form(""),
+    opportunity_id: str = Form(""),
+    recorded_at: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    company = db.get(Company, company_id)
+    if company is None:
+        return RedirectResponse(url="/companies", status_code=303)
+    if not content.strip():
+        return RedirectResponse(url=f"/companies/{company_id}", status_code=303)
+    try:
+        note_type = NoteType(type)
+    except ValueError:
+        note_type = NoteType.NOTE
+    recorded = None
+    if recorded_at.strip():
+        try:
+            recorded = datetime.fromisoformat(recorded_at.strip())
+        except ValueError:
+            recorded = None
+    note = Note(
+        company_id=company_id,
+        person_id=parse_int(person_id),
+        opportunity_id=parse_int(opportunity_id),
+        type=note_type,
+        content=content.strip(),
+        recorded_at=recorded or datetime.utcnow(),
+    )
+    db.add(note)
+    db.commit()
+    return RedirectResponse(url=f"/companies/{company_id}", status_code=303)
 
 
 @router.get("/companies/{company_id}/edit")

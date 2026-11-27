@@ -8,6 +8,10 @@ from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
 
+from app.routers.common import whatsapp_needs_country_code, whatsapp_url
+
 BASE_DIR = Path(__file__).resolve().parent
 
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
+templates.env.globals["whatsapp_url"] = whatsapp_url
+templates.env.globals["whatsapp_needs_country_code"] = whatsapp_needs_country_code

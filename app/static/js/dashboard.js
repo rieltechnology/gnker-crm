@@ -117,6 +117,45 @@
     }).join("");
   }
 
+  function renderFunnel(funnel) {
+    var ctx = document.getElementById("funnelChart");
+    if (!ctx || typeof Chart === "undefined") return;
+    var stages = funnel || [];
+    if (stages.length === 0) {
+      stages = [{ stage: "暂无数据", count: 0, amounts: {} }];
+    }
+    new Chart(ctx, {
+      type: "bar",
+      data: {
+        labels: stages.map(function (s) { return s.stage; }),
+        datasets: [{
+          data: stages.map(function (s) { return s.count; }),
+          backgroundColor: STAGE_COLORS,
+          borderRadius: 6
+        }]
+      },
+      options: {
+        indexAxis: "y",
+        responsive: true,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: function (item) {
+                var s = stages[item.dataIndex];
+                var amounts = Object.keys(s.amounts || {}).map(function (cur) {
+                  return cur + " " + Number(s.amounts[cur]).toLocaleString();
+                }).join(" / ");
+                return s.count + " 个商机" + (amounts ? " · " + amounts : "");
+              }
+            }
+          }
+        },
+        scales: { x: { beginAtZero: true, ticks: { precision: 0 } } }
+      }
+    });
+  }
+
   fetch("/api/dashboard/summary")
     .then(function (r) { return r.json(); })
     .then(function (data) {
@@ -126,6 +165,7 @@
       setText("kpi-quotes", kpis.quotes ?? 0);
       setText("kpi-samples", kpis.samples ?? 0);
       setText("kpi-tasks", kpis.tasks_open ?? 0);
+      renderFunnel(data.funnel || []);
       renderTrend(data.monthly_new_opportunities);
       renderDonut("stageChart", data.pipeline_by_stage || {}, STAGE_COLORS);
       renderDonut("linksChart", data.links_by_status || {}, LINK_COLORS);
@@ -134,6 +174,7 @@
       renderExpiring(data.expiring_quotes || []);
     })
     .catch(function () {
+      renderFunnel([]);
       renderTrend(null);
       renderDonut("stageChart", {}, STAGE_COLORS);
       renderDonut("linksChart", {}, LINK_COLORS);

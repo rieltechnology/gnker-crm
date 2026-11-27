@@ -21,7 +21,14 @@
     </select>
     <button class="btn" type="submit">筛选</button>
     <span class="spacer"></span>
+    <a class="btn" href="/companies/export.xlsx">导出 Excel</a>
+    <a class="btn" href="/companies/import-template.xlsx">下载导入模板</a>
     <a class="btn btn-primary" href="/companies/new">+ 新建公司</a>
+  </form>
+  <form class="toolbar" method="post" action="/companies/import" enctype="multipart/form-data" style="margin-top:8px">
+    <input type="file" name="file" accept=".xlsx" required aria-label="选择 Excel 文件">
+    <button class="btn" type="submit">导入 Excel</button>
+    <span class="text-muted">只接受 .xlsx；重复公司名跳过并报告，不覆盖。</span>
   </form>
 </section>
 

@@ -27,9 +27,9 @@
       {% for q in quotes %}
       {% set d = days_left.get(q.id) %}
       <tr>
-        <td><strong>{{ q.quote_number }}</strong></td>
+        <td><a href="/quotes/{{ q.id }}"><strong>{{ q.quote_number }}</strong></a></td>
         <td>{{ opp_map.get(q.opportunity_id).title if opp_map.get(q.opportunity_id) else "—" }}</td>
-        <td>{% if q.amount is not none %}{{ q.currency }} {{ "%.2f"|format(q.amount) }}{% else %}—{% endif %}</td>
+        <td>{% if q.total is not none %}{{ q.currency }} {{ "%.2f"|format(q.total) }}{% else %}—{% endif %}</td>
         <td>
           {% if q.valid_until %}
             {% if d is not none and d < 0 %}<span class="text-danger">已过期 {{ -d }} 天（{{ q.valid_until }}）</span>
@@ -40,7 +40,7 @@
         <td>{{ q.incoterms or "—" }}</td>
         <td>{{ q.moq if q.moq is not none else "—" }}</td>
         <td>{{ q.payment_terms or "—" }}</td>
-        <td><a class="btn-ghost" href="/quotes/{{ q.id }}/edit">编辑</a></td>
+        <td><a class="btn-ghost" href="/quotes/{{ q.id }}">详情</a> <a class="btn-ghost" href="/quotes/{{ q.id }}/pdf">PDF</a> <a class="btn-ghost" href="/quotes/{{ q.id }}/edit">编辑</a></td>
       </tr>
       {% endfor %}
     </tbody>

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}{% if product %}编辑 {{ product.name }}{% else %}新建产品{% endif %} · {{ app_name }}{% endblock %}
+{% block page_title %}{% if product %}编辑产品{% else %}新建产品{% endif %}{% endblock %}
+
+{% block content %}
+<section class="card form-card">
+  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="{% if product %}/products/{{ product.id }}/edit{% else %}/products/new{% endif %}">
+    <div class="form-grid">
+      <div class="field">
+        <label>名称 <span class="req">*</span></label>
+        <input type="text" name="name" required value="{{ product.name if product else '' }}">
+      </div>
+      <div class="field">
+        <label>内部 SKU <span class="req">*</span></label>
+        <input type="text" name="sku" required placeholder="如：K400" value="{{ product.sku if product else '' }}">
+      </div>
+      <div class="field">
+        <label>分类</label>
+        <input type="text" name="category" placeholder="如：演示遥控器 / 一体机" value="{{ product.category if product else '' }}">
+      </div>
+      <div class="field">
+        <label>单位</label>
+        <input type="text" name="unit" value="{{ product.unit if product else 'pc' }}">
+      </div>
+      <div class="field">
+        <label>默认单价</label>
+        <input type="number" step="0.01" min="0" name="default_price" value="{{ product.default_price if product and product.default_price is not none else '' }}">
+      </div>
+      <div class="field">
+        <label>货币</label>
+        <input type="text" name="currency" maxlength="3" value="{{ product.currency if product else 'USD' }}">
+      </div>
+      <div class="field full">
+        <label>规格描述</label>
+        <textarea name="spec" placeholder="如：无线演示遥控器，100 米接收距离，黑色">{{ product.spec if product else '' }}</textarea>
+      </div>
+      <div class="field full">
+        <label>备注</label>
+        <textarea name="notes">{{ product.notes if product else '' }}</textarea>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存</button>
+      <a class="btn" href="/products">取消</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

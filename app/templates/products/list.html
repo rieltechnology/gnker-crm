@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}产品库 · {{ app_name }}{% endblock %}
+{% block page_title %}产品库{% endblock %}
+
+{% block content %}
+<section class="card">
+  <form class="toolbar" method="get" action="/products">
+    <input type="text" name="q" value="{{ q }}" placeholder="搜索名称 / SKU…">
+    <select name="category">
+      <option value="">全部分类</option>
+      {% for c in categories %}
+      <option value="{{ c }}" {% if category == c %}selected{% endif %}>{{ c }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="submit">筛选</button>
+    <span class="spacer"></span>
+    <a class="btn btn-primary" href="/products/new">+ 新建产品</a>
+  </form>
+</section>
+
+<section class="card">
+  {% if products %}
+  <table class="table">
+    <thead><tr><th>名称</th><th>SKU</th><th>分类</th><th>规格</th><th>默认单价</th><th></th></tr></thead>
+    <tbody>
+      {% for p in products %}
+      <tr>
+        <td><strong>{{ p.name }}</strong></td>
+        <td><span class="mono">{{ p.sku }}</span></td>
+        <td>{{ p.category or "—" }}</td>
+        <td>{{ p.spec or "—" }}</td>
+        <td>{% if p.default_price is not none %}{{ p.currency }} {{ "%.2f"|format(p.default_price) }} / {{ p.unit }}{% else %}—{% endif %}</td>
+        <td><a class="btn-ghost" href="/products/{{ p.id }}/edit">编辑</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有产品。点右上角“新建产品”录入第一件可报价的产品。</p>
+  {% endif %}
+</section>
+{% endblock %}

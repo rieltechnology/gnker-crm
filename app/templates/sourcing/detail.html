@@ -31,6 +31,7 @@
     <dt>来源平台</dt><dd>{{ item.source_platform or "—" }}</dd>
     <dt>来源链接</dt><dd>{% if item.source_url %}<a href="{{ item.source_url }}" target="_blank" rel="noopener">{{ item.source_url }}</a>{% else %}—{% endif %}</dd>
     <dt>来源价格</dt><dd>{% if item.source_price is not none %}{{ item.source_currency }} {{ "%.2f"|format(item.source_price) }}{% else %}—{% endif %}</dd>
+    <dt>采购成本价</dt><dd>{% if item.cost_price is not none %}{{ item.cost_currency }} {{ "%.2f"|format(item.cost_price) }}{% if item.margin is not none %} · 毛利 {{ item.source_currency }} {{ "%.2f"|format(item.margin.amount) }}{% if item.margin.pct is not none %}（{{ "%.1f"|format(item.margin.pct) }}%）{% endif %}{% endif %}{% else %}—{% endif %}</dd>
     <dt>备注</dt><dd>{{ item.notes or "—" }}</dd>
   </dl>
 </section>

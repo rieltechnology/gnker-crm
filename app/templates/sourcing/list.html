@@ -21,6 +21,7 @@
     </select>
     <button class="btn" type="submit">筛选</button>
     <span class="spacer"></span>
+    <a class="btn" href="/sourcing/export.xlsx">导出 Excel</a>
     <a class="btn btn-primary" href="/sourcing/new">+ 新建采集</a>
   </form>
 </section>
@@ -28,7 +29,7 @@
 <section class="card">
   {% if items %}
   <table class="table">
-    <thead><tr><th>商品</th><th>SKU</th><th>来源平台</th><th>状态</th><th>最优货源链接</th></tr></thead>
+    <thead><tr><th>商品</th><th>SKU</th><th>来源平台</th><th>状态</th><th>最优货源链接</th><th>采购成本价</th></tr></thead>
     <tbody>
       {% for item in items %}
       <tr>
@@ -52,6 +53,7 @@
           <button class="btn btn-sm copy-btn" type="button" data-copy="{{ item.supplier_url }}">复制</button>
           {% else %}—{% endif %}
         </td>
+        <td>{% if item.cost_price is not none %}{{ item.cost_currency }} {{ "%.2f"|format(item.cost_price) }}{% else %}—{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>

@@ -5,15 +5,18 @@ The list is sorted by validity date so expiring quotes surface first.
 """
 
 from datetime import date
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
-from app.models import Company, Opportunity, Quote
+from app.models import Company, Opportunity, Product, Quote, QuoteLineItem
 from app.rendering import templates
 from app.routers.common import page_ctx, parse_date, parse_decimal, parse_int
+from app.services.quote_pdf import build_quote_pdf
 
 router = APIRouter(tags=["quotes"])
 
@@ -24,13 +27,26 @@ def _serialize(q: Quote) -> dict:
         "opportunity_id": q.opportunity_id,
         "quote_number": q.quote_number,
         "amount": float(q.amount) if q.amount is not None else None,
+        "total": float(q.total) if q.total is not None else None,
         "currency": q.currency,
         "valid_until": q.valid_until.isoformat() if q.valid_until else None,
         "incoterms": q.incoterms,
         "moq": q.moq,
         "payment_terms": q.payment_terms,
         "file_url": q.file_url,
+        "notes": q.notes,
         "created_at": q.created_at.isoformat() if q.created_at else None,
+        "lines": [
+            {
+                "id": line.id,
+                "product_id": line.product_id,
+                "description": line.description,
+                "quantity": line.quantity,
+                "unit_price": float(line.unit_price) if line.unit_price is not None else None,
+                "amount": float(line.amount) if line.amount is not None else None,
+            }
+            for line in (q.lines or [])
+        ],
     }
 
 
@@ -54,6 +70,65 @@ def _opp_map(db: Session):
     opps = db.query(Opportunity).order_by(Opportunity.id.desc()).all()
     companies = {c.id: c.name for c in db.query(Company).all()}
     return opps, companies
+
+
+def _build_lines(db: Session, raw_lines: list[dict]) -> list[QuoteLineItem]:
+    """Turn submitted line rows into QuoteLineItem objects.
+
+    A row with neither a product nor a description is skipped. Picking a
+    product fills the description and unit price from the catalogue when
+    the row leaves them blank. Amount is always quantity x unit price.
+    """
+    products = {p.id: p for p in db.query(Product).all()}
+    lines = []
+    for raw in raw_lines:
+        product_id = parse_int(raw.get("product_id"))
+        product = products.get(product_id) if product_id else None
+        description = (raw.get("description") or "").strip()
+        if product is not None and not description:
+            description = product.name
+        if not description and product is None:
+            continue
+        unit_price = parse_decimal(raw.get("unit_price"))
+        if unit_price is None and product is not None:
+            unit_price = product.default_price
+        quantity = parse_int(raw.get("quantity"), 1) or 1
+        amount = (
+            Decimal(quantity) * unit_price
+            if unit_price is not None
+            else None
+        )
+        lines.append(
+            QuoteLineItem(
+                product_id=product.id if product else None,
+                description=description,
+                quantity=quantity,
+                unit_price=unit_price,
+                amount=amount,
+            )
+        )
+    return lines
+
+
+async def _parse_form_lines(request: Request, db: Session) -> list[QuoteLineItem]:
+    """Parse the repeated line_* fields of the quote HTML form."""
+    form = await request.form()
+    raw = []
+    for pid, desc, qty, price in zip(
+        form.getlist("line_product_id"),
+        form.getlist("line_description"),
+        form.getlist("line_quantity"),
+        form.getlist("line_unit_price"),
+    ):
+        raw.append(
+            {
+                "product_id": pid,
+                "description": desc,
+                "quantity": qty,
+                "unit_price": price,
+            }
+        )
+    return _build_lines(db, raw)
 
 
 # ---- Pages ----
@@ -92,6 +167,7 @@ def new_page(
     db: Session = Depends(get_db),
 ):
     opps, companies = _opp_map(db)
+    products = db.query(Product).order_by(Product.name.asc()).all()
     return templates.TemplateResponse(
         request,
         "quotes/form.html",
@@ -101,6 +177,7 @@ def new_page(
             quote=None,
             opportunities=opps,
             companies=companies,
+            products=products,
             preselect_opportunity=opportunity_id or "",
             error="",
         ),
@@ -108,7 +185,7 @@ def new_page(
 
 
 @router.post("/quotes/new")
-def create_page(
+async def create_page(
     request: Request,
     opportunity_id: int = Form(...),
     quote_number: str = Form(...),
@@ -119,10 +196,12 @@ def create_page(
     moq: str = Form(""),
     payment_terms: str = Form(""),
     file_url: str = Form(""),
+    notes: str = Form(""),
     db: Session = Depends(get_db),
 ):
     if db.query(Quote).filter(Quote.quote_number == quote_number.strip()).first():
         opps, companies = _opp_map(db)
+        products = db.query(Product).order_by(Product.name.asc()).all()
         return templates.TemplateResponse(
             request,
             "quotes/form.html",
@@ -132,6 +211,7 @@ def create_page(
                 quote=None,
                 opportunities=opps,
                 companies=companies,
+                products=products,
                 preselect_opportunity=opportunity_id,
                 error=f"报价编号 {quote_number.strip()} 已存在",
             ),
@@ -147,10 +227,63 @@ def create_page(
         moq=parse_int(moq),
         payment_terms=payment_terms.strip(),
         file_url=file_url.strip(),
+        notes=notes.strip(),
     )
     db.add(quote)
+    db.flush()
+    for line in await _parse_form_lines(request, db):
+        line.quote_id = quote.id
+        db.add(line)
     db.commit()
-    return RedirectResponse(url="/quotes", status_code=303)
+    return RedirectResponse(url=f"/quotes/{quote.id}", status_code=303)
+
+
+@router.get("/quotes/{quote_id}")
+def detail_page(request: Request, quote_id: int, db: Session = Depends(get_db)):
+    quote = db.get(Quote, quote_id)
+    if quote is None:
+        return RedirectResponse(url="/quotes", status_code=303)
+    opps, companies = _opp_map(db)
+    products = db.query(Product).order_by(Product.name.asc()).all()
+    opp = db.get(Opportunity, quote.opportunity_id)
+    company_name = companies.get(opp.company_id, "") if opp else ""
+    return templates.TemplateResponse(
+        request,
+        "quotes/detail.html",
+        page_ctx(
+            request,
+            "quotes",
+            quote=quote,
+            opportunity=opp,
+            company_name=company_name,
+            products=products,
+            days_left=_days_left(quote),
+        ),
+    )
+
+
+@router.get("/quotes/{quote_id}/pdf")
+def pdf_page(quote_id: int, db: Session = Depends(get_db)):
+    """Download the quote as a branded PDF."""
+    quote = db.get(Quote, quote_id)
+    if quote is None:
+        raise HTTPException(status_code=404, detail="not found")
+    opp = db.get(Opportunity, quote.opportunity_id)
+    company_name = ""
+    person_name = ""
+    if opp is not None:
+        company = db.get(Company, opp.company_id)
+        company_name = company.name if company else ""
+        if opp.person is not None:
+            person_name = opp.person.name
+    pdf_bytes = build_quote_pdf(quote, company_name, person_name, settings)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="quotation-{quote.quote_number}.pdf"'
+        },
+    )
 
 
 @router.get("/quotes/{quote_id}/edit")
@@ -159,6 +292,7 @@ def edit_page(request: Request, quote_id: int, db: Session = Depends(get_db)):
     if quote is None:
         return RedirectResponse(url="/quotes", status_code=303)
     opps, companies = _opp_map(db)
+    products = db.query(Product).order_by(Product.name.asc()).all()
     return templates.TemplateResponse(
         request,
         "quotes/form.html",
@@ -168,6 +302,7 @@ def edit_page(request: Request, quote_id: int, db: Session = Depends(get_db)):
             quote=quote,
             opportunities=opps,
             companies=companies,
+            products=products,
             preselect_opportunity=quote.opportunity_id,
             error="",
         ),
@@ -175,7 +310,8 @@ def edit_page(request: Request, quote_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/quotes/{quote_id}/edit")
-def update_page(
+async def update_page(
+    request: Request,
     quote_id: int,
     opportunity_id: int = Form(...),
     quote_number: str = Form(...),
@@ -186,6 +322,7 @@ def update_page(
     moq: str = Form(""),
     payment_terms: str = Form(""),
     file_url: str = Form(""),
+    notes: str = Form(""),
     db: Session = Depends(get_db),
 ):
     quote = db.get(Quote, quote_id)
@@ -200,8 +337,15 @@ def update_page(
     quote.moq = parse_int(moq)
     quote.payment_terms = payment_terms.strip()
     quote.file_url = file_url.strip()
+    quote.notes = notes.strip()
+    new_lines = await _parse_form_lines(request, db)
+    for old in list(quote.lines):
+        db.delete(old)
+    for line in new_lines:
+        line.quote_id = quote.id
+        db.add(line)
     db.commit()
-    return RedirectResponse(url="/quotes", status_code=303)
+    return RedirectResponse(url=f"/quotes/{quote.id}", status_code=303)
 
 
 @router.post("/quotes/{quote_id}/delete")
@@ -211,6 +355,45 @@ def delete_page(quote_id: int, db: Session = Depends(get_db)):
         db.delete(quote)
         db.commit()
     return RedirectResponse(url="/quotes", status_code=303)
+
+
+@router.post("/quotes/{quote_id}/lines")
+def add_line_page(
+    quote_id: int,
+    product_id: str = Form(""),
+    description: str = Form(""),
+    quantity: str = Form("1"),
+    unit_price: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    quote = db.get(Quote, quote_id)
+    if quote is None:
+        return RedirectResponse(url="/quotes", status_code=303)
+    lines = _build_lines(
+        db,
+        [
+            {
+                "product_id": product_id,
+                "description": description,
+                "quantity": quantity,
+                "unit_price": unit_price,
+            }
+        ],
+    )
+    for line in lines:
+        line.quote_id = quote.id
+        db.add(line)
+    db.commit()
+    return RedirectResponse(url=f"/quotes/{quote.id}", status_code=303)
+
+
+@router.post("/quotes/{quote_id}/lines/{line_id}/delete")
+def delete_line_page(quote_id: int, line_id: int, db: Session = Depends(get_db)):
+    line = db.get(QuoteLineItem, line_id)
+    if line is not None and line.quote_id == quote_id:
+        db.delete(line)
+        db.commit()
+    return RedirectResponse(url=f"/quotes/{quote_id}", status_code=303)
 
 
 # ---- JSON API ----
@@ -254,8 +437,13 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
         moq=parse_int(payload.get("moq")),
         payment_terms=(payload.get("payment_terms") or "").strip(),
         file_url=(payload.get("file_url") or "").strip(),
+        notes=(payload.get("notes") or "").strip(),
     )
     db.add(quote)
+    db.flush()
+    for line in _build_lines(db, payload.get("lines") or []):
+        line.quote_id = quote.id
+        db.add(line)
     db.commit()
     db.refresh(quote)
     return _serialize(quote)
@@ -284,6 +472,14 @@ def api_update(quote_id: int, payload: dict, db: Session = Depends(get_db)):
         quote.payment_terms = (payload["payment_terms"] or "").strip()
     if "file_url" in payload:
         quote.file_url = (payload["file_url"] or "").strip()
+    if "notes" in payload:
+        quote.notes = (payload["notes"] or "").strip()
+    if "lines" in payload:
+        for old in list(quote.lines):
+            db.delete(old)
+        for line in _build_lines(db, payload.get("lines") or []):
+            line.quote_id = quote.id
+            db.add(line)
     db.commit()
     return _serialize(quote)
 
@@ -296,3 +492,38 @@ def api_delete(quote_id: int, db: Session = Depends(get_db)):
     db.delete(quote)
     db.commit()
     return {"deleted": quote_id}
+
+
+@router.post("/api/quotes/{quote_id}/lines", status_code=201)
+def api_add_line(quote_id: int, payload: dict, db: Session = Depends(get_db)):
+    quote = db.get(Quote, quote_id)
+    if quote is None:
+        raise HTTPException(status_code=404, detail="not found")
+    lines = _build_lines(db, [payload])
+    if not lines:
+        raise HTTPException(
+            status_code=400, detail="description or product_id is required"
+        )
+    line = lines[0]
+    line.quote_id = quote.id
+    db.add(line)
+    db.commit()
+    db.refresh(line)
+    return {
+        "id": line.id,
+        "product_id": line.product_id,
+        "description": line.description,
+        "quantity": line.quantity,
+        "unit_price": float(line.unit_price) if line.unit_price is not None else None,
+        "amount": float(line.amount) if line.amount is not None else None,
+    }
+
+
+@router.delete("/api/quotes/{quote_id}/lines/{line_id}")
+def api_delete_line(quote_id: int, line_id: int, db: Session = Depends(get_db)):
+    line = db.get(QuoteLineItem, line_id)
+    if line is None or line.quote_id != quote_id:
+        raise HTTPException(status_code=404, detail="not found")
+    db.delete(line)
+    db.commit()
+    return {"deleted": line_id}

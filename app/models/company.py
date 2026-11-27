@@ -31,3 +31,6 @@ class Company(Base):
     opportunities: Mapped[list["Opportunity"]] = relationship(
         back_populates="company", cascade="all, delete-orphan"
     )
+    timeline_notes: Mapped[list["Note"]] = relationship(
+        back_populates="company", cascade="all, delete-orphan"
+    )

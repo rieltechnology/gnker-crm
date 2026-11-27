@@ -1,5 +1,6 @@
 """Shared helpers for the page routers."""
 
+import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -51,3 +52,19 @@ def money(amount, currency: str = "USD") -> str:
     if amount is None:
         return "—"
     return f"{currency} {float(amount):,.2f}"
+
+
+def whatsapp_url(phone: str | None) -> str | None:
+    """wa.me link for a phone number, or None when there is no number.
+
+    Only digits are kept ('+' / spaces / dashes are stripped). This only
+    builds a link — no message is ever sent from here.
+    """
+    digits = re.sub(r"\D", "", phone or "")
+    return f"https://wa.me/{digits}" if digits else None
+
+
+def whatsapp_needs_country_code(phone: str | None) -> bool:
+    """True when the stored number has no leading '+' (country code may be
+    missing, so the wa.me link is built as-is and the UI says so)."""
+    return not (phone or "").strip().startswith("+")

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% block title %}导入结果 · {{ app_name }}{% endblock %}
+{% block page_title %}导入公司结果{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>导入完成</h2></div>
+  <p>共读取 <strong>{{ total_rows }}</strong> 行数据：成功导入 <strong>{{ created | length }}</strong> 家，跳过 <strong>{{ skipped | length }}</strong> 家，失败 <strong>{{ errors | length }}</strong> 行。</p>
+  <div class="form-actions">
+    <a class="btn btn-primary" href="/companies">返回公司列表</a>
+    <a class="btn" href="/companies/import-template.xlsx">下载导入模板</a>
+  </div>
+</section>
+
+{% if created %}
+<section class="card">
+  <div class="card-head"><h2>已导入（{{ created | length }}）</h2></div>
+  <table class="table">
+    <thead><tr><th>行号</th><th>公司名</th></tr></thead>
+    <tbody>
+      {% for c in created %}
+      <tr><td>{{ c.row }}</td><td>{{ c.name }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if skipped %}
+<section class="card">
+  <div class="card-head"><h2>已跳过（{{ skipped | length }}）</h2><span class="card-hint">公司已存在，未覆盖</span></div>
+  <table class="table">
+    <thead><tr><th>行号</th><th>公司名</th><th>原因</th></tr></thead>
+    <tbody>
+      {% for s in skipped %}
+      <tr><td>{{ s.row }}</td><td>{{ s.name }}</td><td>{{ s.reason }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if errors %}
+<section class="card">
+  <div class="card-head"><h2>失败（{{ errors | length }}）</h2><span class="card-hint">这些行没有入库</span></div>
+  <table class="table">
+    <thead><tr><th>行号</th><th>原因</th></tr></thead>
+    <tbody>
+      {% for e in errors %}
+      <tr><td>{{ e.row }}</td><td class="text-danger">{{ e.reason }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

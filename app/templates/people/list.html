@@ -30,7 +30,12 @@
         <td><a href="/companies/{{ p.company_id }}">{{ company_map.get(p.company_id, "—") }}</a></td>
         <td>{{ p.title or "—" }}</td>
         <td>{% if p.email %}<a href="mailto:{{ p.email }}">{{ p.email }}</a>{% else %}—{% endif %}</td>
-        <td>{{ p.phone or "—" }}</td>
+        <td>
+          {{ p.phone or "—" }}
+          {% if p.phone and whatsapp_url(p.phone) %}
+          <a class="btn btn-sm" href="{{ whatsapp_url(p.phone) }}" target="_blank" rel="noopener" {% if whatsapp_needs_country_code(p.phone) %}title="WhatsApp：号码没有国家码，请确认号码含国家码"{% endif %}>WhatsApp</a>
+          {% endif %}
+        </td>
         <td><a class="btn-ghost" href="/people/{{ p.id }}/edit">编辑</a></td>
       </tr>
       {% endfor %}
