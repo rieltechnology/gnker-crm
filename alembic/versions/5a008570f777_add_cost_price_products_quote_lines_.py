@@ -59,9 +59,12 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['quote_id'], ['quotes.id'], ),
     sa.PrimaryKeyConstraint('id')
     )
-    op.add_column('quotes', sa.Column('notes', sa.Text(), nullable=False))
+    # New NOT NULL columns need server defaults: existing rows must get a
+    # value when the column is added (autogenerate omits them, which fails
+    # on any non-empty table).
+    op.add_column('quotes', sa.Column('notes', sa.Text(), server_default='', nullable=False))
     op.add_column('sourcing_items', sa.Column('cost_price', sa.Numeric(precision=14, scale=2), nullable=True))
-    op.add_column('sourcing_items', sa.Column('cost_currency', sa.String(length=3), nullable=False))
+    op.add_column('sourcing_items', sa.Column('cost_currency', sa.String(length=3), server_default='USD', nullable=False))
     # ### end Alembic commands ###
 
 
