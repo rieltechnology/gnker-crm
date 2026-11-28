@@ -29,7 +29,7 @@ router = APIRouter(tags=["export"])
 ITEM_FIELDS = [
     "description", "brand", "category", "gtin", "weight_kg", "length_cm",
     "width_cm", "height_cm", "country_of_origin", "name_ru", "highlights",
-    "box_contents",
+    "box_contents", "stock_qty", "tags",
 ]
 BULLET_FIELDS = ["bullet_1", "bullet_2", "bullet_3", "bullet_4", "bullet_5"]
 PRICE_FIELDS = [
@@ -72,17 +72,45 @@ def _price_map(db: Session, item_ids: list, platform: str) -> dict:
     return {r.sourcing_item_id: r for r in rows}
 
 
+def _batch_from_form(form, template: dict) -> dict:
+    """Batch-level fields (one value for the whole file) from the form.
+
+    Template-declared batch fields arrive as batch_<key> inputs from the
+    prepare page; the hub page posts the same value under the plain key
+    (e.g. tax_code for Walmart), which is used as a fallback.
+    """
+    batch = {}
+    for field in template.get("batch_fields", []):
+        key = field["key"]
+        value = (form.get(f"batch_{key}") or "").strip()
+        if not value and form.get(key) is not None:
+            value = (form.get(key) or "").strip()
+        batch[key] = value
+    # Backward compat: templates without declared batch fields.
+    if "tax_code" not in batch and form.get("tax_code") is not None:
+        batch["tax_code"] = (form.get("tax_code") or "").strip()
+    return batch
+
+
 def _missing_fields(template: dict, item, price_row, category: str, batch: dict) -> list:
-    """Required columns that are still empty for one item (by column key)."""
-    rows, errors = export_service.build_rows(
+    """Required columns that are still empty for one item (by column key).
+
+    Batch-level columns are excluded: they are filled once at the top of
+    the prepare page, not per item.
+    """
+    rows, errors, warnings = export_service.build_rows(
         template, [item], {item.id: price_row}, category, batch
     )
+    batch_keys = {
+        c["key"] for c in template["columns"]
+        if (c.get("source") or "").startswith("batch:")
+    }
     missing = []
-    for err in errors:
+    for err in errors + warnings:
         if "缺少必填项" in err:
             header = err.split("「", 1)[1].split("」", 1)[0]
             for col in template["columns"]:
-                if col["header"] == header:
+                if col["header"] == header and col["key"] not in batch_keys:
                     missing.append(col["key"])
     return missing
 
@@ -90,6 +118,7 @@ def _missing_fields(template: dict, item, price_row, category: str, batch: dict)
 def _prepare_ctx(db: Session, items, target: str, category: str, batch: dict,
                  errors: list | None = None):
     template = export_service.load_template(target)
+    batch = export_service.apply_batch_defaults(template, batch)
     price_map = _price_map(db, [i.id for i in items], target)
     blocked = export_service.check_same_platform(items, target)
     blocked_ids = {i.id for i in blocked}
@@ -134,6 +163,12 @@ def _prepare_ctx(db: Session, items, target: str, category: str, batch: dict,
         "template": template,
         "category": category,
         "tax_code": batch.get("tax_code", ""),
+        "batch_fields": template.get("batch_fields", []),
+        "batch": dict(batch),
+        "template_warnings": template.get("warnings", []),
+        "has_skip_columns": any(
+            c.get("skip_row_if_missing") for c in template["columns"]
+        ),
         "targets": TARGET_PLATFORMS,
         "errors": errors or [],
     }
@@ -167,7 +202,6 @@ async def export_prepare(
     ids = _parse_ids(form.getlist("item_ids"))
     target = (form.get("target") or "").strip()
     category = (form.get("category") or "").strip()
-    batch = {"tax_code": (form.get("tax_code") or "").strip()}
     if not ids:
         return templates.TemplateResponse(
             request,
@@ -199,6 +233,7 @@ async def export_prepare(
             status_code=400,
         )
     items = _load_items(db, ids)
+    batch = _batch_from_form(form, export_service.load_template(target))
     ctx = _prepare_ctx(db, items, target, category, batch)
     ctx["allowed_targets_note"] = (
         "按规则，来源平台与目标平台相同的商品不会导出（已在下表标出）。"
@@ -214,10 +249,10 @@ async def export_build(request: Request, db: Session = Depends(get_db)):
     ids = _parse_ids(form.getlist("item_ids"))
     target = (form.get("target") or "").strip()
     category = (form.get("category") or "").strip()
-    batch = {"tax_code": (form.get("tax_code") or "").strip()}
     items = _load_items(db, ids)
     if not items or target not in TARGET_PLATFORMS:
         return JSONResponse({"error": "请选择商品和目标平台"}, status_code=400)
+    batch = _batch_from_form(form, export_service.load_template(target))
     # Save what the user filled in on the prepare page first.
     for item in items:
         prefix = f"item-{item.id}-"
@@ -227,6 +262,8 @@ async def export_build(request: Request, db: Session = Depends(get_db)):
                 raw = (form.get(prefix + field) or "").strip()
                 if field in ("weight_kg", "length_cm", "width_cm", "height_cm"):
                     setattr(item, field, parse_decimal(raw))
+                elif field == "stock_qty":
+                    setattr(item, field, parse_int(raw))
                 else:
                     setattr(item, field, raw)
                 changed = True
@@ -274,7 +311,7 @@ async def export_build(request: Request, db: Session = Depends(get_db)):
     # Re-load fresh state, then build.
     items = _load_items(db, ids)
     user = getattr(request.state, "user", None)
-    filename, media_type, data, blocked, errors = export_service.build_export_file(
+    filename, media_type, data, blocked, errors, warnings = export_service.build_export_file(
         db, items, target, category, batch,
         created_by_id=user.id if user is not None else None,
     )

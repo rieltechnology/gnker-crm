@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import ExportLog, SourcingItem, SupplierCandidate
+from app.models import ExportLog, SourcingImage, SourcingItem, SupplierCandidate
 from app.models.platform_export import (
     FULFILLMENT_MODES,
     PLATFORM_CURRENCIES,
@@ -27,6 +27,7 @@ from app.models.platform_export import (
 from app.models.sourcing import SourcingStatus
 from app.rendering import templates
 from app.routers.common import page_ctx, parse_decimal, parse_int
+from app.services import image_store
 from app.services import pricing as pricing_service
 from app.services.api_tokens import verify_token
 from app.services.image_search import image_search_1688_url, image_search_links
@@ -37,7 +38,8 @@ router = APIRouter(tags=["sourcing"])
 
 STATUSES = list(SourcingStatus)
 SOURCE_PLATFORMS = [
-    "Walmart", "Amazon", "Lazada", "OZON", "eBay", "Shopee", "AliExpress", "其他",
+    "Walmart", "Amazon", "Lazada", "OZON", "Etsy", "MercadoLibre", "Coupang",
+    "Fruugo", "Allegro", "eMAG", "eBay", "Shopee", "AliExpress", "其他",
 ]
 SUPPLIER_PLATFORMS = ["1688", "拼多多", "淘宝", "其他"]
 
@@ -58,6 +60,25 @@ DOMAIN_PLATFORMS = {
     "lazada.co.th": "Lazada",
     "lazada.vn": "Lazada",
     "ozon.ru": "OZON",
+    "etsy.com": "Etsy",
+    "mercadolibre.com.mx": "MercadoLibre",
+    "mercadolibre.com.br": "MercadoLibre",
+    "mercadolibre.com.ar": "MercadoLibre",
+    "mercadolibre.cl": "MercadoLibre",
+    "mercadolibre.com.co": "MercadoLibre",
+    "mercadolibre.com.pe": "MercadoLibre",
+    "mercadolibre.com.uy": "MercadoLibre",
+    "coupang.com": "Coupang",
+    "fruugo.com": "Fruugo",
+    "fruugo.co.uk": "Fruugo",
+    "fruugo.de": "Fruugo",
+    "fruugo.fr": "Fruugo",
+    "fruugo.es": "Fruugo",
+    "fruugo.it": "Fruugo",
+    "allegro.pl": "Allegro",
+    "emag.ro": "eMAG",
+    "emag.bg": "eMAG",
+    "emag.hu": "eMAG",
     "ebay.com": "eBay",
     "ebay.co.uk": "eBay",
     "shopee.com": "Shopee",
@@ -101,6 +122,25 @@ def _serialize(item: SourcingItem) -> dict:
         "supplier_currency": item.supplier_currency,
         "cost_price": float(item.cost_price) if item.cost_price is not None else None,
         "cost_currency": item.cost_currency,
+        "stock_qty": item.stock_qty,
+        "tags": item.tags or "",
+        "stored_images": [
+            {
+                "source_url": img.source_url,
+                "status": img.status,
+                "local_url": image_store.public_url(img.local_path)
+                if img.local_path
+                else None,
+                "derivative_url": image_store.public_url(img.derivative_path)
+                if img.derivative_path
+                else None,
+                "width": img.width,
+                "height": img.height,
+                "bytes": img.bytes,
+                "error": img.error or "",
+            }
+            for img in sorted(item.stored_images, key=lambda i: i.position)
+        ],
         "status": item.status.value,
         "notes": item.notes,
         "candidates": [
@@ -174,6 +214,7 @@ def list_page(
             q=q or "",
             status=status or "",
             platform=platform or "",
+            storage_usage=image_store.storage_usage(db),
         ),
     )
 
@@ -266,6 +307,7 @@ def create_page(
     item.images = _parse_images(image_urls)
     db.add(item)
     db.commit()
+    image_store.enqueue_images(db, item)
     return RedirectResponse(url=f"/sourcing/{item.id}", status_code=303)
 
 
@@ -287,6 +329,12 @@ def detail_page(request: Request, item_id: int, db: Session = Depends(get_db)):
             search_1688_url=image_search_1688_url(item.title),
             supplier_platforms=SUPPLIER_PLATFORMS,
             export_targets=allowed_targets(item.source_platform),
+            stored_images=sorted(item.stored_images, key=lambda i: i.position),
+            has_exports=bool(
+                db.query(ExportLog)
+                .filter(ExportLog.sourcing_item_id == item.id)
+                .first()
+            ),
         ),
     )
 
@@ -376,6 +424,8 @@ async def update_page(
     item.name_ru = (form.get("name_ru") or "").strip()
     item.highlights = (form.get("highlights") or "").strip()
     item.box_contents = (form.get("box_contents") or "").strip()
+    item.stock_qty = parse_int(form.get("stock_qty"))
+    item.tags = (form.get("tags") or "").strip()
     bullets = []
     for i in range(1, 6):
         raw = (form.get(f"bullet_{i}") or "").strip()
@@ -412,6 +462,7 @@ async def update_page(
         row.old_price = parse_decimal(form.get(prefix + "old_price"))
         db.add(row)
     db.commit()
+    image_store.enqueue_images(db, item)
     return RedirectResponse(url=f"/sourcing/{item.id}", status_code=303)
 
 
@@ -419,12 +470,15 @@ async def update_page(
 def delete_page(item_id: int, db: Session = Depends(get_db)):
     item = db.get(SourcingItem, item_id)
     if item is not None:
+        # Rehosted images: delete the files first — the DB rows cascade
+        # with the item, but the files on disk need explicit removal.
         # Per-item rows go with the item. Supplier candidates already
         # cascade via the SourcingItem.candidates relationship; price rows
         # have no cascade, so delete them first. Export logs are an audit
         # trail: keep the row (with its SKU) and only drop the link to the
         # deleted item, otherwise the plain delete below hits the FK and
         # the request 500s.
+        image_store.delete_item_files(db, item)
         db.query(SourcingPlatformPrice).filter(
             SourcingPlatformPrice.sourcing_item_id == item.id
         ).delete(synchronize_session=False)
@@ -584,9 +638,12 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
     if isinstance(images, str):
         images = _parse_images(images)
     item.images = images
+    item.stock_qty = parse_int(payload.get("stock_qty"))
+    item.tags = (payload.get("tags") or "").strip()
     db.add(item)
     db.commit()
     db.refresh(item)
+    image_store.enqueue_images(db, item)
     return _serialize(item)
 
 
@@ -624,6 +681,10 @@ def api_update(item_id: int, payload: dict, db: Session = Depends(get_db)):
         item.cost_price = parse_decimal(payload.get("cost_price"))
     if "cost_currency" in payload:
         item.cost_currency = (payload["cost_currency"] or "USD").strip().upper()[:3]
+    if "stock_qty" in payload:
+        item.stock_qty = parse_int(payload.get("stock_qty"))
+    if "tags" in payload:
+        item.tags = (payload.get("tags") or "").strip()
     if "status" in payload:
         try:
             item.status = SourcingStatus(payload["status"])
@@ -632,6 +693,7 @@ def api_update(item_id: int, payload: dict, db: Session = Depends(get_db)):
     if "notes" in payload:
         item.notes = (payload["notes"] or "").strip()
     db.commit()
+    image_store.enqueue_images(db, item)
     return _serialize(item)
 
 
@@ -640,6 +702,15 @@ def api_delete(item_id: int, db: Session = Depends(get_db)):
     item = db.get(SourcingItem, item_id)
     if item is None:
         return JSONResponse({"error": "not found"}, status_code=404)
+    # Same cleanup as delete_page: rehosted files first, then price rows,
+    # and keep export logs as an audit trail with the link nulled.
+    image_store.delete_item_files(db, item)
+    db.query(SourcingPlatformPrice).filter(
+        SourcingPlatformPrice.sourcing_item_id == item.id
+    ).delete(synchronize_session=False)
+    db.query(ExportLog).filter(
+        ExportLog.sourcing_item_id == item.id
+    ).update({"sourcing_item_id": None}, synchronize_session=False)
     db.delete(item)
     db.commit()
     return {"deleted": item_id}
@@ -768,4 +839,5 @@ async def api_collect(request: Request, db: Session = Depends(get_db)):
     db.add(item)
     db.commit()
     db.refresh(item)
+    image_store.enqueue_images(db, item)
     return {**_serialize(item), "existing": False}

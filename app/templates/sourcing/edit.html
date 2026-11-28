@@ -46,7 +46,9 @@
       <div class="field"><label>品牌</label><input type="text" name="brand" value="{{ item.brand }}" placeholder="无品牌时导出填 Unbranded"></div>
       <div class="field"><label>类目</label><input type="text" name="category" value="{{ item.category }}" placeholder="如：服装 / 电子；导出时可再指定"></div>
       <div class="field"><label>GTIN / 条码</label><input type="text" name="gtin" value="{{ item.gtin }}" placeholder="UPC / EAN / GTIN"></div>
+      <div class="field"><label>库存数量（Etsy 导出用）</label><input type="number" step="1" min="0" name="stock_qty" value="{{ item.stock_qty if item.stock_qty is not none else '' }}" placeholder="留空用各平台售价表里的数量"></div>
       <div class="field"><label>原产国</label><input type="text" name="country_of_origin" value="{{ item.country_of_origin }}" placeholder="如 China"></div>
+      <div class="field full"><label>标签 Tags（Etsy：逗号分隔，最多 13 个、每个 ≤20 字符）</label><input type="text" name="tags" value="{{ item.tags }}" placeholder="如 wireless presenter, office gift, remote control"></div>
       <div class="field"><label>俄语标题（OZON）</label><input type="text" name="name_ru" value="{{ item.name_ru }}" placeholder="人工填写，不自动翻译"></div>
       <div class="field"><label>来源价格</label><input type="number" step="0.01" min="0" name="source_price" value="{{ item.source_price if item.source_price is not none else '' }}"></div>
       <div class="field"><label>来源货币</label><input type="text" name="source_currency" maxlength="3" value="{{ item.source_currency or 'USD' }}"></div>

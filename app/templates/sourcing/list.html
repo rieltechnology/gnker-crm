@@ -27,6 +27,11 @@
 </section>
 
 <section class="card">
+  <p class="text-muted">
+    图片转存：已存 {{ storage_usage.file_count }} 张（{{ storage_usage.item_count }} 件商品），
+    共 {{ storage_usage.total_mb }} MB / 上限 {{ storage_usage.cap_gb | int }} GB（{{ storage_usage.pct }}%）。
+    {% if storage_usage.warn %}⚠ 已达上限的 {{ storage_usage.pct }}%，请留意扩容或清理。{% endif %}
+  </p>
   {% if items %}
   <table class="table">
     <thead><tr><th>商品</th><th>SKU</th><th>来源平台</th><th>状态</th><th>最优货源链接</th><th>采购成本价</th></tr></thead>

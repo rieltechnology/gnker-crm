@@ -47,6 +47,16 @@ def sync_all_once() -> None:
         except Exception as e:
             print(f"[worker] workflows failed: {e}", flush=True)
             traceback.print_exc()
+        try:
+            from app.services import image_store
+
+            stats = image_store.download_pending(db)
+            if stats.get("downloaded") or stats.get("failed"):
+                print(f"[worker] images: {stats}", flush=True)
+        except Exception as e:
+            # A bad image must never break mail sync or workflows.
+            print(f"[worker] images failed: {e}", flush=True)
+            traceback.print_exc()
     finally:
         db.close()
 

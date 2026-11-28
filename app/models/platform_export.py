@@ -35,7 +35,10 @@ from app.database import Base
 # Platforms the CRM can generate upload files for. The iron rule: an item
 # collected from one of these platforms may never be exported back to the
 # same platform.
-TARGET_PLATFORMS = ["Walmart", "Amazon", "Lazada", "OZON"]
+TARGET_PLATFORMS = [
+    "Walmart", "Amazon", "Lazada", "OZON",
+    "Etsy", "MercadoLibre", "Coupang", "Fruugo", "Allegro", "eMAG",
+]
 
 # Default selling currency per target platform (editable per price row).
 PLATFORM_CURRENCIES = {
@@ -43,6 +46,12 @@ PLATFORM_CURRENCIES = {
     "Amazon": "USD",
     "Lazada": "USD",
     "OZON": "RUB",
+    "Etsy": "USD",
+    "MercadoLibre": "MXN",
+    "Coupang": "KRW",
+    "Fruugo": "EUR",
+    "Allegro": "PLN",
+    "eMAG": "RON",
 }
 
 # Fulfillment modes offered per platform in the pricing calculator.
@@ -51,6 +60,12 @@ FULFILLMENT_MODES = {
     "Amazon": ["FBA", "FBM"],
     "Lazada": ["Lazada 物流"],
     "OZON": ["FBO", "FBS", "realFBS"],
+    "Etsy": ["自发"],
+    "MercadoLibre": ["自发"],
+    "Coupang": ["自发"],
+    "Fruugo": ["自发"],
+    "Allegro": ["自发"],
+    "eMAG": ["自发"],
 }
 
 
@@ -59,7 +74,7 @@ def allowed_targets(source_platform: str) -> list:
 
     The source platform itself is always excluded — that is the iron rule.
     Items from platforms we do not export to (eBay, Shopee, …) may go to
-    any of the four.
+    any of the ten.
     """
     return [p for p in TARGET_PLATFORMS if p != (source_platform or "").strip()]
 

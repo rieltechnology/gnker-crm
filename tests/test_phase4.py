@@ -115,17 +115,20 @@ def make_price(db, item_id, platform, price=24.99, currency="USD", **overrides):
 # ---- Iron rule ----
 
 def test_allowed_targets_excludes_source():
+    from app.models.platform_export import TARGET_PLATFORMS
+
     assert "Walmart" not in allowed_targets("Walmart")
-    assert set(allowed_targets("Walmart")) == {"Amazon", "Lazada", "OZON"}
-    assert set(allowed_targets("eBay")) == {"Walmart", "Amazon", "Lazada", "OZON"}
-    assert set(allowed_targets("")) == {"Walmart", "Amazon", "Lazada", "OZON"}
+    assert set(allowed_targets("Walmart")) == set(TARGET_PLATFORMS) - {"Walmart"}
+    assert set(allowed_targets("eBay")) == set(TARGET_PLATFORMS)
+    assert set(allowed_targets("")) == set(TARGET_PLATFORMS)
+    assert len(TARGET_PLATFORMS) == 10
 
 
 def test_build_refuses_same_platform(seeded_db):
     db = SessionLocal()
     item = make_item(db, source_platform="Walmart")
     make_price(db, item.id, "Walmart")
-    filename, media, data, blocked, errors = export_service.build_export_file(
+    filename, media, data, blocked, errors, warnings = export_service.build_export_file(
         db, [item], "Walmart", "家居", {"tax_code": "1234567"}
     )
     assert data is None
@@ -139,7 +142,7 @@ def test_build_cross_platform_writes_log(seeded_db):
     db = SessionLocal()
     item = make_item(db, source_platform="Walmart")
     make_price(db, item.id, "Amazon")
-    filename, media, data, blocked, errors = export_service.build_export_file(
+    filename, media, data, blocked, errors, warnings = export_service.build_export_file(
         db, [item], "Amazon", "家居", {}
     )
     assert errors == []
@@ -231,11 +234,21 @@ def test_pricing_unreachable_margin_raises(seeded_db):
     db.close()
 
 
-def test_fee_seed_covers_four_platforms():
+def test_fee_seed_covers_ten_platforms():
     rows = pricing_service.load_seed_fee_rates()
     platforms = {r["platform"] for r in rows}
-    assert platforms == {"Walmart", "Amazon", "Lazada", "OZON"}
+    assert platforms == {
+        "Walmart", "Amazon", "Lazada", "OZON", "Etsy", "MercadoLibre",
+        "Coupang", "Fruugo", "Allegro", "eMAG",
+    }
     assert all(r.get("source") for r in rows)
+    # Range-only commissions stay null (never a made-up midpoint).
+    range_rows = [
+        r for r in rows
+        if r["platform"] in ("MercadoLibre", "Allegro", "eMAG")
+        and not r.get("fulfillment_mode")
+    ]
+    assert range_rows and all(r.get("commission_pct") is None for r in range_rows)
 
 
 def test_pricing_api_forward(client, seeded_db):
@@ -272,7 +285,7 @@ def _full_item(db, sku, source_platform):
 def test_export_walmart_xlsx(seeded_db):
     db = SessionLocal()
     item = _full_item(db, "TST-W", "Amazon")
-    filename, media, data, blocked, errors = export_service.build_export_file(
+    filename, media, data, blocked, errors, warnings = export_service.build_export_file(
         db, [item], "Walmart", "家居", {"tax_code": "1234567"}
     )
     assert errors == [], errors
@@ -292,7 +305,7 @@ def test_export_walmart_xlsx(seeded_db):
 def test_export_amazon_txt(seeded_db):
     db = SessionLocal()
     item = _full_item(db, "TST-A", "Walmart")
-    filename, media, data, blocked, errors = export_service.build_export_file(
+    filename, media, data, blocked, errors, warnings = export_service.build_export_file(
         db, [item], "Amazon", "家居", {}
     )
     assert errors == [], errors
@@ -313,7 +326,7 @@ def test_export_amazon_txt(seeded_db):
 def test_export_lazada_xlsx(seeded_db):
     db = SessionLocal()
     item = _full_item(db, "TST-L", "Walmart")
-    filename, media, data, blocked, errors = export_service.build_export_file(
+    filename, media, data, blocked, errors, warnings = export_service.build_export_file(
         db, [item], "Lazada", "家居", {}
     )
     assert errors == [], errors
@@ -329,7 +342,7 @@ def test_export_lazada_xlsx(seeded_db):
 def test_export_ozon_xlsx(seeded_db):
     db = SessionLocal()
     item = _full_item(db, "TST-O", "Walmart")
-    filename, media, data, blocked, errors = export_service.build_export_file(
+    filename, media, data, blocked, errors, warnings = export_service.build_export_file(
         db, [item], "OZON", "17030819", {}
     )
     assert errors == [], errors
@@ -350,7 +363,7 @@ def test_export_missing_fields_reported(seeded_db):
     item.gtin = ""
     db.commit()
     make_price(db, item.id, "Amazon")
-    filename, media, data, blocked, errors = export_service.build_export_file(
+    filename, media, data, blocked, errors, warnings = export_service.build_export_file(
         db, [item], "Amazon", "家居", {}
     )
     assert data is None

@@ -53,6 +53,14 @@ class Settings:
     # Sync worker interval in minutes (worker service only).
     sync_interval_minutes: int = int(_get("SYNC_INTERVAL_MINUTES", "5") or "5")
 
+    # Rehosted product images (phase 5): the worker downloads collected
+    # images into UPLOADS_DIR and serves them at
+    # UPLOADS_BASE_URL + /uploads/<relative path>. The DB only stores
+    # relative paths, so the domain can change without rewriting rows.
+    uploads_dir: str = _get("UPLOADS_DIR", "/app/uploads")
+    uploads_base_url: str = _get("UPLOADS_BASE_URL", "")
+    uploads_cap_gb: float = float(_get("UPLOADS_CAP_GB", "20") or "20")
+
     # Demo seed is off by default; see seed_demo.py.
     seed_demo: bool = _get("SEED_DEMO", "false").lower() in ("1", "true", "yes")
 

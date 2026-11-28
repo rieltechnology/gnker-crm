@@ -21,9 +21,11 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Integer,
     Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -69,6 +71,15 @@ class SourcingItem(Base):
     country_of_origin: Mapped[str] = mapped_column(String(100), default="")
     # Russian title for OZON (filled by a human — never auto-translated).
     name_ru: Mapped[str] = mapped_column(String(500), default="")
+    # Stock on hand (Etsy / Mercado Libre / Fruugo / Allegro / eMAG
+    # templates all need a quantity; the per-platform price row carries
+    # the quantity the export actually uses, this is the item-level
+    # stock it defaults from).
+    stock_qty: Mapped[int | None] = mapped_column()
+    # Etsy tags: comma-separated, at most 13 tags of at most 20 chars
+    # each. Stored as one plain string so the export file can use it
+    # verbatim.
+    tags: Mapped[str] = mapped_column(Text, default="")
     # Feature bullets (Amazon bullet_point1-5), stored as a JSON array.
     bullets_json: Mapped[str] = mapped_column(Text, default="[]")
     # Lazada compulsory text blocks.
@@ -98,6 +109,9 @@ class SourcingItem(Base):
     )
 
     candidates: Mapped[list["SupplierCandidate"]] = relationship(
+        back_populates="item", cascade="all, delete-orphan"
+    )
+    stored_images: Mapped[list["SourcingImage"]] = relationship(
         back_populates="item", cascade="all, delete-orphan"
     )
 
@@ -149,6 +163,58 @@ class SourcingItem(Base):
         amount = float(self.source_price) - float(self.cost_price)
         pct = (amount / float(self.source_price) * 100) if float(self.source_price) else None
         return {"amount": amount, "pct": pct}
+
+
+class SourcingImage(Base):
+    """One rehosted copy of a sourcing item's remote image.
+
+    The worker downloads each remote image once and serves it from our
+    own domain (see app/services/image_store.py). The remote URL is
+    always kept as the fallback: if the download fails, exports keep
+    using the remote URL and say so instead of breaking.
+
+    local_path / derivative_path are paths relative to the uploads dir
+    (e.g. "sourcing/SRC-AMA-F6627E/1.jpg"); the public URL is built by
+    joining them onto UPLOADS_BASE_URL, so the domain can change without
+    rewriting stored rows.
+    """
+
+    __tablename__ = "sourcing_images"
+    __table_args__ = (
+        UniqueConstraint(
+            "sourcing_item_id", "source_url", name="uq_image_item_url"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sourcing_item_id: Mapped[int] = mapped_column(
+        ForeignKey("sourcing_items.id"), nullable=False
+    )
+    # The remote URL this row is a copy of. Unique per item (dedup key).
+    source_url: Mapped[str] = mapped_column(String(1000), nullable=False)
+    # 1-based position in the item's image list at enqueue time (the
+    # file name is "<position>.<ext>").
+    position: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    # Relative path of the downloaded original, "" when not downloaded.
+    local_path: Mapped[str] = mapped_column(String(500), default="")
+    # Relative path of the JPG derivative (only when the original is a
+    # format marketplaces reject, e.g. WebP — the derivative is what
+    # exports use then). "" when there is none.
+    derivative_path: Mapped[str] = mapped_column(String(500), default="")
+    # pending / ok / failed.
+    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
+    content_type: Mapped[str] = mapped_column(String(100), default="")
+    width: Mapped[int | None] = mapped_column()
+    height: Mapped[int | None] = mapped_column()
+    bytes: Mapped[int | None] = mapped_column()
+    # Download attempts so far (worker retries failed rows up to 3 times).
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Last failure reason ("" when none).
+    error: Mapped[str] = mapped_column(Text, default="")
+    downloaded_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    item: Mapped["SourcingItem"] = relationship(back_populates="stored_images")
 
 
 class SupplierCandidate(Base):

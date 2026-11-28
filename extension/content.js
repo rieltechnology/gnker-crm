@@ -83,11 +83,19 @@
     images = images.filter(function (u) { return u.indexOf("http") === 0; }).slice(0, 10);
 
     // Best-effort page SKU: Amazon ASIN, Walmart item id, eBay item id,
-    // AliExpress product id. Empty is fine — the CRM generates one.
+    // AliExpress product id, Etsy listing id, Mercado Libre item code,
+    // Coupang product id, Fruugo product id, Allegro offer id, eMAG
+    // product code. Empty is fine — the CRM generates one.
     var sku = "";
     var url = location.href;
     var m = url.match(/\/dp\/([A-Z0-9]{10})/) || url.match(/\/itm\/(\d+)/) ||
-      url.match(/\/ip\/(\d+)/) || url.match(/item\/(\d+)\.html/);
+      url.match(/\/ip\/(\d+)/) || url.match(/item\/(\d+)\.html/) ||
+      url.match(/\/listing\/(\d+)/) ||
+      url.match(/\b(ML[A-Z]-?\d{6,})\b/) ||
+      url.match(/\/vp\/products\/(\d+)/) ||
+      url.match(/\/p-(\d+)\//) ||
+      url.match(/\/oferta\/.*-(\d{8,})\b/) ||
+      url.match(/\/pd\/([A-Z0-9]+)\//);
     if (m) sku = m[1];
 
     return {

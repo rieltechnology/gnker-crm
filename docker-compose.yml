@@ -8,6 +8,10 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-user}:${POSTGRES_PASSWORD:-password}@db:5432/${POSTGRES_DB:-gnker_crm}
     ports:
       - "8000:8000"
+    volumes:
+      # Rehosted product images (phase 5): bind mount so the files live
+      # on the host at ./uploads and Nginx can serve them directly.
+      - ./uploads:/app/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -39,6 +43,9 @@ services:
       - .env
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-user}:${POSTGRES_PASSWORD:-password}@db:5432/${POSTGRES_DB:-gnker_crm}
+    volumes:
+      # Same uploads mount as the app (the worker downloads the images).
+      - ./uploads:/app/uploads
     depends_on:
       db:
         condition: service_healthy

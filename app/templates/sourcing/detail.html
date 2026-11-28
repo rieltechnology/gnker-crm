@@ -17,7 +17,7 @@
     <a class="btn" href="/export?item={{ item.id }}">导出到平台</a>
     {% endif %}
     <a class="btn" href="/sourcing/{{ item.id }}/edit">编辑</a>
-    <form method="post" action="/sourcing/{{ item.id }}/delete" onsubmit="return confirm('确定删除这条采集记录吗？候选货源也会一起删除。')">
+    <form method="post" action="/sourcing/{{ item.id }}/delete" onsubmit="return confirm('确定删除这条采集记录吗？候选货源也会一起删除，转存的图片文件也会删除。{% if has_exports %}注意：这条记录已有导出记录，导出日志会保留（仅断开链接）。{% endif %}')">
       <button class="btn btn-danger" type="submit">删除</button>
     </form>
   </div>
@@ -38,6 +38,31 @@
     <dt>备注</dt><dd>{{ item.notes or "—" }}</dd>
   </dl>
 </section>
+
+{% if stored_images %}
+<section class="card">
+  <div class="card-head"><h2>图片转存（{{ stored_images | length }}）</h2></div>
+  <p class="text-muted">采集后图片自动转存到本服务器，导出文件里用转存链接；转存失败或还在转存时，导出用原链接。</p>
+  <table class="table">
+    <thead><tr><th>#</th><th>原链接</th><th>状态</th><th>转存链接</th><th>尺寸 / 大小</th></tr></thead>
+    <tbody>
+      {% for img in stored_images %}
+      <tr>
+        <td>{{ img.position }}</td>
+        <td><a href="{{ img.source_url }}" target="_blank" rel="noopener">原图</a></td>
+        <td>
+          {% if img.status == "ok" %}<span class="badge badge-ok">已转存</span>
+          {% elif img.status == "pending" %}<span class="badge badge-warn">转存中</span>
+          {% else %}<span class="badge badge-danger">失败</span>{% endif %}
+        </td>
+        <td>{% if img.local_path %}<a href="/uploads/{{ img.local_path }}" target="_blank" rel="noopener">转存链接</a>{% if img.derivative_path %} · <a href="/uploads/{{ img.derivative_path }}" target="_blank" rel="noopener">JPG 衍生图</a>{% endif %}{% else %}—{% endif %}</td>
+        <td>{% if img.width %}{{ img.width }}×{{ img.height }} · {{ "%.1f"|format(img.bytes / 1024) }} KB{% else %}—{% endif %}{% if img.error %}<br><span class="text-muted">{{ img.error }}</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
 
 <section class="card">
   <div class="card-head"><h2>采购链接（最优货源）</h2></div>

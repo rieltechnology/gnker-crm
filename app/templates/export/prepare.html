@@ -8,6 +8,14 @@
   <div class="card-head"><h2>导出到 {{ target }}（{{ template.platform_cn }}，{{ template.format }}）</h2></div>
   <p class="text-muted">模板版本 {{ template.version }}。{{ allowed_targets_note }}</p>
   <p class="text-muted">{{ template.source }}</p>
+  {% if template_warnings %}
+  <div class="alert" style="margin-top:12px">
+    {% for w in template_warnings %}· {{ w }}<br>{% endfor %}
+  </div>
+  {% endif %}
+  {% if has_skip_columns %}
+  <p class="text-muted">注意：本平台有必填项缺失时整行跳过（不拦整批文件）；被跳过的商品会在生成时列出。</p>
+  {% endif %}
   {% if errors %}
   <div class="alert">
     生成失败，请补全以下内容后重试：<br>
@@ -17,7 +25,20 @@
   <form method="post" action="/export/build">
     <input type="hidden" name="target" value="{{ target }}">
     <input type="hidden" name="category" value="{{ category }}">
-    <input type="hidden" name="tax_code" value="{{ tax_code }}">
+
+    {% if batch_fields %}
+    <section class="card" style="margin-top:16px">
+      <div class="card-head"><h2>整批填写（一次填好，用于本文件所有商品）</h2></div>
+      <div class="form-grid">
+        {% for bf in batch_fields %}
+        <div class="field">
+          <label>{{ bf.label }}{% if bf.required %} <span class="req">*</span>{% endif %}</label>
+          <input type="text" name="batch_{{ bf.key }}" value="{{ batch.get(bf.key, '') }}" placeholder="{{ bf.placeholder or '' }}">
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
 
     {% for entry in entries %}
     {% set item = entry.item %}
@@ -101,6 +122,9 @@
         {% endif %}
         {% if "category" in entry.missing %}
         <div class="field"><label>类目 <span class="req">*</span></label><input type="text" name="item-{{ item.id }}-category" value="{{ item.category or category }}"></div>
+        {% endif %}
+        {% if "tags" in entry.missing or not item.tags %}
+        <div class="field full"><label>标签 Tags（Etsy：逗号分隔，最多 13 个、每个 ≤20 字符） <span class="req">*</span></label><input type="text" name="item-{{ item.id }}-tags" value="{{ item.tags }}" placeholder="如 wireless presenter, office gift, remote control"></div>
         {% endif %}
       </div>
       <p class="text-muted">更多字段（图片、尺寸、要点等）请到<a href="/sourcing/{{ item.id }}/edit">商品编辑页</a>补全，保存后再回来生成。</p>
