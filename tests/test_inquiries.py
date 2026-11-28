@@ -265,3 +265,16 @@ def test_overlong_fields_truncated_not_500(client, website_token):
     note = db.query(Note).first()
     assert len(note.content) <= 11000
     db.close()
+
+
+def test_numeric_quantity_does_not_500(client, website_token):
+    """Regression: a JSON client sending quantity as a number (5, not
+    "5") used to 500 with AttributeError in _short — the live
+    verification hit it. Numbers are coerced to strings."""
+    body = dict(BASE_BODY, quantity=5)
+    resp = _post(client, website_token, body)
+    assert resp.status_code == 201, resp.text
+    db = SessionLocal()
+    opp = db.query(Opportunity).first()
+    assert "数量：5" in (opp.notes or "")
+    db.close()

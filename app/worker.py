@@ -14,6 +14,23 @@ from app.database import SessionLocal
 from app.models import MailAccount
 from app.services.mail_sync import sync_account
 
+# Last product-catalogue sync (monotonic seconds, process-local).
+# None means "never synced", so the first loop iteration after a
+# (re)start syncs immediately — that is also how the first import
+# happens. Only a successful run moves the timer, so a failed run
+# retries on the next mail cycle instead of waiting out the full
+# hour. (A 0.0 sentinel does NOT work here: on a host booted less
+# than one interval ago, time.monotonic() < interval, so the first
+# cycle would wrongly skip the sync.)
+_last_product_sync_at: float | None = None
+
+
+def _product_sync_due() -> bool:
+    if _last_product_sync_at is None:
+        return True
+    interval = max(1, settings.product_sync_interval_minutes) * 60
+    return time.monotonic() - _last_product_sync_at >= interval
+
 
 def sync_all_once() -> None:
     db = SessionLocal()
@@ -35,6 +52,20 @@ def sync_all_once() -> None:
                 db.commit()
                 print(f"[worker] {account.email} failed: {e}", flush=True)
                 traceback.print_exc()
+        try:
+            from app.services import product_sync
+
+            if _product_sync_due():
+                stats = product_sync.sync_products(db)
+                global _last_product_sync_at
+                _last_product_sync_at = time.monotonic()
+                print(f"[worker] products: {stats}", flush=True)
+        except Exception as e:
+            # A failed catalogue sync must never break mail sync or
+            # workflows; the timer is not moved, so the next cycle
+            # retries.
+            print(f"[worker] products failed: {e}", flush=True)
+            traceback.print_exc()
         try:
             from app.services import workflows as workflow_service
 

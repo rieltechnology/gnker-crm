@@ -29,7 +29,7 @@
 </section>
 
 <section class="card">
-  <div class="card-head"><h2>报价明细</h2><span class="card-hint">合计 {{ quote.currency }} {{ "%.2f"|format(quote.total) if quote.total is not none else "—" }}</span></div>
+  <div class="card-head"><h2>报价明细</h2><span class="card-hint">合计 {{ money(quote.total, quote.currency) }}</span></div>
   {% if quote.lines %}
   <table class="table">
     <thead><tr><th>#</th><th>描述</th><th>数量</th><th>单价</th><th>金额</th><th></th></tr></thead>
@@ -39,8 +39,8 @@
         <td>{{ loop.index }}</td>
         <td><strong>{{ line.description }}</strong></td>
         <td>{{ line.quantity }}</td>
-        <td>{% if line.unit_price is not none %}{{ quote.currency }} {{ "%.2f"|format(line.unit_price) }}{% else %}—{% endif %}</td>
-        <td>{% if line.amount is not none %}{{ quote.currency }} {{ "%.2f"|format(line.amount) }}{% else %}—{% endif %}</td>
+        <td>{{ money(line.unit_price, quote.currency) }}</td>
+        <td>{{ money(line.amount, quote.currency) }}</td>
         <td>
           <form method="post" action="/quotes/{{ quote.id }}/lines/{{ line.id }}/delete" onsubmit="return confirm('确定删除这一行吗？')">
             <button class="btn-ghost" type="submit" style="color:#b91c1c">删除</button>
@@ -51,7 +51,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="empty">没有明细行，报价总额使用表头金额{% if quote.amount is not none %}（{{ quote.currency }} {{ "%.2f"|format(quote.amount) }}）{% endif %}。</p>
+  <p class="empty">没有明细行，报价总额使用表头金额{% if quote.amount is not none %}（{{ money(quote.amount, quote.currency) }}）{% endif %}。</p>
   {% endif %}
 
   <form method="post" action="/quotes/{{ quote.id }}/lines" style="margin-top:16px">
@@ -59,9 +59,9 @@
       <div class="field">
         <label>产品</label>
         <select name="product_id">
-          <option value="">— 手工行 —</option>
+          <option value="">— 手工行（不选产品，手动填写）—</option>
           {% for p in products %}
-          <option value="{{ p.id }}">{{ p.name }}（{{ p.sku }}）{% if p.default_price is not none %} · {{ p.currency }} {{ "%.2f"|format(p.default_price) }}{% endif %}</option>
+          <option value="{{ p.id }}">{{ p.name }}（{{ p.sku }}）{% if p.default_price is not none %} · {{ money(p.default_price, p.currency) }}{% endif %}</option>
           {% endfor %}
         </select>
       </div>
@@ -75,9 +75,10 @@
       </div>
       <div class="field">
         <label>单价</label>
-        <input type="number" step="0.01" min="0" name="unit_price" placeholder="选产品可留空自动带入单价">
+        <span class="money-wrap"><span class="money-cur">$</span><input type="number" step="0.01" min="0" name="unit_price" placeholder="选产品可留空自动带入单价"></span>
       </div>
     </div>
+    <span class="hint">选产品自动带出描述和单价（可再改）；不选产品就是手工行，全部手动填写。</span>
     <div class="form-actions">
       <button class="btn btn-primary" type="submit">+ 加一行</button>
     </div>

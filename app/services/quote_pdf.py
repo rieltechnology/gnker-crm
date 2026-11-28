@@ -2,8 +2,10 @@
 
 Builds a branded quotation PDF from a Quote record: company header (from
 environment settings, never hard-coded), quote number, customer, dates,
-line items, totals, terms and a signature block. Chinese text needs a CJK
-font; the Docker image installs fonts-wqy-microhei. If no CJK font is
+line items, totals, terms and a signature block. The fixed copy is
+English — the PDF goes to overseas customers. Chinese text can still
+appear inside product names or notes; the Docker image installs
+fonts-wqy-microhei as the CJK fallback for that. If no CJK font is
 found the service logs a clear warning and falls back to Helvetica (in
 that environment Chinese glyphs will not render — the warning says so
 explicitly instead of failing silently).
@@ -82,9 +84,13 @@ def _register_fonts() -> str:
 
 
 def _fmt_money(amount, currency: str) -> str:
+    """Money as shown on the PDF. USD — the quote currency — gets a
+    $ prefix; any other currency keeps its code."""
     if amount is None:
         return "—"
-    return f"{currency or 'USD'} {float(amount):,.2f}"
+    if (currency or "USD") == "USD":
+        return f"${float(amount):,.2f}"
+    return f"{currency} {float(amount):,.2f}"
 
 
 def build_quote_pdf(quote, company_name: str, person_name: str, settings) -> bytes:
@@ -116,7 +122,7 @@ def build_quote_pdf(quote, company_name: str, person_name: str, settings) -> byt
     st_cell_rb = ParagraphStyle("cellrb", fontName=bold, fontSize=10, leading=13, alignment=2)
 
     story = []
-    story.append(Paragraph("报价单 · QUOTATION", st_title))
+    story.append(Paragraph("QUOTATION", st_title))
     story.append(Spacer(1, 4 * mm))
     header_rows = [
         [Paragraph(f"<b>{settings.company_name}</b>", st_body)],
@@ -132,19 +138,19 @@ def build_quote_pdf(quote, company_name: str, person_name: str, settings) -> byt
     header_table.setStyle(TableStyle([("LINEBELOW", (0, -1), (-1, -1), 1, colors.HexColor("#4f46e5"))]))
     story.append(header_table)
 
-    story.append(Paragraph("报价信息", st_h))
+    story.append(Paragraph("Quote Information", st_h))
     info = [
-        [Paragraph("报价编号", st_cell_b), Paragraph(quote.quote_number, st_cell),
-         Paragraph("报价日期", st_cell_b),
+        [Paragraph("Quote No.", st_cell_b), Paragraph(quote.quote_number, st_cell),
+         Paragraph("Quote Date", st_cell_b),
          Paragraph(quote.created_at.strftime("%Y-%m-%d") if quote.created_at else "—", st_cell)],
-        [Paragraph("客户", st_cell_b), Paragraph(company_name or "—", st_cell),
-         Paragraph("联系人", st_cell_b), Paragraph(person_name or "—", st_cell)],
-        [Paragraph("有效期", st_cell_b),
+        [Paragraph("Customer", st_cell_b), Paragraph(company_name or "—", st_cell),
+         Paragraph("Contact", st_cell_b), Paragraph(person_name or "—", st_cell)],
+        [Paragraph("Valid Until", st_cell_b),
          Paragraph(quote.valid_until.isoformat() if quote.valid_until else "—", st_cell),
          Paragraph("Incoterms", st_cell_b), Paragraph(quote.incoterms or "—", st_cell)],
         [Paragraph("MOQ", st_cell_b),
          Paragraph(str(quote.moq) if quote.moq is not None else "—", st_cell),
-         Paragraph("付款方式", st_cell_b), Paragraph(quote.payment_terms or "—", st_cell)],
+         Paragraph("Payment Terms", st_cell_b), Paragraph(quote.payment_terms or "—", st_cell)],
     ]
     info_table = Table(info, colWidths=[24 * mm, 61 * mm, 24 * mm, 61 * mm])
     info_table.setStyle(TableStyle([
@@ -157,14 +163,14 @@ def build_quote_pdf(quote, company_name: str, person_name: str, settings) -> byt
     ]))
     story.append(info_table)
 
-    story.append(Paragraph("报价明细", st_h))
+    story.append(Paragraph("Quote Details", st_h))
     lines = list(quote.lines or [])
     rows = [[
         Paragraph("#", st_cell_b),
-        Paragraph("描述", st_cell_b),
-        Paragraph("数量", st_cell_rb),
-        Paragraph("单价", st_cell_rb),
-        Paragraph("金额", st_cell_rb),
+        Paragraph("Description", st_cell_b),
+        Paragraph("Qty", st_cell_rb),
+        Paragraph("Unit Price", st_cell_rb),
+        Paragraph("Amount", st_cell_rb),
     ]]
     if lines:
         for i, line in enumerate(lines, 1):
@@ -178,7 +184,7 @@ def build_quote_pdf(quote, company_name: str, person_name: str, settings) -> byt
     else:
         rows.append([
             Paragraph("1", st_cell),
-            Paragraph("报价金额", st_cell),
+            Paragraph("Quote Amount", st_cell),
             Paragraph("1", st_cell_r),
             Paragraph(_fmt_money(quote.amount, quote.currency), st_cell_r),
             Paragraph(_fmt_money(quote.amount, quote.currency), st_cell_r),
@@ -186,7 +192,7 @@ def build_quote_pdf(quote, company_name: str, person_name: str, settings) -> byt
     total = quote.total
     rows.append([
         Paragraph("", st_cell),
-        Paragraph("<b>合计 Total</b>", st_cell),
+        Paragraph("<b>Total</b>", st_cell),
         Paragraph("", st_cell),
         Paragraph("", st_cell),
         Paragraph(f"<b>{_fmt_money(total, quote.currency)}</b>", st_cell_rb),
@@ -203,7 +209,7 @@ def build_quote_pdf(quote, company_name: str, person_name: str, settings) -> byt
     story.append(lines_table)
 
     if quote.notes:
-        story.append(Paragraph("备注", st_h))
+        story.append(Paragraph("Notes", st_h))
         story.append(Paragraph(quote.notes, st_body))
 
     story.append(Spacer(1, 10 * mm))

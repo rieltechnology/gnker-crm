@@ -36,6 +36,19 @@ templates.env.globals["whatsapp_url"] = whatsapp_url
 templates.env.globals["whatsapp_needs_country_code"] = whatsapp_needs_country_code
 templates.env.filters["shanghai"] = _to_shanghai
 
+
+def _money(amount, currency: str = "USD") -> str:
+    """Amount as shown on pages: USD gets a $ prefix (the quote
+    currency), any other currency keeps its code. None renders as —."""
+    if amount is None:
+        return "—"
+    if (currency or "USD") == "USD":
+        return f"${float(amount):,.2f}"
+    return f"{currency} {float(amount):,.2f}"
+
+
+templates.env.globals["money"] = _money
+
 _static_versions: dict[str, str] = {}
 
 

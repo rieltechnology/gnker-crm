@@ -311,6 +311,13 @@ a { color: inherit; text-decoration: none; }
 }
 .field textarea { min-height: 88px; resize: vertical; }
 .field .hint { font-size: 12px; color: var(--muted); }
+
+/* Money input — a $ prefix inside the field (USD quotes). The
+   currency itself stays editable in its own field; this is display. */
+.money-wrap { position: relative; display: flex; align-items: center; }
+.money-wrap .money-cur { position: absolute; left: 12px; color: var(--muted); pointer-events: none; font-size: 14px; }
+.field .money-wrap input { width: 100%; padding-left: 26px; }
+td .money-wrap input { width: 100%; padding-left: 26px; }
 .form-actions { display: flex; gap: 8px; margin-top: 24px; }
 .alert {
   padding: 12px 16px; border-radius: 8px; margin-bottom: 16px;

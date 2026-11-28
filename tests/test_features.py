@@ -138,7 +138,7 @@ def test_quote_pdf_returns_pdf(client):
     page = client.get(f"/quotes/{quote['id']}")
     assert page.status_code == 200
     assert "下载 PDF" in page.text
-    assert "10600.00" in page.text
+    assert "$10,600.00" in page.text
 
 
 def test_quote_without_lines_uses_header_amount(client):

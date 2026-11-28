@@ -53,6 +53,17 @@ class Settings:
     # Sync worker interval in minutes (worker service only).
     sync_interval_minutes: int = int(_get("SYNC_INTERVAL_MINUTES", "5") or "5")
 
+    # Product catalogue sync (worker service only): the public site's
+    # product listing pages are the source of truth; see
+    # app/services/product_sync.py. No auth — the WP REST API pages
+    # endpoint is public.
+    product_sync_url: str = _get(
+        "PRODUCT_SYNC_URL", "https://www.gnker.com/wp-json/wp/v2/pages"
+    )
+    product_sync_interval_minutes: int = int(
+        _get("PRODUCT_SYNC_INTERVAL_MINUTES", "60") or "60"
+    )
+
     # Rehosted product images (phase 5): the worker downloads collected
     # images into UPLOADS_DIR and serves them at
     # UPLOADS_BASE_URL + /uploads/<relative path>. The DB only stores

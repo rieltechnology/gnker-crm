@@ -17,6 +17,7 @@
     <span class="spacer"></span>
     <a class="btn btn-primary" href="/products/new">+ 新建产品</a>
   </form>
+  <p class="card-hint">产品库每小时自动从官网（gnker.com 产品页）同步一次；网站上新产品后最迟 1 小时出现在这里和报价下拉框里。官网没有公开价，默认单价需在这里或报价时填写。</p>
 </section>
 
 <section class="card">
@@ -30,7 +31,7 @@
         <td><span class="mono">{{ p.sku }}</span></td>
         <td>{{ p.category or "—" }}</td>
         <td>{{ p.spec or "—" }}</td>
-        <td>{% if p.default_price is not none %}{{ p.currency }} {{ "%.2f"|format(p.default_price) }} / {{ p.unit }}{% else %}—{% endif %}</td>
+        <td>{% if p.default_price is not none %}{{ money(p.default_price, p.currency) }} / {{ p.unit }}{% else %}—{% endif %}</td>
         <td><a class="btn-ghost" href="/products/{{ p.id }}/edit">编辑</a></td>
       </tr>
       {% endfor %}

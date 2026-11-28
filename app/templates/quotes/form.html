@@ -23,7 +23,7 @@
       </div>
       <div class="field">
         <label>金额</label>
-        <input type="number" step="0.01" min="0" name="amount" value="{{ quote.amount if quote and quote.amount is not none else '' }}">
+        <span class="money-wrap"><span class="money-cur">$</span><input type="number" step="0.01" min="0" name="amount" value="{{ quote.amount if quote and quote.amount is not none else '' }}"></span>
       </div>
       <div class="field">
         <label>货币</label>
@@ -62,7 +62,7 @@
             <tr class="line-row">
               <td>
                 <select name="line_product_id" class="line-product">
-                  <option value="">— 手工行 —</option>
+                  <option value="">— 手工行（不选产品，手动填写）—</option>
                   {% for p in products %}
                   <option value="{{ p.id }}" data-price="{{ p.default_price if p.default_price is not none else '' }}" data-name="{{ p.name }}" {% if line.product_id == p.id %}selected{% endif %}>{{ p.name }}（{{ p.sku }}）</option>
                   {% endfor %}
@@ -70,12 +70,13 @@
               </td>
               <td><input type="text" name="line_description" value="{{ line.description }}"></td>
               <td><input type="number" name="line_quantity" min="1" value="{{ line.quantity }}"></td>
-              <td><input type="number" step="0.01" min="0" name="line_unit_price" class="line-price" value="{{ line.unit_price if line.unit_price is not none else '' }}"></td>
+              <td><span class="money-wrap"><span class="money-cur">$</span><input type="number" step="0.01" min="0" name="line_unit_price" class="line-price" value="{{ line.unit_price if line.unit_price is not none else '' }}"></span></td>
               <td><button type="button" class="btn-ghost line-remove">删除</button></td>
             </tr>
             {% endfor %}
           </tbody>
         </table>
+        <span class="hint">选产品自动带出描述和单价（可再改）；不选产品就是手工行，全部手动填写。</span>
         <div style="margin-top:8px"><button type="button" class="btn" id="line-add">+ 加一行</button></div>
         <span class="hint">有明细行时报价总额为各行合计；没有明细行时使用上面填的金额。</span>
       </div>
@@ -91,7 +92,7 @@
   <tr class="line-row">
     <td>
       <select name="line_product_id" class="line-product">
-        <option value="">— 手工行 —</option>
+        <option value="">— 手工行（不选产品，手动填写）—</option>
         {% for p in products %}
         <option value="{{ p.id }}" data-price="{{ p.default_price if p.default_price is not none else '' }}" data-name="{{ p.name }}">{{ p.name }}（{{ p.sku }}）</option>
         {% endfor %}
@@ -99,7 +100,7 @@
     </td>
     <td><input type="text" name="line_description"></td>
     <td><input type="number" name="line_quantity" min="1" value="1"></td>
-    <td><input type="number" step="0.01" min="0" name="line_unit_price" class="line-price"></td>
+    <td><span class="money-wrap"><span class="money-cur">$</span><input type="number" step="0.01" min="0" name="line_unit_price" class="line-price"></span></td>
     <td><button type="button" class="btn-ghost line-remove">删除</button></td>
   </tr>
 </template>

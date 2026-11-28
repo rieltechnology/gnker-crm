@@ -68,7 +68,18 @@ LONG_LIMITS = {
 
 
 def _short(value, limit: int) -> str:
-    return (value or "").strip()[:limit]
+    """Coerce any JSON scalar to a truncated string.
+
+    The site JS sends form values as strings, but a JSON client may
+    send a number (quantity: 5) or an array — that used to 500 with
+    AttributeError ('int' object has no attribute 'strip'). Coerce
+    instead of crashing; a wrong type is still validated downstream.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, list):
+        value = ", ".join(str(v).strip() for v in value if str(v).strip())
+    return str(value).strip()[:limit]
 
 
 def _client_ip(request: Request) -> str:
