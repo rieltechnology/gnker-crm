@@ -20,6 +20,27 @@ class ImapError(Exception):
     pass
 
 
+# Characters that are safe to send bare in an IMAP mailbox argument.
+_SAFE_MAILBOX_CHARS = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-/"
+)
+
+
+def _quote_mailbox(name: str) -> str:
+    """Quote a mailbox name for the IMAP wire when needed.
+
+    imaplib sends mailbox arguments verbatim (no quoting), so a name
+    with a space — e.g. Exmail's "Sent Messages" — goes out as
+    ``STATUS Sent Messages (UIDVALIDITY)`` and the server rejects it
+    with ``BAD ... parameters!``. A quoted-string is the correct form
+    there; plain ASCII names (INBOX) stay bare.
+    """
+    if name and all(ch in _SAFE_MAILBOX_CHARS for ch in name):
+        return name
+    escaped = name.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
 def _imap_connect(creds: dict) -> imaplib.IMAP4:
     host = creds.get("imap_host", "")
     port = int(creds.get("imap_port") or 993)
@@ -125,7 +146,7 @@ def pick_folders(folders: list[dict]) -> dict[str, str]:
     sent = _find("\\Sent", ["Sent", "Sent Items", "已发送", "Sent Messages"])
     if sent:
         picked["Sent"] = sent
-    trash = _find("\\Trash", ["Trash", "Deleted Items", "已删除", "垃圾箱"])
+    trash = _find("\\Trash", ["Trash", "Deleted Items", "Deleted Messages", "已删除", "垃圾箱"])
     if trash:
         picked["Trash"] = trash
     return picked
@@ -136,7 +157,7 @@ def open_connection(creds: dict) -> imaplib.IMAP4:
 
 
 def folder_uidvalidity(conn: imaplib.IMAP4, folder: str) -> int | None:
-    typ, data = conn.status(folder, "(UIDVALIDITY)")
+    typ, data = conn.status(_quote_mailbox(folder), "(UIDVALIDITY)")
     if typ != "OK" or not data or not data[0]:
         return None
     m = re.search(rb"UIDVALIDITY\s+(\d+)", data[0])
@@ -144,7 +165,7 @@ def folder_uidvalidity(conn: imaplib.IMAP4, folder: str) -> int | None:
 
 
 def search_uids(conn: imaplib.IMAP4, folder: str, criteria: str) -> list[int]:
-    typ, _ = conn.select(folder)
+    typ, _ = conn.select(_quote_mailbox(folder))
     if typ != "OK":
         raise ImapError(f"打不开文件夹 {folder}")
     typ, data = conn.uid("search", None, criteria)
@@ -156,7 +177,7 @@ def search_uids(conn: imaplib.IMAP4, folder: str, criteria: str) -> list[int]:
 
 def fetch_message(conn: imaplib.IMAP4, folder: str, uid: int) -> tuple[bytes, set[str]]:
     """Return (raw RFC 822 bytes, flags) for one UID."""
-    typ, _ = conn.select(folder)
+    typ, _ = conn.select(_quote_mailbox(folder))
     if typ != "OK":
         raise ImapError(f"打不开文件夹 {folder}")
     typ, data = conn.uid("fetch", str(uid), "(RFC822 FLAGS)")
@@ -177,7 +198,7 @@ def fetch_message(conn: imaplib.IMAP4, folder: str, uid: int) -> tuple[bytes, se
 
 def fetch_all_flags(conn: imaplib.IMAP4, folder: str) -> dict[int, set[str]]:
     """{uid: flags} for every message in the folder (flags only, cheap)."""
-    typ, _ = conn.select(folder)
+    typ, _ = conn.select(_quote_mailbox(folder))
     if typ != "OK":
         raise ImapError(f"打不开文件夹 {folder}")
     typ, data = conn.uid("fetch", "1:*", "(UID FLAGS)")
@@ -197,7 +218,7 @@ def fetch_all_flags(conn: imaplib.IMAP4, folder: str) -> dict[int, set[str]]:
 
 
 def mark_seen(conn: imaplib.IMAP4, folder: str, uid: int, seen: bool) -> None:
-    typ, _ = conn.select(folder)
+    typ, _ = conn.select(_quote_mailbox(folder))
     if typ != "OK":
         raise ImapError(f"打不开文件夹 {folder}")
     op = "+FLAGS" if seen else "-FLAGS"
@@ -207,10 +228,10 @@ def mark_seen(conn: imaplib.IMAP4, folder: str, uid: int, seen: bool) -> None:
 def move_to_folder(conn: imaplib.IMAP4, from_folder: str, uid: int, to_folder: str) -> int | None:
     """Move one message; returns the new UID in the target folder (if the
     server reports COPYUID) so the local row can be updated."""
-    typ, _ = conn.select(from_folder)
+    typ, _ = conn.select(_quote_mailbox(from_folder))
     if typ != "OK":
         raise ImapError(f"打不开文件夹 {from_folder}")
-    typ, data = conn.uid("copy", str(uid), to_folder)
+    typ, data = conn.uid("copy", str(uid), _quote_mailbox(to_folder))
     if typ != "OK":
         raise ImapError(f"移动邮件到 {to_folder} 失败")
     new_uid = None
@@ -238,9 +259,9 @@ def send_and_append(creds: dict, message: EmailMessage, sent_folder: str | None)
     if sent_folder:
         conn = _imap_connect(creds)
         try:
-            typ, _ = conn.select(sent_folder)
+            typ, _ = conn.select(_quote_mailbox(sent_folder))
             if typ == "OK":
-                conn.append(sent_folder, "\\Seen", None, message.as_bytes())
+                conn.append(_quote_mailbox(sent_folder), "\\Seen", None, message.as_bytes())
         finally:
             try:
                 conn.logout()
