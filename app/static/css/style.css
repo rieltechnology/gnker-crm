@@ -74,6 +74,12 @@ a { color: inherit; text-decoration: none; }
 }
 .nav-item:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
 .nav-item.active { background: var(--accent); color: #fff; font-weight: 600; }
+/* Nav line icons: inline SVG, 18px, stroke follows the item's text colour
+   (lavender-grey idle, white on hover/active) — no icon library, no fill. */
+.nav-icon {
+  width: 18px; height: 18px; flex-shrink: 0;
+  stroke: currentColor; fill: none;
+}
 /* Unread count on the 邮件 nav item: solid red pill, white figure. */
 .nav-badge {
   margin-left: auto;
