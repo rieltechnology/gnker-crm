@@ -647,3 +647,40 @@ def test_sourcing_list_shows_storage_usage(client):
     resp = client.get("/sourcing")
     assert resp.status_code == 200
     assert "图片转存" in resp.text
+
+
+def test_migration_schema_accepts_pending_image_row(tmp_path, monkeypatch):
+    """Regression: the migration's sourcing_images.bytes is NOT NULL, so
+    a pending row must insert with bytes=0. The model used to declare
+    bytes nullable and sent NULL — the live collect 500d on 2026-11-28
+    (caught by live verification; the create_all test DB never showed
+    it because create_all follows the model, not the migration)."""
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    db_url = f"sqlite:///{tmp_path}/mig.sqlite3"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
+    command.upgrade(cfg, "head")
+    engine = create_engine(db_url)
+    db = sessionmaker(bind=engine)()
+    item = SourcingItem(
+        sku="MIG-IMG-1", title="x", source_platform="Amazon",
+        status=SourcingStatus.PENDING,
+    )
+    db.add(item)
+    db.commit()
+    row = SourcingImage(
+        sourcing_item_id=item.id,
+        source_url="https://example.com/a.png",
+        position=1, status="pending",
+    )
+    db.add(row)
+    db.commit()
+    assert row.id is not None
+    assert row.bytes == 0
+    db.close()

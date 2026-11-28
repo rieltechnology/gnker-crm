@@ -206,7 +206,10 @@ class SourcingImage(Base):
     content_type: Mapped[str] = mapped_column(String(100), default="")
     width: Mapped[int | None] = mapped_column()
     height: Mapped[int | None] = mapped_column()
-    bytes: Mapped[int | None] = mapped_column()
+    # Bytes of the stored file; 0 until the download succeeds. NOT NULL
+    # (default 0) to match the migration — a pending row must insert
+    # cleanly on the migration-applied schema, not just on create_all.
+    bytes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # Download attempts so far (worker retries failed rows up to 3 times).
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # Last failure reason ("" when none).
