@@ -34,6 +34,7 @@ from app.services.crypto import decrypt_str, encrypt_str
 from app.services.mail_send import default_from_account, send_mail
 from app.services.mail_sync import (
     get_credentials,
+    mark_all_read,
     mark_message_read,
     restore_message,
     save_credentials,
@@ -135,8 +136,10 @@ def inbox_page(
         folder = "INBOX"
     messages = []
     counts = {}
+    total_unread = 0
     if account is not None:
         counts = _folder_counts(db, account.id)
+        total_unread = sum(c["unread"] for c in counts.values())
         messages = _list_messages(db, account.id, folder, q.strip()).limit(100).all()
     return templates.TemplateResponse(
         request,
@@ -149,6 +152,7 @@ def inbox_page(
             folder=folder,
             folders=FOLDERS,
             counts=counts,
+            total_unread=total_unread,
             messages=messages,
             q=q or "",
         ),
@@ -346,6 +350,29 @@ def sync_now(
             db.add(account)
             db.commit()
     return RedirectResponse(url="/mail", status_code=303)
+
+
+@router.post("/mail/accounts/{account_id}/read-all")
+def mark_all_read_page(
+    account_id: int,
+    folder: str = Form(""),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """一键已读：当前账号全部未读邮件标为已读（所有文件夹）。
+
+    Local state is committed first; the provider write-back inside
+    mark_all_read is best-effort and never blocks the redirect.
+    """
+    account = db.get(MailAccount, account_id)
+    if account is not None:
+        mark_all_read(db, account)
+    url = "/mail"
+    if account is not None:
+        url = f"/mail?account_id={account.id}"
+        if folder in [f for f, _ in FOLDERS]:
+            url += f"&folder={folder}"
+    return RedirectResponse(url=url, status_code=303)
 
 
 @router.post("/mail/accounts/{account_id}/delete")

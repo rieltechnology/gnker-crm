@@ -35,3 +35,29 @@ templates = Jinja2Templates(directory=BASE_DIR / "templates")
 templates.env.globals["whatsapp_url"] = whatsapp_url
 templates.env.globals["whatsapp_needs_country_code"] = whatsapp_needs_country_code
 templates.env.filters["shanghai"] = _to_shanghai
+
+_static_versions: dict[str, str] = {}
+
+
+def static_url(path: str) -> str:
+    """Versioned static URL: /static/<path>?v=<mtime>.
+
+    The version is the file's mtime. Docker COPY preserves mtimes from
+    the build context, and the server checkout updates mtimes on git
+    pull, so any deploy that changes a static file changes its URL —
+    browsers and CDNs fetch fresh instead of serving a stale cached
+    copy, with no manual cache clearing and no hardcoded number to
+    maintain. Cached per process (the container is recreated on every
+    deploy, so the value is recomputed then).
+    """
+    version = _static_versions.get(path)
+    if version is None:
+        try:
+            version = str(int((BASE_DIR / "static" / path).stat().st_mtime))
+        except OSError:
+            version = ""
+        _static_versions[path] = version
+    return f"/static/{path}?v={version}" if version else f"/static/{path}"
+
+
+templates.env.globals["static_url"] = static_url

@@ -32,6 +32,12 @@
     <form method="post" action="/mail/accounts/{{ account.id }}/sync" style="display:inline">
       <button class="btn" type="submit">立即同步</button>
     </form>
+    {% if total_unread %}
+    <form method="post" action="/mail/accounts/{{ account.id }}/read-all" style="display:inline">
+      <input type="hidden" name="folder" value="{{ folder }}">
+      <button class="btn" type="submit">全部标为已读 ({{ total_unread }})</button>
+    </form>
+    {% endif %}
   </div>
   {% endif %}
   <div class="toolbar" style="margin-top: 12px">

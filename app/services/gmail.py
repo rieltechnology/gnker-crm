@@ -154,6 +154,21 @@ def modify_message(access_token: str, message_id: str, add_labels: list[str], re
     return _check(resp, "modify message")
 
 
+def batch_modify(access_token: str, message_ids: list[str], add_labels: list[str], remove_labels: list[str]) -> dict:
+    """Gmail users.messages.batchModify — up to 1000 ids per call.
+
+    Used by mark-all-read: one call removes UNREAD from a whole batch
+    instead of one modify per message.
+    """
+    resp = httpx.post(
+        f"{API_BASE}/messages/batchModify",
+        headers=_headers(access_token),
+        json={"ids": message_ids, "addLabelIds": add_labels, "removeLabelIds": remove_labels},
+        timeout=60,
+    )
+    return _check(resp, "batch modify messages")
+
+
 def trash_message(access_token: str, message_id: str) -> dict:
     resp = httpx.post(f"{API_BASE}/messages/{message_id}/trash", headers=_headers(access_token), timeout=30)
     return _check(resp, "trash message")

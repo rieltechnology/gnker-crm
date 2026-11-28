@@ -292,6 +292,25 @@ def mark_seen(conn: imaplib.IMAP4, folder: str, uid: int, seen: bool) -> None:
     conn.uid("store", str(uid), op, "(\\Seen)")
 
 
+def mark_seen_many(conn: imaplib.IMAP4, folder: str, uids) -> int:
+    """Mark several UIDs Seen in one folder with a single UID STORE.
+
+    One select + one store for the whole set (mark-all-read), instead
+    of a select + store per message.
+    """
+    uid_list = sorted({int(u) for u in uids})
+    if not uid_list:
+        return 0
+    typ, _ = conn.select(_quote_mailbox(folder))
+    if typ != "OK":
+        raise ImapError(f"打不开文件夹 {folder}")
+    uid_set = ",".join(str(u) for u in uid_list)
+    typ, _ = conn.uid("store", uid_set, "+FLAGS", "(\\Seen)")
+    if typ != "OK":
+        raise ImapError(f"标记已读失败 {folder}")
+    return len(uid_list)
+
+
 def move_to_folder(conn: imaplib.IMAP4, from_folder: str, uid: int, to_folder: str) -> int | None:
     """Move one message; returns the new UID in the target folder (if the
     server reports COPYUID) so the local row can be updated."""

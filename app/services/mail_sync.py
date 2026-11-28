@@ -449,6 +449,64 @@ def mark_message_read(db: Session, account: MailAccount, message: Message, read:
         pass
 
 
+def mark_all_read(db: Session, account: MailAccount) -> dict:
+    """Mark every unread, non-deleted message of one account as read.
+
+    Local state first (bulk update + commit), then best-effort provider
+    write-back: Gmail batchModify (one call per 1000 ids, UNREAD
+    removed), IMAP one connection with one UID STORE per folder.
+    Provider failures never roll back the local state — the return
+    dict reports them instead: {"marked": n, "provider_ok": bool,
+    "provider_error": str}.
+    """
+    unread = (
+        db.query(Message)
+        .filter(
+            Message.account_id == account.id,
+            Message.is_read == False,  # noqa: E712
+            Message.is_deleted == False,  # noqa: E712
+        )
+        .all()
+    )
+    if not unread:
+        return {"marked": 0, "provider_ok": True, "provider_error": ""}
+    for msg in unread:
+        msg.is_read = True
+        db.add(msg)
+    db.commit()
+    provider_ok = True
+    provider_error = ""
+    try:
+        if account.provider == MailProvider.GMAIL:
+            creds = get_credentials(account)
+            access = _gmail_access_token(db, account, creds)
+            # Skip legacy rows whose provider_id is a bare Message-ID
+            # (never a Gmail id) — sending one would fail the batch.
+            gids = [m.provider_id for m in unread if m.provider_id and not m.provider_id.startswith("<")]
+            for i in range(0, len(gids), 1000):
+                gmail_api.batch_modify(access, gids[i:i + 1000], [], ["UNREAD"])
+        else:
+            creds = get_credentials(account)
+            conn = imap_client.open_connection(creds)
+            try:
+                by_folder: dict[str, list[int]] = {}
+                for msg in unread:
+                    folder, _, uid = (msg.provider_id or "").rpartition(":")
+                    if folder and uid.isdigit():
+                        by_folder.setdefault(folder, []).append(int(uid))
+                for folder, uids in by_folder.items():
+                    imap_client.mark_seen_many(conn, folder, uids)
+            finally:
+                try:
+                    conn.logout()
+                except Exception:
+                    pass
+    except Exception as e:
+        provider_ok = False
+        provider_error = str(e)[:300]
+    return {"marked": len(unread), "provider_ok": provider_ok, "provider_error": provider_error}
+
+
 def trash_message(db: Session, account: MailAccount, message: Message) -> None:
     """Move to the provider's Trash and mark deleted locally."""
     try:
