@@ -1,0 +1,63 @@
+"""Workflows — automated follow-up rules (rebuilt from Twenty).
+
+List, enable/disable and run-now live here; the scheduled execution
+runs inside the existing worker loop (app/worker.py).
+"""
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import RedirectResponse
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import Workflow, WorkflowRun
+from app.rendering import templates
+from app.routers.common import page_ctx
+from app.services import workflows as workflow_service
+
+router = APIRouter(tags=["workflows"])
+
+
+@router.get("/workflows")
+def workflows_page(request: Request, db: Session = Depends(get_db)):
+    workflows = workflow_service.ensure_workflows(db)
+    last_runs = {}
+    for run in (
+        db.query(WorkflowRun).order_by(WorkflowRun.ran_at.desc()).limit(50).all()
+    ):
+        last_runs.setdefault(run.workflow_id, run)
+    recent = (
+        db.query(WorkflowRun)
+        .order_by(WorkflowRun.ran_at.desc())
+        .limit(10)
+        .all()
+    )
+    by_id = {w.id: w for w in workflows}
+    return templates.TemplateResponse(
+        request,
+        "workflows/list.html",
+        page_ctx(
+            request,
+            "workflows",
+            workflows=workflows,
+            last_runs=last_runs,
+            recent=recent,
+            by_id=by_id,
+        ),
+    )
+
+
+@router.post("/workflows/{key}/toggle")
+def workflow_toggle(key: str, db: Session = Depends(get_db)):
+    workflow = db.query(Workflow).filter(Workflow.key == key).first()
+    if workflow is not None:
+        workflow.enabled = not workflow.enabled
+        db.commit()
+    return RedirectResponse(url="/workflows", status_code=303)
+
+
+@router.post("/workflows/{key}/run")
+def workflow_run_now(key: str, db: Session = Depends(get_db)):
+    workflow = db.query(Workflow).filter(Workflow.key == key).first()
+    if workflow is not None and workflow.enabled:
+        workflow_service.run_workflow(db, workflow)
+    return RedirectResponse(url="/workflows", status_code=303)

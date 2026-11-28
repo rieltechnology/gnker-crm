@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import SourcingItem, SupplierCandidate
+from app.models import ExportLog, SourcingItem, SupplierCandidate
 from app.models.platform_export import (
     FULFILLMENT_MODES,
     PLATFORM_CURRENCIES,
@@ -419,6 +419,18 @@ async def update_page(
 def delete_page(item_id: int, db: Session = Depends(get_db)):
     item = db.get(SourcingItem, item_id)
     if item is not None:
+        # Per-item rows go with the item. Supplier candidates already
+        # cascade via the SourcingItem.candidates relationship; price rows
+        # have no cascade, so delete them first. Export logs are an audit
+        # trail: keep the row (with its SKU) and only drop the link to the
+        # deleted item, otherwise the plain delete below hits the FK and
+        # the request 500s.
+        db.query(SourcingPlatformPrice).filter(
+            SourcingPlatformPrice.sourcing_item_id == item.id
+        ).delete(synchronize_session=False)
+        db.query(ExportLog).filter(
+            ExportLog.sourcing_item_id == item.id
+        ).update({"sourcing_item_id": None}, synchronize_session=False)
         db.delete(item)
         db.commit()
     return RedirectResponse(url="/sourcing", status_code=303)

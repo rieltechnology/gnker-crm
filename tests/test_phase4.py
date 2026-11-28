@@ -545,3 +545,60 @@ def test_export_hub_and_logs_pages(client):
     assert client.get("/export/logs").status_code == 200
     assert client.get("/settings/fees").status_code == 200
     assert client.get("/settings/api-tokens").status_code == 200
+
+
+def test_delete_item_with_price_row_candidate_and_export_log(client):
+    """Deleting an item that was priced/exported must not 500.
+
+    Regression: delete_page did a plain db.delete(item), which hit the
+    FKs from sourcing_platform_prices and export_logs. Price rows and
+    candidates go with the item; the export log stays as an audit row
+    with its SKU, only the link is dropped.
+    """
+    from app.models.sourcing import SupplierCandidate
+
+    db = SessionLocal()
+    item = make_item(db, sku="DEL-001", source_platform="Amazon")
+    make_price(db, item.id, "Walmart")
+    db.add(
+        SupplierCandidate(
+            sourcing_item_id=item.id,
+            platform="1688",
+            url="https://example.com/1688/offer",
+            price=12.50,
+        )
+    )
+    db.add(
+        ExportLog(
+            sourcing_item_id=item.id,
+            sku="DEL-001",
+            source_platform="Amazon",
+            target_platform="Walmart",
+            file_format="xlsx",
+        )
+    )
+    db.commit()
+    item_id = item.id
+    db.close()
+
+    resp = client.post(f"/sourcing/{item_id}/delete", follow_redirects=False)
+    assert resp.status_code == 303
+
+    db = SessionLocal()
+    assert db.get(SourcingItem, item_id) is None
+    assert (
+        db.query(SourcingPlatformPrice)
+        .filter(SourcingPlatformPrice.sourcing_item_id == item_id)
+        .count()
+        == 0
+    )
+    assert (
+        db.query(SupplierCandidate)
+        .filter(SupplierCandidate.sourcing_item_id == item_id)
+        .count()
+        == 0
+    )
+    log = db.query(ExportLog).filter(ExportLog.sku == "DEL-001").one()
+    assert log.sourcing_item_id is None
+    assert log.target_platform == "Walmart"
+    db.close()

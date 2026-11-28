@@ -36,6 +36,7 @@
         <a href="/documents" class="nav-item {% if active == 'documents' %}active{% endif %}">文档库</a>
         <a href="/settings/fees" class="nav-item {% if active == 'fees' %}active{% endif %}">费率设置</a>
         <a href="/settings/api-tokens" class="nav-item {% if active == 'tokens' %}active{% endif %}">API 令牌</a>
+        <a href="/workflows" class="nav-item {% if active == 'workflows' %}active{% endif %}">工作流</a>
         {% if current_user and current_user.is_admin %}
         <a href="/users" class="nav-item {% if active == 'users' %}active{% endif %}">用户管理</a>
         {% endif %}

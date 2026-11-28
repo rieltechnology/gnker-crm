@@ -38,6 +38,7 @@ from app.routers import (
     settings,
     sourcing,
     tasks,
+    workflows,
 )
 from app.services.auth import current_user_from_request
 
@@ -92,6 +93,7 @@ for module in (
     settings,
     mail,
     misc,
+    workflows,
 ):
     app.include_router(module.router)
 

@@ -6,7 +6,7 @@ renders an honest empty state instead of failing. If the database cannot be
 reached at all, the endpoint still answers with zeros so the page loads.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func
@@ -205,6 +205,26 @@ def summary(db: Session = Depends(get_db)):
     except Exception:
         open_tasks = 0
 
+    # Stale opportunities (7+ days without an update, still open) — the
+    # number the "7天未更新商机跟进提醒" workflow watches. Shown as its
+    # own KPI card on the workbench.
+    stale_opportunities = 0
+    try:
+        cutoff = datetime.utcnow() - timedelta(days=7)
+        stale_opportunities = (
+            db.query(func.count(Opportunity.id))
+            .filter(Opportunity.updated_at < cutoff)
+            .filter(
+                Opportunity.stage.notin_(
+                    [OpportunityStage.WON, OpportunityStage.LOST]
+                )
+            )
+            .scalar()
+            or 0
+        )
+    except Exception:
+        stale_opportunities = 0
+
     funnel = []
     try:
         for stage in OpportunityStage:
@@ -327,6 +347,7 @@ def summary(db: Session = Depends(get_db)):
             "samples": samples,
             "documents": documents,
             "tasks_open": open_tasks,
+            "stale_opportunities": stale_opportunities,
             "sourcing_total": sourcing_total,
             "sourcing_pending": sourcing_pending,
             "open_amount": open_amount,

@@ -135,7 +135,7 @@ a { color: inherit; text-decoration: none; }
 
 /* KPI row */
 .kpi-row {
-  display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px;
 }
 .kpi { display: flex; flex-direction: column; gap: 4px; }
 .kpi-label { color: var(--muted); font-size: 13px; }

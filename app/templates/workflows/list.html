@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+
+{% block title %}工作流 · {{ app_name }}{% endblock %}
+{% block page_title %}工作流{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>自动跟进规则</h2><span class="card-hint">由后台 worker 定时执行，每次执行都记一条运行日志</span></div>
+  <table class="table">
+    <thead><tr><th>规则</th><th>说明</th><th>状态</th><th>执行间隔</th><th>上次运行</th><th>上次新建任务</th><th></th></tr></thead>
+    <tbody>
+      {% for w in workflows %}
+      {% set run = last_runs.get(w.id) %}
+      <tr>
+        <td><strong>{{ w.name }}</strong><div class="sub">{{ w.key }}</div></td>
+        <td>{{ w.description }}</td>
+        <td>{% if w.enabled %}启用{% else %}停用{% endif %}</td>
+        <td>{% if w.interval_hours >= 24 %}{{ (w.interval_hours // 24) }} 天{% else %}{{ w.interval_hours }} 小时{% endif %}</td>
+        <td>{{ run.ran_at.strftime('%Y-%m-%d %H:%M') if run else (w.last_run_at.strftime('%Y-%m-%d %H:%M') if w.last_run_at else "尚未运行") }}</td>
+        <td>{{ run.tasks_created if run else "—" }}</td>
+        <td>
+          <form method="post" action="/workflows/{{ w.key }}/toggle" style="display:inline">
+            <button class="btn btn-sm" type="submit">{% if w.enabled %}停用{% else %}启用{% endif %}</button>
+          </form>
+          {% if w.enabled %}
+          <form method="post" action="/workflows/{{ w.key }}/run" style="display:inline">
+            <button class="btn btn-sm" type="submit">立即执行</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>最近运行记录</h2></div>
+  {% if recent %}
+  <table class="table">
+    <thead><tr><th>时间</th><th>规则</th><th>结果</th><th>新建任务</th><th>备注</th></tr></thead>
+    <tbody>
+      {% for r in recent %}
+      <tr>
+        <td>{{ r.ran_at.strftime('%Y-%m-%d %H:%M') }}</td>
+        <td>{{ by_id[r.workflow_id].name if r.workflow_id in by_id else r.workflow_id }}</td>
+        <td>{{ r.status }}</td>
+        <td>{{ r.tasks_created }}</td>
+        <td>{{ r.note }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有运行记录。</p>
+  {% endif %}
+</section>
+{% endblock %}

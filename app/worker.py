@@ -20,6 +20,12 @@ def sync_all_once() -> None:
     try:
         accounts = db.query(MailAccount).all()
         for account in accounts:
+            # Archive placeholders from the Twenty migration carry no
+            # credentials (the user reconnects them in place); there is
+            # nothing to sync until then.
+            if not (account.credentials_encrypted or "").strip():
+                print(f"[worker] skip unconnected account {account.email}", flush=True)
+                continue
             try:
                 sync_account(db, account)
                 print(f"[worker] synced {account.email}", flush=True)
@@ -29,6 +35,18 @@ def sync_all_once() -> None:
                 db.commit()
                 print(f"[worker] {account.email} failed: {e}", flush=True)
                 traceback.print_exc()
+        try:
+            from app.services import workflows as workflow_service
+
+            ran = workflow_service.run_workflows(db)
+            for workflow, created in ran:
+                print(
+                    f"[worker] workflow {workflow.key}: +{created} tasks",
+                    flush=True,
+                )
+        except Exception as e:
+            print(f"[worker] workflows failed: {e}", flush=True)
+            traceback.print_exc()
     finally:
         db.close()
 

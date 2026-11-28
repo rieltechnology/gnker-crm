@@ -285,6 +285,7 @@
       setText("kpi-quotes", kpis.quotes ?? 0);
       setText("kpi-samples", kpis.samples ?? 0);
       setText("kpi-tasks", kpis.tasks_open ?? 0);
+      setText("kpi-stale", kpis.stale_opportunities ?? 0);
       renderOpenAmount(kpis.open_amount || null);
       renderMom("kpi-open-amount-mom", mom.open_amount);
       renderMom("kpi-opportunities-mom", mom.opportunities);

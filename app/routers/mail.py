@@ -245,7 +245,12 @@ def imap_create(
     email = email.strip().lower()
     accounts = db.query(MailAccount).order_by(MailAccount.id.asc()).all()
     error = ""
-    if db.query(MailAccount).filter(MailAccount.email == email).first():
+    existing = db.query(MailAccount).filter(MailAccount.email == email).first()
+    # An archive placeholder from the Twenty migration carries no
+    # credentials: connecting it reuses the row (so its migrated messages
+    # stay attached and dedup keeps working). A truly connected account
+    # still cannot be added twice.
+    if existing is not None and (existing.credentials_encrypted or "").strip():
         error = "这个邮箱已经连接过了"
     if not error and not imap_host.strip():
         error = "请填写 IMAP 服务器地址"
@@ -264,13 +269,20 @@ def imap_create(
             ),
             status_code=400,
         )
-    account = MailAccount(
-        name=name.strip() or email.split("@")[0],
-        provider=MailProvider.IMAP_SMTP,
-        email=email,
-        can_send=True,
-    )
-    db.add(account)
+    if existing is not None:
+        # Reconnect an archive placeholder in place (see above).
+        account = existing
+        account.name = name.strip() or account.name
+        account.provider = MailProvider.IMAP_SMTP
+        account.can_send = True
+    else:
+        account = MailAccount(
+            name=name.strip() or email.split("@")[0],
+            provider=MailProvider.IMAP_SMTP,
+            email=email,
+            can_send=True,
+        )
+        db.add(account)
     db.flush()
     save_credentials(
         db,

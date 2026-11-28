@@ -217,7 +217,10 @@ gnker-crm/
 │   └── static/           # css / js (Chart.js via CDN, no build step)
 ├── alembic/              # database migrations
 ├── docs/
-│   └── ARCHITECTURE.md   # architecture, data flow, roadmap
+│   ├── ARCHITECTURE.md   # architecture, data flow, roadmap
+│   └── MIGRATION_FROM_TWENTY.md  # one-way import from Twenty CRM
+├── scripts/
+│   └── migrate_from_twenty.py  # Twenty → gnker-crm ETL (code only)
 ├── tests/                # smoke + CRUD + sourcing tests (SQLite)
 ├── seed_demo.py          # optional fictional demo seed (off by default)
 ├── docker-compose.yml    # app + PostgreSQL

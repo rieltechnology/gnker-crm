@@ -19,14 +19,16 @@
         <td>{{ "Gmail" if a.provider.value == 'gmail' else "IMAP / SMTP" }}</td>
         <td>{{ a.last_sync_at.strftime('%Y-%m-%d %H:%M') if a.last_sync_at else "尚未同步" }}</td>
         <td>
-          {% if a.last_sync_error %}<span style="color:#b91c1c">{{ a.last_sync_error }}</span>{% else %}正常{% endif %}
+          {% if a.last_sync_error %}<span style="color:#b91c1c">{{ a.last_sync_error }}</span>{% elif not a.credentials_encrypted %}未连接（Twenty 存档，填表重连即可）{% else %}正常{% endif %}
         </td>
         <td>
+          {% if a.credentials_encrypted %}
           <form method="post" action="/mail/accounts/{{ a.id }}/sync" style="display:inline">
             <button class="btn btn-sm" type="submit">立即同步</button>
           </form>
           {% if a.provider.value != 'gmail' %}
           <button class="btn btn-sm" type="button" onclick="testConn({{ a.id }}, this)">测试连接</button>
+          {% endif %}
           {% endif %}
           <form method="post" action="/mail/accounts/{{ a.id }}/delete" style="display:inline">
             <button class="btn btn-sm" type="submit" onclick="return confirm('删除这个邮箱账号及已同步的邮件？')">删除</button>
