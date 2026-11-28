@@ -12,8 +12,11 @@ class Quote(Base):
     __tablename__ = "quotes"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    opportunity_id: Mapped[int] = mapped_column(
-        ForeignKey("opportunities.id"), nullable=False
+    # Optional: a quote may be opened without an opportunity (e.g. a
+    # walk-in / direct quote); the form leaves it blank, the detail
+    # page and PDF show "—" for the missing opportunity / customer.
+    opportunity_id: Mapped[int | None] = mapped_column(
+        ForeignKey("opportunities.id"), nullable=True
     )
     # Human-readable quote number, e.g. Q-2026-001.
     quote_number: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
@@ -32,7 +35,7 @@ class Quote(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
-    opportunity: Mapped["Opportunity"] = relationship(back_populates="quotes")
+    opportunity: Mapped["Opportunity | None"] = relationship(back_populates="quotes")
     lines: Mapped[list["QuoteLineItem"]] = relationship(
         back_populates="quote", cascade="all, delete-orphan"
     )

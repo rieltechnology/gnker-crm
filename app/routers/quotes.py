@@ -1,7 +1,9 @@
 """Quotes — list, create, edit, delete (pages + JSON API).
 
-A quote belongs to an opportunity; the company is reached through it.
-The list is sorted by validity date so expiring quotes surface first.
+A quote may belong to an opportunity (or to none — the opportunity
+select is optional since 2026-11-29); when linked, the company is
+reached through it. The list is sorted by validity date so expiring
+quotes surface first.
 """
 
 from datetime import date
@@ -187,7 +189,7 @@ def new_page(
 @router.post("/quotes/new")
 async def create_page(
     request: Request,
-    opportunity_id: int = Form(...),
+    opportunity_id: str = Form(""),
     quote_number: str = Form(...),
     amount: str = Form(""),
     currency: str = Form("USD"),
@@ -199,6 +201,7 @@ async def create_page(
     notes: str = Form(""),
     db: Session = Depends(get_db),
 ):
+    opp_id = parse_int(opportunity_id)
     if db.query(Quote).filter(Quote.quote_number == quote_number.strip()).first():
         opps, companies = _opp_map(db)
         products = db.query(Product).order_by(Product.name.asc()).all()
@@ -218,7 +221,7 @@ async def create_page(
             status_code=400,
         )
     quote = Quote(
-        opportunity_id=opportunity_id,
+        opportunity_id=opp_id,
         quote_number=quote_number.strip(),
         amount=parse_decimal(amount),
         currency=(currency or "USD").strip().upper()[:3],
@@ -271,12 +274,24 @@ def pdf_page(quote_id: int, db: Session = Depends(get_db)):
     opp = db.get(Opportunity, quote.opportunity_id)
     company_name = ""
     person_name = ""
+    company_country = ""
+    company_website = ""
     if opp is not None:
         company = db.get(Company, opp.company_id)
-        company_name = company.name if company else ""
+        if company is not None:
+            company_name = company.name
+            company_country = company.country or ""
+            company_website = company.website or ""
         if opp.person is not None:
             person_name = opp.person.name
-    pdf_bytes = build_quote_pdf(quote, company_name, person_name, settings)
+    pdf_bytes = build_quote_pdf(
+        quote,
+        company_name,
+        person_name,
+        settings,
+        company_country=company_country,
+        company_website=company_website,
+    )
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
@@ -313,7 +328,7 @@ def edit_page(request: Request, quote_id: int, db: Session = Depends(get_db)):
 async def update_page(
     request: Request,
     quote_id: int,
-    opportunity_id: int = Form(...),
+    opportunity_id: str = Form(""),
     quote_number: str = Form(...),
     amount: str = Form(""),
     currency: str = Form("USD"),
@@ -328,7 +343,7 @@ async def update_page(
     quote = db.get(Quote, quote_id)
     if quote is None:
         return RedirectResponse(url="/quotes", status_code=303)
-    quote.opportunity_id = opportunity_id
+    quote.opportunity_id = parse_int(opportunity_id)
     quote.quote_number = quote_number.strip()
     quote.amount = parse_decimal(amount)
     quote.currency = (currency or "USD").strip().upper()[:3]
@@ -419,8 +434,6 @@ def api_get(quote_id: int, db: Session = Depends(get_db)):
 def api_create(payload: dict, db: Session = Depends(get_db)):
     if not (payload.get("quote_number") or "").strip():
         raise HTTPException(status_code=400, detail="quote_number is required")
-    if not parse_int(payload.get("opportunity_id")):
-        raise HTTPException(status_code=400, detail="opportunity_id is required")
     if (
         db.query(Quote)
         .filter(Quote.quote_number == payload["quote_number"].strip())
@@ -428,7 +441,7 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
     ):
         raise HTTPException(status_code=400, detail="quote_number already exists")
     quote = Quote(
-        opportunity_id=int(payload["opportunity_id"]),
+        opportunity_id=parse_int(payload.get("opportunity_id")),
         quote_number=payload["quote_number"].strip(),
         amount=parse_decimal(payload.get("amount")),
         currency=(payload.get("currency") or "USD").strip().upper()[:3],
@@ -454,8 +467,9 @@ def api_update(quote_id: int, payload: dict, db: Session = Depends(get_db)):
     quote = db.get(Quote, quote_id)
     if quote is None:
         raise HTTPException(status_code=404, detail="not found")
-    if "opportunity_id" in payload and parse_int(payload.get("opportunity_id")):
-        quote.opportunity_id = int(payload["opportunity_id"])
+    if "opportunity_id" in payload:
+        # Accepts null / "" to clear the link; the opportunity is optional.
+        quote.opportunity_id = parse_int(payload.get("opportunity_id"))
     if "quote_number" in payload:
         quote.quote_number = (payload["quote_number"] or "").strip()
     if "amount" in payload:

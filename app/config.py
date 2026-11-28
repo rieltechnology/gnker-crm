@@ -25,6 +25,10 @@ class Settings:
     company_email: str = _get("COMPANY_EMAIL", "sales@example.com")
     company_phone: str = _get("COMPANY_PHONE", "")
     company_website: str = _get("COMPANY_WEBSITE", "")
+    company_address: str = _get("COMPANY_ADDRESS", "")
+    # Second office line printed under the registered address in the
+    # quote PDF letterhead ("Shenzhen Office: ...").
+    company_shenzhen_address: str = _get("COMPANY_SHENZHEN_ADDRESS", "")
 
     # Mail (placeholders until mail sync is configured in phase 3).
     mail_default_from: str = _get("MAIL_DEFAULT_FROM", "sales@example.com")

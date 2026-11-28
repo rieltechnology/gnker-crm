@@ -102,13 +102,12 @@ def test_pdf_is_english_with_dollar_amounts(client):
         "QUOTATION",
         "Quote No.",
         "Quote Date",
-        "Customer",
-        "Contact",
+        "Bill To",
         "Valid Until",
         "Incoterms",
         "MOQ",
         "Payment Terms",
-        "Quote Details",
+        "Items",
         "Description",
         "Qty",
         "Unit Price",
@@ -146,3 +145,82 @@ def test_pdf_with_chinese_product_name_still_builds(client):
     assert resp.status_code == 200
     assert resp.content.startswith(b"%PDF")
     assert "QUOTATION" in _pdf_text(resp.content)
+
+
+# ---- 2. Formal letterhead (2026-11-29 redesign) ----
+
+def _real_settings():
+    """Company identity as configured on the server (never the
+    sales@example.com placeholder)."""
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        company_name="GNKER",
+        company_email="sales@gnker.com",
+        company_phone="+86 188 2376 3418",
+        company_website="https://www.gnker.com",
+        company_address="RM18D, 27/F, Ho King Commercial Centre, 2-16 Fa Yuen Street, Mong Kok, Kowloon, Hong Kong",
+        company_shenzhen_address="深圳市龙华区福城街道大三社区鑫源工业园A座",
+    )
+
+
+def test_pdf_letterhead_has_real_company_info_and_logo(client):
+    from app.database import SessionLocal
+    from app.models import Quote
+    from app.services.quote_pdf import build_quote_pdf
+
+    quote = _quote_with_lines(client)
+    db = SessionLocal()
+    try:
+        orm_quote = db.get(Quote, quote["id"])
+        pdf = build_quote_pdf(
+            orm_quote,
+            "Acme Trading Co.",
+            "Jane Buyer",
+            _real_settings(),
+            company_country="United States",
+            company_website="https://acme.example",
+        )
+    finally:
+        db.close()
+    assert pdf.startswith(b"%PDF")
+    text = _pdf_text(pdf)
+    for expected in (
+        "QUOTATION",
+        "Bill To",
+        "Acme Trading Co.",
+        "Jane Buyer",
+        "United States",
+        "GNKER",
+        "sales@gnker.com",
+        "+86 188 2376 3418",
+        "https://www.gnker.com",
+        "Ho King Commercial Centre",
+        "Mong Kok",
+        "Shenzhen Office:",
+        "Authorized Signature",
+        "Page 1 of 1",
+        "$10,600.00",
+        "Items",
+    ):
+        assert expected in text, f"{expected!r} missing from PDF text"
+    assert "sales@example.com" not in text
+    assert b"/Subtype /Image" in pdf  # the GNKER logo is embedded
+    # The Shenzhen office line is Chinese: this environment has no CJK
+    # font, so Helvetica cannot render it here — its rendering is
+    # verified on the server (which installs wqy-microhei) via pdftotext.
+
+
+def test_pdf_without_opportunity_renders(client):
+    quote = client.post(
+        "/api/quotes", json={"quote_number": "Q-NO-OPP-PDF", "amount": 500}
+    )
+    assert quote.status_code == 201, quote.text
+    resp = client.get(f"/quotes/{quote.json()['id']}/pdf")
+    assert resp.status_code == 200
+    assert resp.content.startswith(b"%PDF")
+    text = _pdf_text(resp.content)
+    assert "QUOTATION" in text
+    assert "Bill To" in text
+    # Customer / Contact show an em-dash (WinAnsi 0x97 in the stream).
+    assert "\x97" in text

@@ -196,6 +196,20 @@ a { color: inherit; text-decoration: none; }
 }
 .table tr:last-child td { border-bottom: none; }
 .table .empty { color: var(--muted); text-align: center; padding: 24px 0; }
+/* Quote line-items table (#lines-table): fixed layout so a long product
+   option cannot push the price column off the card. Columns:
+   product 28 / description 30 / quantity 12 / unit price 18 / actions 12.
+   Controls inside the cells shrink (min-width: 0 beats the flex/grid
+   default of min-width: auto). */
+#lines-table { table-layout: fixed; width: 100%; }
+#lines-table th:nth-child(1), #lines-table td:nth-child(1) { width: 28%; }
+#lines-table th:nth-child(2), #lines-table td:nth-child(2) { width: 30%; }
+#lines-table th:nth-child(3), #lines-table td:nth-child(3) { width: 12%; }
+#lines-table th:nth-child(4), #lines-table td:nth-child(4) { width: 18%; }
+#lines-table th:nth-child(5), #lines-table td:nth-child(5) { width: 12%; }
+#lines-table select, #lines-table input { width: 100%; min-width: 0; }
+#lines-table .money-wrap { width: 100%; min-width: 0; }
+#lines-table .money-wrap input { min-width: 0; }
 /* Status pill with a dot: green ok / red failed / yellow pending / indigo info. */
 .status-pill, .stage-pill {
   display: inline-flex; align-items: center; gap: 6px;
@@ -320,10 +334,10 @@ a { color: inherit; text-decoration: none; }
 
 /* Money input — a $ prefix inside the field (USD quotes). The
    currency itself stays editable in its own field; this is display. */
-.money-wrap { position: relative; display: flex; align-items: center; }
+.money-wrap { position: relative; display: flex; align-items: center; min-width: 0; width: 100%; }
 .money-wrap .money-cur { position: absolute; left: 12px; color: var(--muted); pointer-events: none; font-size: 14px; }
-.field .money-wrap input { width: 100%; padding-left: 26px; }
-td .money-wrap input { width: 100%; padding-left: 26px; }
+.field .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
+td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
 .form-actions { display: flex; gap: 8px; margin-top: 24px; }
 .alert {
   padding: 12px 16px; border-radius: 8px; margin-bottom: 16px;

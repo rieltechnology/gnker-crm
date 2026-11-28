@@ -476,12 +476,24 @@ def send_page(
             opp = db.get(Opportunity, quote.opportunity_id)
             company_name = ""
             person_name = ""
+            company_country = ""
+            company_website = ""
             if opp is not None:
                 company = db.get(Company, opp.company_id)
-                company_name = company.name if company else ""
+                if company is not None:
+                    company_name = company.name
+                    company_country = company.country or ""
+                    company_website = company.website or ""
                 if opp.person is not None:
                     person_name = opp.person.name
-            pdf_bytes = build_quote_pdf(quote, company_name, person_name, settings)
+            pdf_bytes = build_quote_pdf(
+                quote,
+                company_name,
+                person_name,
+                settings,
+                company_country=company_country,
+                company_website=company_website,
+            )
             quote_pdf = (f"quotation-{quote.quote_number}.pdf", pdf_bytes)
     try:
         sent = send_mail(

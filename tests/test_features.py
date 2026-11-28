@@ -235,6 +235,56 @@ def test_quote_form_with_lines(client):
     assert len(quote["lines"]) == 2
 
 
+def test_quote_without_opportunity(client):
+    # Opportunity is optional since 2026-11-29: a quote opens fine with
+    # no opportunity, the detail page shows "—" for 商机/客户, the PDF
+    # still downloads, and an opportunity can be linked later on edit.
+    quote = client.post(
+        "/api/quotes",
+        json={"quote_number": "Q-NO-OPP-001", "amount": 100},
+    )
+    assert quote.status_code == 201, quote.text
+    quote = quote.json()
+    assert quote["opportunity_id"] is None
+
+    page = client.get(f"/quotes/{quote['id']}")
+    assert page.status_code == 200
+    assert "<dt>商机</dt><dd>—</dd>" in page.text
+    assert "<dt>客户</dt><dd>—</dd>" in page.text
+
+    resp = client.get(f"/quotes/{quote['id']}/pdf")
+    assert resp.status_code == 200
+    assert resp.content.startswith(b"%PDF")
+
+    # The HTML form also accepts a blank opportunity.
+    resp = client.post(
+        "/quotes/new",
+        data={"opportunity_id": "", "quote_number": "Q-NO-OPP-002", "currency": "USD"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303, resp.text
+    quote_id = resp.headers["location"].rsplit("/", 1)[-1]
+    assert client.get(f"/api/quotes/{quote_id}").json()["opportunity_id"] is None
+
+    # Linking an opportunity later on edit works, and the old flow
+    # (create with an opportunity) is unchanged.
+    company = _company(client)
+    opp = _opportunity(client, company["id"])
+    resp = client.post(
+        f"/quotes/{quote['id']}/edit",
+        data={
+            "opportunity_id": str(opp["id"]),
+            "quote_number": "Q-NO-OPP-001",
+            "currency": "USD",
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303, resp.text
+    assert client.get(f"/api/quotes/{quote['id']}").json()["opportunity_id"] == opp["id"]
+    page = client.get(f"/quotes/{quote['id']}")
+    assert "Demo order" in page.text
+
+
 # ---- 3. Customer timeline ----
 
 def test_timeline_records_and_renders(client):

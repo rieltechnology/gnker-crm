@@ -13,8 +13,8 @@
         <input type="text" name="quote_number" required placeholder="如：Q-2026-001" value="{{ quote.quote_number if quote else '' }}">
       </div>
       <div class="field">
-        <label>商机 <span class="req">*</span></label>
-        <select name="opportunity_id" required>
+        <label>商机</label>
+        <select name="opportunity_id">
           <option value="">— 选择商机 —</option>
           {% for o in opportunities %}
           <option value="{{ o.id }}" {% if preselect_opportunity|string == o.id|string %}selected{% endif %}>{{ o.title }}（{{ companies.get(o.company_id, "") }}）</option>
@@ -121,18 +121,48 @@
     }
   });
   // Picking a product fills the description and unit price from the catalogue.
-  body.addEventListener("change", function (e) {
-    if (!e.target || !e.target.classList.contains("line-product")) return;
-    var row = e.target.closest("tr");
-    var opt = e.target.options[e.target.selectedIndex];
+  // Each row remembers what was last auto-filled (row.dataset.autoDesc /
+  // autoPrice). Switching products replaces the field only when it is empty
+  // or still holds the last auto-filled value — a value the user typed by
+  // hand is never clobbered.
+  function autoFillRow(row) {
+    var sel = row.querySelector("select.line-product");
+    var opt = sel && sel.options[sel.selectedIndex];
     var desc = row.querySelector('input[name="line_description"]');
     var price = row.querySelector('input[name="line_unit_price"]');
-    if (opt && opt.value) {
-      if (desc && !desc.value) desc.value = opt.getAttribute("data-name") || "";
-      if (price && !price.value && opt.getAttribute("data-price")) {
-        price.value = opt.getAttribute("data-price");
+    if (!opt || !opt.value) return;
+    var newName = opt.getAttribute("data-name") || "";
+    var newPrice = opt.getAttribute("data-price") || "";
+    if (desc && (!desc.value || desc.value === (row.dataset.autoDesc || ""))) {
+      desc.value = newName;
+      row.dataset.autoDesc = newName;
+    }
+    if (price && (!price.value || price.value === (row.dataset.autoPrice || ""))) {
+      if (newPrice) {
+        price.value = newPrice;
+        row.dataset.autoPrice = newPrice;
       }
     }
+  }
+  // Server-rendered rows (edit mode): if the saved description / price
+  // matches the selected product's catalogue values, treat them as
+  // auto-filled so a later product switch replaces them too.
+  Array.prototype.forEach.call(body.querySelectorAll("tr.line-row"), function (row) {
+    var sel = row.querySelector("select.line-product");
+    var opt = sel && sel.options[sel.selectedIndex];
+    if (!opt || !opt.value) return;
+    var desc = row.querySelector('input[name="line_description"]');
+    var price = row.querySelector('input[name="line_unit_price"]');
+    if (desc && desc.value === (opt.getAttribute("data-name") || "")) {
+      row.dataset.autoDesc = desc.value;
+    }
+    if (price && price.value && price.value === (opt.getAttribute("data-price") || "")) {
+      row.dataset.autoPrice = price.value;
+    }
+  });
+  body.addEventListener("change", function (e) {
+    if (!e.target || !e.target.classList.contains("line-product")) return;
+    autoFillRow(e.target.closest("tr"));
   });
 })();
 </script>
