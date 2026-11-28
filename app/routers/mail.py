@@ -117,7 +117,20 @@ def inbox_page(
     if account_id:
         account = db.get(MailAccount, account_id)
     if account is None and accounts:
-        account = accounts[0]
+        # Default to the account named by MAIL_DEFAULT_FROM, else sales@
+        # (the mailbox the user actually works in), else the first
+        # account. NOTE: default_from_account() is not used here — its
+        # own "first account that can send" fallback would win over
+        # sales@ whenever the configured address has no account.
+        # (2026-11-28: the first account by id is dsarewkopmn@gmail.com,
+        # which is not the working mailbox.)
+        account = (
+            db.query(MailAccount)
+            .filter(MailAccount.email == settings.mail_default_from)
+            .first()
+            or next((a for a in accounts if a.email == "sales@gnker.com"), None)
+            or accounts[0]
+        )
     if folder not in [f for f, _ in FOLDERS]:
         folder = "INBOX"
     messages = []

@@ -113,8 +113,47 @@ def send_mail(
     else:
         creds = get_credentials(account)
         folders = imap_client.pick_folders(imap_client.list_folders(creds))
-        imap_client.send_and_append(creds, mime, folders.get("Sent"))
+        sent_folder = folders.get("Sent")
+        imap_client.send_and_append(creds, mime, sent_folder)
         provider_id = mime["Message-ID"]
+        # The appended copy is the durable record — find its server UID
+        # so the local row points at the real message. Exmail rewrites
+        # the Message-ID on append, so a stored bare Message-ID would
+        # never reconcile and the next sync would create a duplicate row
+        # for the same mail (2026-11-28: the DKIM test mail did exactly
+        # that). Best-effort: on any failure keep the Message-ID.
+        if sent_folder:
+            found_uid = _find_sent_uid(creds, sent_folder, mime["Message-ID"])
+            if found_uid is not None:
+                provider_id = f"{sent_folder}:{found_uid}"
+    body_plain = (
+        mime.get_body(preferencelist=("plain",)).get_content()
+        if mime.get_body(preferencelist=("plain",)) is not None
+        else body_text
+    )
+    if ":" in (provider_id or ""):
+        # A sync may already have picked up the appended copy in the
+        # milliseconds since the append — update that row instead of
+        # creating a duplicate with the same provider_id.
+        existing = (
+            db.query(Message)
+            .filter(Message.account_id == account.id, Message.provider_id == provider_id)
+            .first()
+        )
+        if existing is not None:
+            existing.subject = subject[:500]
+            existing.sender = account.email
+            existing.recipients = ", ".join(to_addrs)[:1000]
+            existing.cc = ", ".join(cc_addrs)[:1000]
+            existing.body_text = body_plain
+            existing.folder = "Sent"
+            existing.is_read = True
+            existing.is_deleted = False
+            existing.thread_id = thread_id
+            db.add(existing)
+            db.commit()
+            db.refresh(existing)
+            return existing
     outgoing = Message(
         account_id=account.id,
         provider_id=provider_id,
@@ -123,9 +162,7 @@ def send_mail(
         sender=account.email,
         recipients=", ".join(to_addrs)[:1000],
         cc=", ".join(cc_addrs)[:1000],
-        body_text=mime.get_body(preferencelist=("plain",)).get_content()
-        if mime.get_body(preferencelist=("plain",)) is not None
-        else body_text,
+        body_text=body_plain,
         body_html="",
         folder="Sent",
         is_read=True,
@@ -144,6 +181,22 @@ def send_mail(
     db.commit()
     db.refresh(outgoing)
     return outgoing
+
+
+def _find_sent_uid(creds: dict, folder: str, message_id: str) -> int | None:
+    """Best-effort UID of the message just appended to the Sent folder."""
+    try:
+        conn = imap_client.open_connection(creds)
+        try:
+            uids = imap_client.find_uid_by_message_id(conn, folder, message_id or "")
+        finally:
+            try:
+                conn.logout()
+            except Exception:
+                pass
+    except Exception:
+        return None
+    return uids[0] if len(uids) == 1 else None
 
 
 def default_from_account(db: Session) -> MailAccount | None:

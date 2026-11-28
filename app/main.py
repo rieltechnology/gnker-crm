@@ -5,7 +5,8 @@ plain CSS/JS with Chart.js loaded from a CDN — no Node build step.
 
 Every route except /login, /setup, /health, /auth/google/callback,
 /api/sourcing/collect and /api/collect/ping (token-authenticated collector
-endpoints) and /static requires a signed session cookie (see
+endpoints), /api/inquiries (token-authenticated website inquiry intake)
+and /static requires a signed session cookie (see
 app/services/sessions.py). Unauthenticated page visits redirect to /login;
 API calls get a 401.
 """
@@ -13,6 +14,7 @@ API calls get a 401.
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -20,11 +22,13 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.api import dashboard as dashboard_api
 from app.config import settings as app_settings
 from app.database import SessionLocal
+from app.models import Message
 from app.rendering import templates
 from app.routers import (
     auth,
     companies,
     exports,
+    inquiries,
     links,
     mail,
     misc,
@@ -49,7 +53,8 @@ app = FastAPI(title=app_settings.app_name)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
 PUBLIC_PATHS = {"/login", "/setup", "/health", "/auth/google/callback",
-                 "/api/sourcing/collect", "/api/collect/ping"}
+                 "/api/sourcing/collect", "/api/collect/ping",
+                 "/api/inquiries"}
 PUBLIC_PREFIXES = ("/static",)
 
 
@@ -63,6 +68,21 @@ class AuthMiddleware(BaseHTTPMiddleware):
         db = SessionLocal()
         try:
             user = current_user_from_request(request, db)
+            # Total unread inbox mail, for the sidebar badge on every
+            # page. Best-effort: a failure here must never break the
+            # page being loaded.
+            try:
+                request.state.mail_unread_total = (
+                    db.query(Message)
+                    .filter(
+                        Message.folder == "INBOX",
+                        Message.is_read == False,  # noqa: E712
+                        Message.is_deleted == False,  # noqa: E712
+                    )
+                    .count()
+                )
+            except Exception:
+                request.state.mail_unread_total = 0
         finally:
             db.close()
         request.state.user = user
@@ -74,6 +94,17 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
 
 app.add_middleware(AuthMiddleware)
+
+# CORS for the website inquiry intake only: the gnker.com form posts
+# cross-origin to /api/inquiries. Any other origin gets no CORS headers.
+# Added after AuthMiddleware so it runs outermost and answers the
+# OPTIONS preflight before auth sees it.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["https://gnker.com", "https://www.gnker.com"],
+    allow_methods=["POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Api-Token"],
+)
 
 app.include_router(auth.router)
 app.include_router(dashboard_api.router)
@@ -87,6 +118,7 @@ for module in (
     tasks,
     links,
     sourcing,
+    inquiries,
     products,
     reports,
     platform_export,

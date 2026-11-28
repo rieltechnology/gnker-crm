@@ -211,3 +211,246 @@ def test_imap_account_create_and_failed_test(client):
     assert resp.json()["error"]
     # The accounts page shows the saved account; compose now renders.
     assert client.get("/mail/compose").status_code == 200
+
+
+# ---- 2026-11-28 trash bug: reconcile guard + send-path UID ----
+
+from datetime import datetime  # noqa: E402
+
+from app.services import mail_send, mail_sync  # noqa: E402
+from app.services.imap_client import ImapError  # noqa: E402
+from app.services.mail_sync import save_credentials  # noqa: E402
+
+
+class FakeSyncConn:
+    """imaplib stand-in for sync_imap_account: no new mail, one folder."""
+
+    def status(self, mailbox, names):
+        return "OK", [b'"INBOX" (UIDVALIDITY 123)']
+
+    def select(self, mailbox):
+        return "OK", [b"1"]
+
+    def uid(self, command, *args):
+        return "OK", [b""]
+
+    def logout(self):
+        return "OK", [b""]
+
+
+def _sync_monkeypatch(monkeypatch, flags_fn):
+    monkeypatch.setattr(
+        mail_sync.imap_client, "list_folders",
+        lambda creds: [{"flags": [], "name": "INBOX"}],
+    )
+    monkeypatch.setattr(
+        mail_sync.imap_client, "open_connection", lambda creds: FakeSyncConn()
+    )
+    monkeypatch.setattr(mail_sync.imap_client, "fetch_all_flags", flags_fn)
+
+
+def _sync_account_with_messages(db):
+    account = _account(db, "sales@gnker.com")
+    save_credentials(db, account, {"email": "sales@gnker.com"})
+    kept = Message(
+        account_id=account.id, provider_id="INBOX:1", folder="INBOX",
+        direction=MessageDirection.INCOMING,
+        subject="keep", sender="a@x", is_read=False, is_deleted=False,
+    )
+    gone = Message(
+        account_id=account.id, provider_id="INBOX:2", folder="INBOX",
+        direction=MessageDirection.INCOMING,
+        subject="gone", sender="a@x", is_read=True, is_deleted=False,
+    )
+    db.add_all([kept, gone])
+    db.commit()
+    return account, kept, gone
+
+
+def test_sync_imap_skips_delete_reconcile_when_flags_fetch_fails(monkeypatch):
+    """Empty/failed flags fetch must not mark everything deleted."""
+    db = SessionLocal()
+    account, kept, gone = _sync_account_with_messages(db)
+
+    def _raise(conn, folder):
+        raise ImapError("文件夹 INBOX 有 2 封信，但 FLAGS 拉取返回为空，已跳过删除对账")
+
+    _sync_monkeypatch(monkeypatch, _raise)
+    result = mail_sync.sync_imap_account(db, account)
+    assert result["ok"] is True
+    assert result["warnings"]
+    db.refresh(kept)
+    db.refresh(gone)
+    assert kept.is_deleted is False
+    assert gone.is_deleted is False
+    db.close()
+
+
+def test_sync_imap_reconcile_marks_only_uids_absent_from_flags(monkeypatch):
+    db = SessionLocal()
+    account, kept, gone = _sync_account_with_messages(db)
+    _sync_monkeypatch(monkeypatch, lambda conn, folder: {1: {"\\Seen"}})
+    result = mail_sync.sync_imap_account(db, account)
+    assert result["ok"] is True
+    assert result["warnings"] == []
+    db.refresh(kept)
+    db.refresh(gone)
+    assert kept.is_deleted is False
+    assert kept.is_read is True  # \Seen on the server
+    assert gone.is_deleted is True
+    db.close()
+
+
+def test_sync_imap_empty_flags_means_empty_folder(monkeypatch):
+    """A genuinely empty folder ({} flags) still deletes local rows."""
+    db = SessionLocal()
+    account, kept, gone = _sync_account_with_messages(db)
+    _sync_monkeypatch(monkeypatch, lambda conn, folder: {})
+    mail_sync.sync_imap_account(db, account)
+    db.refresh(kept)
+    db.refresh(gone)
+    assert kept.is_deleted is True
+    assert gone.is_deleted is True
+    db.close()
+
+
+def _send_monkeypatch(monkeypatch, found_uid):
+    monkeypatch.setattr(
+        mail_send.imap_client, "list_folders",
+        lambda creds: [{"flags": ["\\Sent"], "name": "Sent Messages"}],
+    )
+    monkeypatch.setattr(
+        mail_send.imap_client, "send_and_append",
+        lambda creds, msg, folder: None,
+    )
+    monkeypatch.setattr(mail_send, "_find_sent_uid", lambda c, f, m: found_uid)
+
+
+def test_send_mail_imap_stores_server_uid(monkeypatch):
+    """Appended copy gets a real folder:uid provider_id, not a bare
+    Message-ID (which can never reconcile and duplicates on next sync)."""
+    db = SessionLocal()
+    account = _account(db, "sales@gnker.com")
+    save_credentials(db, account, {"email": "sales@gnker.com"})
+    _send_monkeypatch(monkeypatch, 7)
+    sent = mail_send.send_mail(db, account, ["buyer@example.com"], [], "Hi", "body")
+    assert sent.provider_id == "Sent Messages:7"
+    assert db.query(Message).count() == 1
+    db.close()
+
+
+def test_send_mail_imap_falls_back_to_message_id(monkeypatch):
+    db = SessionLocal()
+    account = _account(db, "sales@gnker.com")
+    save_credentials(db, account, {"email": "sales@gnker.com"})
+    _send_monkeypatch(monkeypatch, None)
+    sent = mail_send.send_mail(db, account, ["buyer@example.com"], [], "Hi", "body")
+    assert sent.provider_id == sent.message_id_header
+    assert sent.provider_id.startswith("<")
+    db.close()
+
+
+def test_send_mail_imap_updates_row_sync_already_created(monkeypatch):
+    """A sync that picked up the appended copy first must not leave a
+    duplicate row with the same provider_id."""
+    db = SessionLocal()
+    account = _account(db, "sales@gnker.com")
+    save_credentials(db, account, {"email": "sales@gnker.com"})
+    synced = Message(
+        account_id=account.id, provider_id="Sent Messages:7", folder="Sent",
+        direction=MessageDirection.OUTGOING,
+        subject="old", sender="sales@gnker.com", recipients="buyer@example.com",
+        is_read=True, is_deleted=False,
+        message_id_header="<rewritten+local@gnker.com>",
+    )
+    db.add(synced)
+    db.commit()
+    _send_monkeypatch(monkeypatch, 7)
+    sent = mail_send.send_mail(db, account, ["buyer@example.com"], [], "New subject", "body")
+    assert sent.id == synced.id
+    assert sent.subject == "New subject"
+    assert db.query(Message).count() == 1
+    db.close()
+
+
+# ---- Mail page defaults, sidebar badge, Shanghai time ----
+
+def test_mail_page_defaults_to_sales_account(client):
+    db = SessionLocal()
+    _account(db, "dsarewkopmn@gmail.com")
+    _account(db, "sales@gnker.com")
+    db.close()
+    resp = client.get("/mail")
+    assert resp.status_code == 200
+    assert 'value="2" selected' in resp.text
+    assert 'value="1" selected' not in resp.text
+
+
+def test_sidebar_mail_badge_counts_unread_inbox(client):
+    db = SessionLocal()
+    account = _account(db, "sales@gnker.com")
+    db.add_all([
+        Message(account_id=account.id, provider_id="INBOX:1", folder="INBOX",
+                direction=MessageDirection.INCOMING,
+                subject="unread", sender="a@x", is_read=False, is_deleted=False),
+        Message(account_id=account.id, provider_id="INBOX:2", folder="INBOX",
+                direction=MessageDirection.INCOMING,
+                subject="read", sender="a@x", is_read=True, is_deleted=False),
+        Message(account_id=account.id, provider_id="INBOX:3", folder="INBOX",
+                direction=MessageDirection.INCOMING,
+                subject="deleted-unread", sender="a@x", is_read=False, is_deleted=True),
+    ])
+    db.commit()
+    db.close()
+    resp = client.get("/dashboard")
+    assert resp.status_code == 200
+    assert 'nav-badge">1</span>' in resp.text
+    # No badge at all when nothing is unread.
+    db = SessionLocal()
+    db.query(Message).delete()
+    db.commit()
+    db.close()
+    resp = client.get("/dashboard")
+    assert "nav-badge" not in resp.text
+
+
+def test_mail_page_shows_unread_row_and_pill(client):
+    db = SessionLocal()
+    account = _account(db, "sales@gnker.com")
+    db.add(Message(
+        account_id=account.id, provider_id="INBOX:1", folder="INBOX",
+        direction=MessageDirection.INCOMING,
+        subject="unread one", sender="a@x", is_read=False, is_deleted=False,
+        received_at=datetime(2026, 11, 28, 14, 0, 0),
+    ))
+    db.commit()
+    db.close()
+    resp = client.get("/mail")
+    assert resp.status_code == 200
+    assert "row-unread" in resp.text
+    assert "badge-unread" in resp.text
+    assert "1 封未读" in resp.text
+    # Message time is stored naive UTC, shown as Shanghai time.
+    assert "22:00" in resp.text
+    assert "14:00" not in resp.text
+
+
+def test_last_sync_shows_shanghai_time(client):
+    db = SessionLocal()
+    account = _account(db, "sales@gnker.com")
+    account.last_sync_at = datetime(2026, 11, 28, 14, 51, 7)  # naive UTC
+    db.add(account)
+    db.commit()
+    db.close()
+    resp = client.get("/mail")
+    assert resp.status_code == 200
+    assert "上次同步 11-28 22:51" in resp.text
+    assert "14:51" not in resp.text
+
+
+def test_shanghai_filter_converts_naive_utc():
+    from app.rendering import _to_shanghai
+
+    assert _to_shanghai(datetime(2026, 11, 28, 14, 51, 7)) == "11-28 22:51"
+    assert _to_shanghai(datetime(2026, 11, 28, 14, 51, 7), "%Y-%m-%d %H:%M") == "2026-11-28 22:51"
+    assert _to_shanghai(None) == ""

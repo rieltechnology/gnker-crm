@@ -40,21 +40,23 @@ a { color: inherit; text-decoration: none; }
 
 .shell { display: flex; min-height: 100vh; }
 
-/* Sidebar — light, icon + text, group titles, active item is a dark pill. */
+/* Sidebar — dark cool tone (deep ink #1e1b4b), the designed counterpoint
+   to the light page: lavender-grey text, indigo active pill, red unread
+   badge. Group titles are small caps in muted lavender. */
 .sidebar {
   width: 240px;
   flex-shrink: 0;
-  background: var(--surface);
-  border-right: 1px solid var(--border);
+  background: var(--ink);
+  color: #c7cbe8;
   display: flex;
   flex-direction: column;
   padding: 24px 16px;
   gap: 8px;
 }
-.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; line-height: 1.3; padding: 0 8px 16px; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; line-height: 1.3; padding: 0 8px 16px; color: #fff; }
 .brand-mark {
   width: 32px; height: 32px; border-radius: 10px; flex-shrink: 0;
-  background: var(--ink); color: #fff;
+  background: var(--accent); color: #fff;
   display: flex; align-items: center; justify-content: center;
   font-size: 18px;
 }
@@ -62,19 +64,28 @@ a { color: inherit; text-decoration: none; }
 .nav-group {
   margin: 16px 12px 6px;
   font-size: 11px; font-weight: 700; letter-spacing: 0.08em;
-  color: var(--muted); text-transform: uppercase;
+  color: #8b90b8; text-transform: uppercase;
 }
 .nav-group:first-child { margin-top: 0; }
 .nav-item {
-  padding: 10px 12px; border-radius: 999px; color: var(--muted);
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; border-radius: 999px; color: #c7cbe8;
   font-size: 14px;
 }
-.nav-item:hover { background: var(--surface-muted); color: var(--text); }
-.nav-item.active { background: var(--ink); color: #fff; font-weight: 600; }
+.nav-item:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.nav-item.active { background: var(--accent); color: #fff; font-weight: 600; }
+/* Unread count on the 邮件 nav item: solid red pill, white figure. */
+.nav-badge {
+  margin-left: auto;
+  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
+  background: var(--danger); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; line-height: 1;
+}
 .sidebar-foot {
   margin-top: auto; padding: 16px 12px 0;
-  color: var(--muted); font-size: 12px;
-  border-top: 1px solid var(--border);
+  color: #8b90b8; font-size: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 /* Main column */
@@ -322,6 +333,18 @@ a { color: inherit; text-decoration: none; }
 .badge-danger { background: var(--danger-soft); color: var(--danger); }
 .badge-ok { background: #dcfce7; color: #15803d; }
 .badge-accent { background: var(--accent-soft); color: var(--accent); }
+/* Solid indigo "未读" badge for mail rows (stronger than badge-accent). */
+.badge-unread { background: var(--accent); color: #fff; }
+
+/* Mail: unread rows are tinted + bold, not just a badge. */
+.table tr.row-unread { background: var(--accent-soft); }
+.table tr.row-unread td { font-weight: 700; }
+/* Red pill for the per-folder "N 封未读" on the mail folder buttons. */
+.unread-pill {
+  display: inline-block; margin-left: 6px; padding: 1px 8px;
+  border-radius: 999px; background: var(--danger); color: #fff;
+  font-size: 11px; font-weight: 700; line-height: 1.6;
+}
 .text-danger { color: #b91c1c; font-weight: 600; }
 .text-muted { color: var(--muted); }
 

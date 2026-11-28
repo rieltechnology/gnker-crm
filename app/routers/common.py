@@ -17,6 +17,7 @@ def page_ctx(request: Request, active: str, **extra):
         "company_name": settings.company_name,
         "active": active,
         "current_user": getattr(request.state, "user", None),
+        "mail_unread_total": getattr(request.state, "mail_unread_total", 0),
     }
     ctx.update(extra)
     return ctx

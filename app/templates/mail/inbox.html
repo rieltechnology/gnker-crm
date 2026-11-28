@@ -26,7 +26,7 @@
   {% if account %}
   <div class="toolbar" style="margin-top: 12px">
     <span class="text-muted">
-      {% if account.last_sync_at %}上次同步 {{ account.last_sync_at.strftime('%m-%d %H:%M') }}{% else %}尚未同步{% endif %}
+      {% if account.last_sync_at %}上次同步 {{ account.last_sync_at | shanghai }}{% else %}尚未同步{% endif %}
       {% if account.last_sync_error %} · <span style="color:#b91c1c">同步出错：{{ account.last_sync_error }}</span>{% endif %}
     </span>
     <form method="post" action="/mail/accounts/{{ account.id }}/sync" style="display:inline">
@@ -36,7 +36,7 @@
   {% endif %}
   <div class="toolbar" style="margin-top: 12px">
     {% for f, label in folders %}
-    <a class="btn {% if folder == f %}btn-primary{% endif %}" href="/mail?account_id={{ account.id }}&folder={{ f }}">{{ label }}{% if counts.get(f) %} ({{ counts[f].total }}){% endif %}{% if counts.get(f) and counts[f].unread %} · {{ counts[f].unread }} 封未读{% endif %}</a>
+    <a class="btn {% if folder == f %}btn-primary{% endif %}" href="/mail?account_id={{ account.id }}&folder={{ f }}">{{ label }}{% if counts.get(f) %} ({{ counts[f].total }}){% endif %}{% if counts.get(f) and counts[f].unread %} <span class="unread-pill">{{ counts[f].unread }} 封未读</span>{% endif %}</a>
     {% endfor %}
   </div>
 </section>
@@ -47,11 +47,11 @@
     <thead><tr><th></th><th>发件人 / 收件人</th><th>主题</th><th>时间</th></tr></thead>
     <tbody>
       {% for m in messages %}
-      <tr {% if not m.is_read %}style="font-weight: 700"{% endif %}>
-        <td>{% if not m.is_read %}<span class="badge badge-accent">未读</span>{% endif %}</td>
+      <tr class="{% if not m.is_read %}row-unread{% endif %}">
+        <td>{% if not m.is_read %}<span class="badge badge-unread">未读</span>{% endif %}</td>
         <td>{{ m.sender if m.direction.value == 'incoming' else m.recipients }}</td>
         <td><a href="/mail/{{ m.id }}">{{ m.subject or "(无主题)" }}</a></td>
-        <td>{{ m.received_at.strftime('%m-%d %H:%M') if m.received_at else "—" }}</td>
+        <td>{{ m.received_at | shanghai if m.received_at else "—" }}</td>
       </tr>
       {% endfor %}
     </tbody>

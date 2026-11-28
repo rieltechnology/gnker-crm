@@ -9,7 +9,7 @@
   <p class="text-muted">
     发件人：{{ message.sender }}<br>
     收件人：{{ message.recipients }}{% if message.cc %}<br>抄送：{{ message.cc }}{% endif %}<br>
-    时间：{{ message.received_at.strftime('%Y-%m-%d %H:%M') if message.received_at else "—" }} · 账号：{{ account.email if account else "—" }}
+    时间：{{ message.received_at | shanghai('%Y-%m-%d %H:%M') if message.received_at else "—" }} · 账号：{{ account.email if account else "—" }}
     {% if message.company_id %} · 已关联公司 <a href="/companies/{{ message.company_id }}">查看</a>{% endif %}
   </p>
   {% if attachments %}
@@ -60,7 +60,7 @@
       <tr {% if t.id == message.id %}style="background: var(--surface-muted)"{% endif %}>
         <td>{{ t.sender }}</td>
         <td><a href="/mail/{{ t.id }}">{{ t.subject or "(无主题)" }}</a></td>
-        <td>{{ t.received_at.strftime('%m-%d %H:%M') if t.received_at else "—" }}</td>
+        <td>{{ t.received_at | shanghai if t.received_at else "—" }}</td>
       </tr>
       {% endfor %}
     </tbody>

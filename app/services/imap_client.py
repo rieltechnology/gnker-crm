@@ -197,24 +197,91 @@ def fetch_message(conn: imaplib.IMAP4, folder: str, uid: int) -> tuple[bytes, se
 
 
 def fetch_all_flags(conn: imaplib.IMAP4, folder: str) -> dict[int, set[str]]:
-    """{uid: flags} for every message in the folder (flags only, cheap)."""
-    typ, _ = conn.select(_quote_mailbox(folder))
+    """{uid: flags} for every message in the folder (flags only, cheap).
+
+    NOTE: a FLAGS-only FETCH carries no literals, so imaplib returns
+    the response lines as plain bytes, not (header, payload) tuples.
+    An earlier version read tuples only and always returned {} on
+    Exmail — the sync then read that as "everything deleted" and
+    mass-marked 270 messages is_deleted (2026-11-28). Both shapes are
+    parsed here, and a non-empty folder that yields no flags raises
+    instead of returning an empty set: an empty set must never mean
+    "all gone".
+    """
+    typ, data = conn.select(_quote_mailbox(folder))
     if typ != "OK":
         raise ImapError(f"打不开文件夹 {folder}")
+    exists = int(data[0]) if data and data[0] and data[0].isdigit() else 0
     typ, data = conn.uid("fetch", "1:*", "(UID FLAGS)")
+    if typ != "OK":
+        raise ImapError(f"读取文件夹 {folder} 的邮件列表失败")
     result: dict[int, set[str]] = {}
-    if typ != "OK" or not data:
-        return result
-    for item in data:
-        if not isinstance(item, tuple):
+    for item in data or []:
+        if isinstance(item, tuple):
+            header = item[0] if isinstance(item[0], bytes) else b""
+        elif isinstance(item, bytes):
+            header = item
+        else:
             continue
-        header = item[0] if isinstance(item[0], bytes) else b""
         m_uid = re.search(rb"UID (\d+)", header)
         m_flags = re.search(rb"FLAGS \(([^)]*)\)", header)
         if m_uid:
             flags = {f.decode("ascii", "replace") for f in m_flags.group(1).split()} if m_flags else set()
             result[int(m_uid.group(1))] = flags
+    if exists > 0 and not result:
+        raise ImapError(
+            f"文件夹 {folder} 有 {exists} 封信，但 FLAGS 拉取返回为空，已跳过删除对账"
+        )
     return result
+
+
+def fetch_message_ids(conn: imaplib.IMAP4, folder: str) -> dict[int, str]:
+    """{uid: Message-ID header} for every message in the folder.
+
+    Used by the one-off deleted-mail repair (2026-11-28): rows whose
+    provider_id is a bare Message-ID have no UID to reconcile with,
+    so they are matched back to the server through this map.
+    """
+    typ, _ = conn.select(_quote_mailbox(folder))
+    if typ != "OK":
+        raise ImapError(f"打不开文件夹 {folder}")
+    typ, data = conn.uid("fetch", "1:*", "(UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+    if typ != "OK":
+        raise ImapError(f"读取文件夹 {folder} 的 Message-ID 失败")
+    result: dict[int, str] = {}
+    for item in data or []:
+        if not isinstance(item, tuple):
+            continue
+        header = item[0] if isinstance(item[0], bytes) else b""
+        payload = item[1] if len(item) > 1 and isinstance(item[1], bytes) else b""
+        m_uid = re.search(rb"UID (\d+)", header)
+        m_mid = re.search(rb"Message-ID:\s*(.+)", payload, re.IGNORECASE)
+        if m_uid and m_mid:
+            result[int(m_uid.group(1))] = m_mid.group(1).decode("utf-8", "replace").strip()
+    return result
+
+
+def find_uid_by_message_id(conn: imaplib.IMAP4, folder: str, message_id: str) -> list[int]:
+    """UIDs whose Message-ID header contains message_id (substring).
+
+    IMAP HEADER search is a substring match. That matters because
+    Exmail rewrites the Message-ID when a message is appended to Sent
+    (it prefixes a token, e.g. ``<4711D834...+<local-id>@gnker.com>``),
+    so the locally generated Message-ID only survives as a substring
+    of the server copy.
+    """
+    typ, _ = conn.select(_quote_mailbox(folder))
+    if typ != "OK":
+        raise ImapError(f"打不开文件夹 {folder}")
+    fragment = (message_id or "").strip().strip("<>")
+    if not fragment:
+        return []
+    quoted = '"' + fragment.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    typ, data = conn.uid("search", None, "HEADER", "Message-ID", quoted)
+    if typ != "OK" or not data or not data[0]:
+        return []
+    raw = data[0].decode("ascii", "replace").split() if data and data[0] else []
+    return [int(x) for x in raw if x.isdigit()]
 
 
 def mark_seen(conn: imaplib.IMAP4, folder: str, uid: int, seen: bool) -> None:

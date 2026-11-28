@@ -327,6 +327,7 @@ def sync_imap_account(db: Session, account: MailAccount) -> dict:
     creds = get_credentials(account)
     if not creds:
         raise imap_client.ImapError("账号没有保存的 IMAP 凭据，请重新连接")
+    warnings: list[str] = []
     folders = imap_client.pick_folders(imap_client.list_folders(creds))
     conn = imap_client.open_connection(creds)
     try:
@@ -361,8 +362,18 @@ def sync_imap_account(db: Session, account: MailAccount) -> dict:
                 )
             if new_uids:
                 saved["last_uid"] = max(new_uids)
-            # Flags refresh + provider-side deletions.
-            flags_by_uid = imap_client.fetch_all_flags(conn, folder)
+            # Flags refresh + provider-side deletions. A failed flags
+            # fetch must NEVER read as "everything deleted": skip this
+            # folder's delete reconciliation, warn, and let the next
+            # cycle retry. (2026-11-28: fetch_all_flags returned {} on
+            # Exmail and mass-marked 270 messages deleted.)
+            try:
+                flags_by_uid = imap_client.fetch_all_flags(conn, folder)
+            except imap_client.ImapError as e:
+                warning = f"{account.email} {folder}：删除对账已跳过（{e}）"
+                warnings.append(warning)
+                print(f"[worker] {warning}", flush=True)
+                continue
             local = (
                 db.query(Message)
                 .filter(
@@ -397,7 +408,7 @@ def sync_imap_account(db: Session, account: MailAccount) -> dict:
             conn.logout()
         except Exception:
             pass
-    return {"ok": True}
+    return {"ok": True, "warnings": warnings}
 
 
 # ---- Dispatcher + provider write-back ----
