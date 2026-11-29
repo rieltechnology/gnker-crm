@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+
+{% block title %}{{ pi.pi_number }} · {{ app_name }}{% endblock %}
+{% block page_title %}形式发票详情{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="detail-head">
+    <h1>{{ pi.pi_number }}</h1>
+    <span class="badge">PROFORMA INVOICE</span>
+    <span class="spacer" style="flex:1"></span>
+    <a class="btn btn-primary" href="/sales-docs/pi/{{ pi.id }}/pdf">下载 PDF</a>
+    {% if pi.quote_id %}<a class="btn" href="/quotes/{{ pi.quote_id }}">来源报价单 {{ snapshot.quote_number }}</a>{% endif %}
+  </div>
+  <p class="hint" style="margin-top:12px">开具日期 {{ pi.created_at | shanghai('%Y-%m-%d %H:%M') if pi.created_at else "—" }} · 内容已冻结，来源报价单再改也不会影响这张形式发票。</p>
+  <dl class="kv" style="margin-top:16px">
+    <dt>买方</dt><dd>{{ buyer.company or "—" }}{% if buyer.person %}（{{ buyer.person }}）{% endif %}</dd>
+    <dt>买方邮箱 / 电话</dt><dd>{{ buyer.email or "—" }} / {{ buyer.phone or "—" }}</dd>
+    <dt>买方地址</dt><dd>{{ buyer.address or "—" }}</dd>
+    <dt>国家 / 网站</dt><dd>{{ buyer.country or "—" }} / {{ buyer.website or "—" }}</dd>
+    <dt>Incoterms</dt><dd>{{ snapshot.incoterms or "—" }}</dd>
+    <dt>付款方式</dt><dd>{{ snapshot.payment_terms or "—" }}</dd>
+    <dt>交货期</dt><dd>{{ snapshot.lead_time or "—" }}</dd>
+    <dt>装运港 / 目的港</dt><dd>{{ snapshot.port_of_loading or "—" }} / {{ snapshot.destination_port or "—" }}</dd>
+    <dt>MOQ</dt><dd>{{ snapshot.moq if snapshot.moq is not none else "—" }}</dd>
+    <dt>卖方银行</dt><dd>{% if bank.name %}{{ bank.name }} · {{ bank.beneficiary }} · {{ bank.swift }}（{{ bank.currency }}）{% else %}—{% endif %}</dd>
+  </dl>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>货物明细</h2><span class="card-hint">合计 {{ money(totals.grand_total, snapshot.currency) if totals.grand_total is not none else "—" }}</span></div>
+  {% if lines %}
+  <table class="table">
+    <thead><tr><th>#</th><th>SKU</th><th>描述</th><th>单位</th><th>数量</th><th>单价</th><th>金额</th></tr></thead>
+    <tbody>
+      {% for line in lines %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td>{{ line.sku or "" }}</td>
+        <td><strong>{{ line.description }}</strong>{% if line.hs_code %} <span class="card-hint">HS {{ line.hs_code }}</span>{% endif %}{% if line.packing %} <span class="card-hint">{{ line.packing }}</span>{% endif %}</td>
+        <td>{{ line.unit or "" }}</td>
+        <td>{{ line.quantity }}</td>
+        <td>{{ money(line.unit_price, snapshot.currency) }}</td>
+        <td>{{ money(line.amount, snapshot.currency) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">没有明细行，总额使用表头金额{% if snapshot.header_amount is not none %}（{{ money(snapshot.header_amount, snapshot.currency) }}）{% endif %}。</p>
+  {% endif %}
+  <dl class="kv" style="margin-top:16px">
+    <dt>小计</dt><dd>{{ money(totals.subtotal, snapshot.currency) if totals.subtotal is not none else "—" }}</dd>
+    {% if snapshot.setup_fee %}<dt>制版费</dt><dd>{{ money(snapshot.setup_fee, snapshot.currency) }}</dd>{% endif %}
+    {% if snapshot.discount %}<dt>折扣</dt><dd>-{{ money(snapshot.discount, snapshot.currency) }}</dd>{% endif %}
+    {% if snapshot.freight %}<dt>运费</dt><dd>{{ money(snapshot.freight, snapshot.currency) }}</dd>{% endif %}
+    <dt>总计</dt><dd><strong>{{ money(totals.grand_total, snapshot.currency) if totals.grand_total is not none else "—" }}</strong></dd>
+  </dl>
+</section>
+{% endblock %}

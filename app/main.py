@@ -28,6 +28,7 @@ from app.rendering import templates
 from app.routers import (
     auth,
     companies,
+    documents,
     exports,
     inquiries,
     links,
@@ -134,6 +135,7 @@ for module in (
     people,
     opportunities,
     quotes,
+    documents,
     samples,
     tasks,
     links,

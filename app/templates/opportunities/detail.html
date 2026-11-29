@@ -41,13 +41,14 @@
     <div class="card-head"><h2>报价（{{ opportunity.quotes | length }}）</h2><a class="btn btn-sm" href="/quotes/new?opportunity_id={{ opportunity.id }}">+ 新建报价</a></div>
     {% if opportunity.quotes %}
     <table class="table">
-      <thead><tr><th>编号</th><th>金额</th><th>有效期</th></tr></thead>
+      <thead><tr><th>编号</th><th>金额</th><th>有效期</th><th>单据</th></tr></thead>
       <tbody>
         {% for q in opportunity.quotes %}
         <tr>
           <td><strong>{{ q.quote_number }}</strong></td>
           <td>{% if q.amount is not none %}{{ q.currency }} {{ "%.2f"|format(q.amount) }}{% else %}—{% endif %}</td>
           <td>{{ q.valid_until or "—" }}</td>
+          <td><a class="btn-ghost" href="/quotes/{{ q.id }}">开形式发票 / 销售合同 →</a></td>
         </tr>
         {% endfor %}
       </tbody>

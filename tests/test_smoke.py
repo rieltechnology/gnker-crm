@@ -25,10 +25,10 @@ def test_dashboard_page_renders(client):
 
 
 def test_sidebar_nav_items_all_have_line_icons(client):
-    # Every nav link (admin sees all 21, incl. 用户管理 and the new
-    # WhatsApp entry) carries one inline SVG line icon. (The mail
-    # unread badge is covered in test_mail.py; it renders only when
-    # unread messages exist.)
+    # Every nav link (admin sees all 22, incl. 用户管理, the WhatsApp
+    # entry and the new 形式发票 / 合同 entry) carries one inline SVG
+    # line icon. (The mail unread badge is covered in test_mail.py;
+    # it renders only when unread messages exist.)
     resp = client.get("/dashboard")
     assert resp.status_code == 200
-    assert resp.text.count('class="nav-icon"') == 21
+    assert resp.text.count('class="nav-icon"') == 22

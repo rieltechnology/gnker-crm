@@ -180,12 +180,35 @@ _seal_tried = False
 
 
 def _find_cjk_font() -> str | None:
+    """Locate a CJK font file. ``CJK_FONT_PATH`` (env) wins — it lets a
+    dev box point at a downloaded wqy-microhei without touching code.
+    Otherwise the server's wqy-microhei, then a Noto Sans CJK glob."""
+    import os
+
+    override = os.environ.get("CJK_FONT_PATH")
+    if override:
+        try:
+            with open(override, "rb"):
+                return override
+        except OSError:
+            pass
     for path in _FONT_CANDIDATES:
         try:
             with open(path, "rb"):
                 return path
         except OSError:
             continue
+    # Fallback for environments without wqy-microhei (e.g. a dev VM).
+    # NOTE: ReportLab's TTFont only supports TrueType (glyf) outlines.
+    # The Noto Sans CJK .ttc files use PostScript (CFF) outlines, so
+    # registration of this fallback FAILS and _register_fonts falls
+    # back to Helvetica (Chinese glyphs are then dropped, not rendered).
+    # A dev box that needs real Chinese rendering should set
+    # CJK_FONT_PATH to a TrueType-outlined CJK font (e.g. wqy-microhei).
+    for path in glob.glob(
+        "/usr/share/fonts/**/NotoSansCJK-Regular.ttc", recursive=True
+    ):
+        return path
     for path in glob.glob("/usr/share/fonts/**/wqy-microhei.ttc", recursive=True):
         return path
     return None
@@ -302,8 +325,13 @@ def _seal_text_font(size_px):
     return ImageFont.load_default()
 
 
-def _sealed_issued_by_png(quote_number, seal_bytes, company_name, col_width_mm, line_rgb=(27, 54, 93), dpi=200):
+def _sealed_issued_by_png(quote_number, seal_bytes, company_name, col_width_mm, line_rgb=(27, 54, 93), dpi=200, prefix="Issued By: "):
     """Burn the Issued By line + e-seal + quote-number watermark into ONE raster image.
+
+    ``prefix`` is the label before the company name ("Issued By: " on
+    quotations; the sales contract passes "Seller: "). The watermark
+    text is the document number passed as ``quote_number`` (a PI or
+    contract number when reused for those documents).
 
     White canvas, ``col_width_mm`` wide and ~30 mm tall (28 mm seal +
     margin) at ~200 DPI. The company-name line is drawn first, then the
@@ -327,7 +355,7 @@ def _sealed_issued_by_png(quote_number, seal_bytes, company_name, col_width_mm, 
 
     # 1. Company-name line, bold ~10 pt; shrink it (never below 7 pt)
     # if it is wider than the block.
-    text = f"Issued By: {company_name}"
+    text = f"{prefix}{company_name}"
     min_px = round(7 * dpi / 72)
     font_px = round(10 * dpi / 72)
     font = _seal_text_font(font_px)
@@ -459,6 +487,50 @@ def _resolve_image_bytes(value, settings) -> bytes | None:
     return None
 
 
+def _sku_cell(sku, col_width_pt, font, st_cell):
+    """SKU cell: never break a word in the middle.
+
+    The SKU column is only 24 mm wide, so a long model code has to
+    wrap. Measure with the real font: if it fits, print it as-is;
+    otherwise break only after hyphens (the hyphen stays at the end
+    of the line). If one hyphen segment is still too wide, shrink
+    that cell's font one step at a time, down to 7 pt.
+    splitLongWords=0 guarantees no mid-word break in any case.
+    Shared by the quote PDF (template A) and the sales contract.
+    """
+    text = (sku or "").strip()
+    if not text:
+        return Paragraph("", st_cell)
+    # Items table cell padding: LEFTPADDING 5 + RIGHTPADDING 5.
+    avail = col_width_pt - 10
+    parts = text.split("-")
+    chunks = [p + "-" for p in parts[:-1]] + [parts[-1]]
+    size = 9.5
+    while size > 7.0 and any(
+        pdfmetrics.stringWidth(c, font, size) > avail for c in chunks
+    ):
+        size = round(size - 0.5, 1)
+    lines: list[str] = []
+    cur = ""
+    for ch in chunks:
+        trial = cur + ch
+        if not cur or pdfmetrics.stringWidth(trial, font, size) <= avail:
+            cur = trial
+        else:
+            lines.append(cur)
+            cur = ch
+    if cur:
+        lines.append(cur)
+    style = ParagraphStyle(
+        "cell-sku",
+        parent=st_cell,
+        fontSize=size,
+        leading=max(10.0, size * 13.0 / 9.5),
+        splitLongWords=0,
+    )
+    return Paragraph("<br/>".join(_esc(l) for l in lines), style)
+
+
 class _PlaceholderBox(Flowable):
     """A minimal grey box for a line with no product image."""
 
@@ -527,12 +599,15 @@ def _thumb_flowable(data: bytes | None, size_mm: float = 13, fill=None):
     return _PlaceholderBox(size_mm, fill=fill)
 
 
-def _numbered_canvas_factory(settings, font: str, quote_number: str):
+def _numbered_canvas_factory(settings, font: str, quote_number: str, doc_label: str = "Quote No."):
     """A canvas that stamps a footer on every page. The total page count
     is only known at save time, so pages are buffered and the footer is
     drawn on a second pass. The footer is only the quote number +
     company name on the left and Page X of Y on the right — the seller
-    contact block is NOT repeated at the page bottom."""
+    contact block is NOT repeated at the page bottom.
+
+    ``doc_label`` lets the proforma invoice / sales contract reuse this
+    canvas ("PI No." / "Contract No.")."""
 
     class NumberedCanvas(_canvas.Canvas):
         def __init__(self, *args, **kwargs):
@@ -558,7 +633,7 @@ def _numbered_canvas_factory(settings, font: str, quote_number: str):
             self.line(20 * mm, 15 * mm, A4[0] - 20 * mm, 15 * mm)
             self.setFont(font, 8)
             self.setFillColor(_A["muted"])
-            left = f"Quote No. {quote_number} | {settings.company_name}"
+            left = f"{doc_label} {quote_number} | {settings.company_name}"
             self.drawString(20 * mm, 11 * mm, left)
             self.drawRightString(
                 A4[0] - 20 * mm, 11 * mm, f"Page {self._pageNumber} of {total}"
@@ -596,18 +671,35 @@ def build_quote_pdf(
     buyer_email: str = "",
     buyer_phone: str = "",
     buyer_address: str = "",
+    doc_title: str = "QUOTATION",
+    doc_label: str = "Quote No.",
+    doc_number: str | None = None,
+    doc_date=None,
+    doc_date_label: str = "Quote Date",
 ) -> bytes:
     """Render the quote PDF in the quote's selected template.
 
     `quote` must have lines/opportunity loaded. Amounts always come from
     the database; nothing is invented here. Unknown/empty template values
     render as template A.
+
+    The ``doc_*`` overrides let the proforma invoice reuse this renderer
+    (doc_title="PROFORMA INVOICE", doc_label="PI No.", doc_number=the PI
+    number, doc_date=the PI issue date): the title, the number line, the
+    footer and the seal watermark all follow the document number, while
+    the layout, buyer block, items table, cost summary and bank block
+    stay template A. Defaults reproduce the plain quotation.
     """
     template = (getattr(quote, "template", None) or "A").strip().upper()
     if template not in ("A", "B"):
         template = "A"
     T = _A if template == "A" else _B
     currency = (getattr(quote, "currency", None) or "USD").strip().upper() or "USD"
+    # The document number shown everywhere (title, header, footer, seal
+    # watermark). Defaults to the quote's own number.
+    number = (doc_number or getattr(quote, "quote_number", "") or "").strip()
+    if doc_date is None:
+        doc_date = getattr(quote, "created_at", None)
 
     font = _register_fonts()
     bold = FONT_BOLD if font == FONT_NAME else "Helvetica-Bold"
@@ -620,7 +712,7 @@ def build_quote_pdf(
         rightMargin=20 * mm,
         topMargin=16 * mm,
         bottomMargin=18 * mm,
-        title=f"Quotation {quote.quote_number}",
+        title=f"{doc_title} {number}",
     )
 
     st_title = ParagraphStyle("title", fontName=bold, fontSize=24, leading=28, textColor=T["primary"], alignment=2)
@@ -679,12 +771,12 @@ def build_quote_pdf(
         ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
     ]))
     title_paras = [
-        Paragraph("QUOTATION", st_title),
-        Paragraph(f"Quote No. {_esc(quote.quote_number)}", st_meta),
+        Paragraph(_esc(doc_title), st_title),
+        Paragraph(f"{_esc(doc_label)} {_esc(number)}", st_meta),
     ]
-    quote_date = _fmt_date(getattr(quote, "created_at", None))
+    quote_date = _fmt_date(doc_date)
     if quote_date:
-        title_paras.append(Paragraph(f"Quote Date: {quote_date}", st_meta))
+        title_paras.append(Paragraph(f"{_esc(doc_date_label)}: {quote_date}", st_meta))
     valid_until = _fmt_date(getattr(quote, "valid_until", None))
     if valid_until:
         title_paras.append(Paragraph(f"Valid Until: {valid_until}", st_meta))
@@ -792,47 +884,6 @@ def build_quote_pdf(
         product = getattr(line, "product", None)
         return (getattr(product, "sku", "") or "").strip() if product else ""
 
-    def _sku_cell(sku, col_width_pt):
-        """SKU cell for template A: never break a word in the middle.
-
-        The SKU column is only 24 mm wide, so a long model code has to
-        wrap. Measure with the real font: if it fits, print it as-is;
-        otherwise break only after hyphens (the hyphen stays at the end
-        of the line). If one hyphen segment is still too wide, shrink
-        that cell's font one step at a time, down to 7 pt.
-        splitLongWords=0 guarantees no mid-word break in any case.
-        """
-        text = (sku or "").strip()
-        if not text:
-            return Paragraph("", st_cell)
-        # Items table cell padding: LEFTPADDING 5 + RIGHTPADDING 5.
-        avail = col_width_pt - 10
-        parts = text.split("-")
-        chunks = [p + "-" for p in parts[:-1]] + [parts[-1]]
-        size = 9.5
-        while size > 7.0 and any(
-            pdfmetrics.stringWidth(c, font, size) > avail for c in chunks
-        ):
-            size = round(size - 0.5, 1)
-        lines: list[str] = []
-        cur = ""
-        for ch in chunks:
-            trial = cur + ch
-            if not cur or pdfmetrics.stringWidth(trial, font, size) <= avail:
-                cur = trial
-            else:
-                lines.append(cur)
-                cur = ch
-        if cur:
-            lines.append(cur)
-        style = ParagraphStyle(
-            "cell-sku",
-            parent=st_cell,
-            fontSize=size,
-            leading=max(10.0, size * 13.0 / 9.5),
-            splitLongWords=0,
-        )
-        return Paragraph("<br/>".join(_esc(l) for l in lines), style)
 
     def _line_image(line):
         return _resolve_image_bytes(getattr(line, "image", "") or "", settings)
@@ -884,7 +935,7 @@ def build_quote_pdf(
                 if show_thumb:
                     row.append(_thumb_flowable(thumb_data[i - 1], fill=T["light"]))
                 row += [
-                    _sku_cell(_line_sku(line), sku_w),
+                    _sku_cell(_line_sku(line), sku_w, font, st_cell),
                     desc_cell,
                     Paragraph(_esc(_line_unit(line)), st_cell_c),
                     Paragraph(str(line.quantity), st_cell_r),
@@ -1122,7 +1173,7 @@ def build_quote_pdf(
                 round(primary.blue * 255),
             )
             png = _sealed_issued_by_png(
-                quote.quote_number,
+                number,
                 seal_bytes,
                 settings.company_name,
                 col_mm,
@@ -1185,6 +1236,8 @@ def build_quote_pdf(
 
     doc.build(
         story,
-        canvasmaker=_numbered_canvas_factory(settings, font, quote.quote_number),
+        canvasmaker=_numbered_canvas_factory(
+            settings, font, number, doc_label=doc_label
+        ),
     )
     return buf.getvalue()

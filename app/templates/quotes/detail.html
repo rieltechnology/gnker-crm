@@ -36,6 +36,47 @@
 </section>
 
 <section class="card">
+  <div class="card-head"><h2>形式发票 / 销售合同</h2><span class="card-hint">从这张报价单生成，内容冻结，报价单再改也不影响已开的单据</span></div>
+  <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:flex-end">
+    <form method="post" action="/quotes/{{ quote.id }}/generate-pi" style="display:flex; gap:8px; align-items:flex-end">
+      <button class="btn btn-primary" type="submit">生成形式发票</button>
+      <span class="hint">按当前报价单内容冻结生成，编号自动编 PI-年份-序号。</span>
+    </form>
+    <form method="post" action="/quotes/{{ quote.id }}/generate-contract" style="display:flex; gap:8px; align-items:flex-end">
+      <div class="field" style="margin:0">
+        <label>签订日期</label>
+        <input type="date" name="sign_date" value="{{ today }}">
+      </div>
+      <button class="btn btn-primary" type="submit">生成销售合同</button>
+      <span class="hint">中英双语，签订日期默认当天，可改。</span>
+    </form>
+  </div>
+  {% if proforma_invoices or sales_contracts %}
+  <table class="table" style="margin-top:16px">
+    <thead><tr><th>单据</th><th>编号</th><th>签订 / 开具日期</th><th></th></tr></thead>
+    <tbody>
+      {% for pi in proforma_invoices %}
+      <tr>
+        <td>形式发票</td>
+        <td><a href="/sales-docs/pi/{{ pi.id }}"><strong>{{ pi.pi_number }}</strong></a></td>
+        <td>{{ pi.created_at | shanghai('%Y-%m-%d') if pi.created_at else "—" }}</td>
+        <td><a class="btn-ghost" href="/sales-docs/pi/{{ pi.id }}/pdf">PDF</a></td>
+      </tr>
+      {% endfor %}
+      {% for c in sales_contracts %}
+      <tr>
+        <td>销售合同</td>
+        <td><a href="/sales-docs/contracts/{{ c.id }}"><strong>{{ c.contract_number }}</strong></a></td>
+        <td>{{ c.sign_date or "—" }}</td>
+        <td><a class="btn-ghost" href="/sales-docs/contracts/{{ c.id }}/pdf">PDF</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+
+<section class="card">
   <div class="card-head"><h2>报价明细</h2><span class="card-hint">合计 {{ money(quote.total, quote.currency) }}</span></div>
   {% if quote.lines %}
   <table class="table">

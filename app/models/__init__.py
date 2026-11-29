@@ -2,6 +2,11 @@
 
 from app.models.company import Company  # noqa: F401
 from app.models.document import Document  # noqa: F401
+from app.models.documents import (  # noqa: F401
+    DocSequence,
+    ProformaInvoice,
+    SalesContract,
+)
 from app.models.external_link import ExternalLinkPlatform  # noqa: F401
 from app.models.mail import MailAccount, MailProvider, Message, MessageDirection  # noqa: F401
 from app.models.whatsapp import (  # noqa: F401
@@ -37,6 +42,9 @@ __all__ = [
     "Opportunity",
     "Quote",
     "QuoteLineItem",
+    "ProformaInvoice",
+    "SalesContract",
+    "DocSequence",
     "Product",
     "Note",
     "NoteType",

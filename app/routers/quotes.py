@@ -18,6 +18,7 @@ from app.database import get_db
 from app.models import Company, Opportunity, Product, Quote, QuoteLineItem
 from app.rendering import templates
 from app.routers.common import page_ctx, parse_date, parse_decimal, parse_int
+from app.services.documents import quote_documents
 from app.services.quote_pdf import build_quote_pdf
 
 router = APIRouter(tags=["quotes"])
@@ -367,6 +368,7 @@ def detail_page(request: Request, quote_id: int, db: Session = Depends(get_db)):
     products = db.query(Product).order_by(Product.name.asc()).all()
     opp = db.get(Opportunity, quote.opportunity_id)
     company_name = companies.get(opp.company_id, "") if opp else ""
+    docs = quote_documents(db, quote.id)
     return templates.TemplateResponse(
         request,
         "quotes/detail.html",
@@ -378,6 +380,9 @@ def detail_page(request: Request, quote_id: int, db: Session = Depends(get_db)):
             company_name=company_name,
             products=products,
             days_left=_days_left(quote),
+            today=date.today().isoformat(),
+            proforma_invoices=docs["proforma_invoices"],
+            sales_contracts=docs["sales_contracts"],
         ),
     )
 

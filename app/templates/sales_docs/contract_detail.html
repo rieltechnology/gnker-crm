@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block title %}{{ contract.contract_number }} · {{ app_name }}{% endblock %}
+{% block page_title %}销售合同详情{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="detail-head">
+    <h1>{{ contract.contract_number }}</h1>
+    <span class="badge">SALES CONTRACT / 销售合同</span>
+    <span class="spacer" style="flex:1"></span>
+    <a class="btn btn-primary" href="/sales-docs/contracts/{{ contract.id }}/pdf">下载 PDF</a>
+    {% if contract.quote_id %}<a class="btn" href="/quotes/{{ contract.quote_id }}">来源报价单 {{ snapshot.quote_number }}</a>{% endif %}
+  </div>
+  <p class="hint" style="margin-top:12px">签订日期 {{ contract.sign_date or "—" }} · 签订地点 {{ snapshot.sign_place or "Hong Kong" }} · 条款已冻结在合同里，来源报价单再改也不会影响这份合同。</p>
+  <dl class="kv" style="margin-top:16px">
+    <dt>卖方</dt><dd>{{ seller.name or "—" }}</dd>
+    <dt>卖方地址</dt><dd>{{ seller.address or "—" }}</dd>
+    <dt>买方</dt><dd>{{ buyer.company or "—" }}{% if buyer.person %}（{{ buyer.person }}）{% endif %}</dd>
+    <dt>买方邮箱 / 电话</dt><dd>{{ buyer.email or "—" }} / {{ buyer.phone or "—" }}</dd>
+    <dt>买方地址</dt><dd>{{ buyer.address or "—" }}</dd>
+    <dt>国家</dt><dd>{{ buyer.country or "—" }}</dd>
+    <dt>Incoterms</dt><dd>{{ snapshot.incoterms or "—" }}</dd>
+    <dt>付款方式</dt><dd>{{ snapshot.payment_terms or "—" }}</dd>
+    <dt>交货期</dt><dd>{{ snapshot.lead_time or "—" }}</dd>
+    <dt>装运港 / 目的港</dt><dd>{{ snapshot.port_of_loading or "—" }} / {{ snapshot.destination_port or "—" }}</dd>
+  </dl>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>货物明细</h2><span class="card-hint">合计 {{ money(totals.grand_total, snapshot.currency) if totals.grand_total is not none else "—" }}</span></div>
+  {% if lines %}
+  <table class="table">
+    <thead><tr><th>#</th><th>SKU</th><th>描述</th><th>单位</th><th>数量</th><th>单价</th><th>金额</th></tr></thead>
+    <tbody>
+      {% for line in lines %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td>{{ line.sku or "" }}</td>
+        <td><strong>{{ line.description }}</strong>{% if line.hs_code %} <span class="card-hint">HS {{ line.hs_code }}</span>{% endif %}{% if line.packing %} <span class="card-hint">{{ line.packing }}</span>{% endif %}</td>
+        <td>{{ line.unit or "" }}</td>
+        <td>{{ line.quantity }}</td>
+        <td>{{ money(line.unit_price, snapshot.currency) }}</td>
+        <td>{{ money(line.amount, snapshot.currency) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">没有明细行，总额使用表头金额{% if snapshot.header_amount is not none %}（{{ money(snapshot.header_amount, snapshot.currency) }}）{% endif %}。</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>条款与条件（中英对照）</h2></div>
+  {% if clauses %}
+  <ol style="margin:0; padding-left:20px">
+    {% for clause in clauses %}
+    <li style="margin-bottom:12px">
+      <strong>{{ clause.title_en }}{% if clause.title_zh %} {{ clause.title_zh }}{% endif %}</strong>
+      <p style="margin:4px 0">{{ clause.body_en }}</p>
+      <p style="margin:4px 0">{{ clause.body_zh }}</p>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="empty">无条款。</p>
+  {% endif %}
+</section>
+{% endblock %}
