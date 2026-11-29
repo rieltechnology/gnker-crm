@@ -457,12 +457,17 @@ def test_opening_conversation_marks_read_and_badge(client):
     _post_webhook(client, _inbound_payload())
     resp = client.get("/dashboard")
     assert resp.status_code == 200
-    assert "nav-badge" in resp.text
+    # The WhatsApp badge itself (not just any nav-badge): the unread
+    # incoming message must count toward the sidebar total.
+    assert '<span>WhatsApp</span> <span class="nav-badge">1</span>' in resp.text
     resp = client.get("/whatsapp/1/8613800000000")
     assert resp.status_code == 200
     db = SessionLocal()
     assert db.query(WhatsappMessage).first().is_read is True
     db.close()
+    # After opening, the badge is gone.
+    resp = client.get("/dashboard")
+    assert '<span>WhatsApp</span> <span class="nav-badge">' not in resp.text
 
 
 # ---- Sending ----
@@ -1021,7 +1026,11 @@ def test_migration_upgrade_downgrade_upgrade(tmp_path, monkeypatch):
     assert "whatsapp_templates" in tables
     assert "whatsapp_webhook_events" in tables
 
-    command.downgrade(cfg, "-1")
+    # Downgrade to the revision BEFORE the WhatsApp migration — NOT
+    # "-1": another migration may sit on top of it (f69ba8dc9e3b did
+    # from 2026-11-29), and "-1" from head would then stop one short
+    # and leave the WhatsApp tables in place.
+    command.downgrade(cfg, "d8f3a1c5e907")
     insp = inspect(__import__("sqlalchemy").create_engine(f"sqlite:///{db_file}"))
     tables = set(insp.get_table_names())
     assert "whatsapp_accounts" not in tables

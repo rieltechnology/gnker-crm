@@ -23,6 +23,7 @@ from app.api import dashboard as dashboard_api
 from app.config import settings as app_settings
 from app.database import SessionLocal
 from app.models import Message, WhatsappMessage
+from app.models.mail import MessageDirection
 from app.rendering import templates
 from app.routers import (
     auth,
@@ -86,11 +87,16 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 request.state.mail_unread_total = 0
             # Total unread WhatsApp messages, for the sidebar badge.
             # Same best-effort pattern as the mail badge above.
+            # Compare with the enum MEMBER, not the string "incoming":
+            # the Postgres enum labels are the member names (INCOMING),
+            # so a raw "incoming" string matches nothing on Postgres
+            # (SQLite stores the value, which is why tests did not
+            # catch this — the badge stayed empty on the live server).
             try:
                 request.state.whatsapp_unread_total = (
                     db.query(WhatsappMessage)
                     .filter(
-                        WhatsappMessage.direction == "incoming",
+                        WhatsappMessage.direction == MessageDirection.INCOMING,
                         WhatsappMessage.is_read == False,  # noqa: E712
                     )
                     .count()
