@@ -124,7 +124,15 @@
       </div>
       <div class="wa-emoji-panel" id="emoji-panel">{% for e in ['😀','😁','😂','🤣','😊','😍','😘','😎','🤔','😅','😢','😭','😡','👍','👎','🙏','👏','👋','🤝','💪','🎉','🎊','❤️','💛','💚','💙','💜','🧡','🖤','🤍','✨','⭐','🔥','💯','✅','❌','❓','❗','💡','📦','🚚','💰','📅','🕐','👀','🙌','🤗','😉','😌','😴','🤯','🥳','😇','🤠'] %}<button type="button" data-emoji="{{ e }}">{{ e }}</button>{% endfor %}</div>
     </div>
-    <p><button class="btn btn-primary" type="submit" {% if not window_open %}disabled{% endif %}>发送</button></p>
+    <p>
+      {% if agnes_enabled %}
+      <button class="btn" type="button" id="ai-reply-btn" {% if not window_open %}disabled{% endif %}>✨ AI 起草回复</button>
+      {% else %}
+      <button class="btn" type="button" disabled title="未配置 Agnes API Key">✨ AI 起草回复</button>
+      <span class="text-muted">AI 未配置（需设置 AGNES_API_KEY）</span>
+      {% endif %}
+      <button class="btn btn-primary" type="submit" {% if not window_open %}disabled{% endif %}>发送</button>
+    </p>
   </form>
   <hr>
   <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/send">
@@ -140,6 +148,18 @@
       <input type="hidden" name="template_language" id="template-lang" value="en_US">
     </div>
     <div class="text-muted" id="template-preview" style="white-space: pre-wrap; margin-bottom: 8px"></div>
+    <div style="margin-bottom: 8px">
+      {% if agnes_enabled %}
+      <button class="btn" type="button" id="ai-template-btn">✨ AI 起草模板正文</button>
+      {% else %}
+      <button class="btn" type="button" disabled title="未配置 Agnes API Key">✨ AI 起草模板正文</button>
+      <span class="text-muted">AI 未配置（需设置 AGNES_API_KEY）</span>
+      {% endif %}
+    </div>
+    <div class="field" id="ai-template-wrap" style="display:none">
+      <label>AI 起草的模板正文（可编辑；复制后到「模板管理」新建模板提交 Meta 审核）</label>
+      <textarea id="ai-template-draft" rows="4" style="width:100%"></textarea>
+    </div>
     <div class="wa-consent" id="marketing-consent">
       ⚠️ 这是营销类模板，按 WhatsApp 规则需要客户事先同意接收营销消息。
       <label style="display:block; margin-top:6px"><input type="checkbox" name="marketing_consent" value="on"> 已获得客户事先同意接收营销消息</label>
@@ -156,8 +176,44 @@
 {% endblock %}
 
 {% block scripts %}
+{% if agnes_enabled %}<script src="{{ static_url('js/agnes.js') }}"></script>{% endif %}
 <script>
 (function () {
+  {% if agnes_enabled %}
+  var aiPayload = { account_id: {{ account.id }}, wa_id: "{{ wa_id }}" };
+  var replyBtn = document.getElementById("ai-reply-btn");
+  var msgBody = document.getElementById("msg-body");
+  if (replyBtn && msgBody) {
+    replyBtn.addEventListener("click", function () {
+      window.Agnes.setBusy(replyBtn, true);
+      window.Agnes.draft("/api/ai/whatsapp-reply", aiPayload)
+        .then(function (draft) {
+          msgBody.value = draft;
+          window.Agnes.markAi(msgBody);
+          msgBody.focus();
+        })
+        .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
+        .finally(function () { window.Agnes.setBusy(replyBtn, false, "✨ AI 起草回复"); });
+    });
+  }
+  var tplBtn = document.getElementById("ai-template-btn");
+  var tplWrap = document.getElementById("ai-template-wrap");
+  var tplDraft = document.getElementById("ai-template-draft");
+  if (tplBtn && tplWrap && tplDraft) {
+    tplBtn.addEventListener("click", function () {
+      window.Agnes.setBusy(tplBtn, true);
+      window.Agnes.draft("/api/ai/template-wording", aiPayload)
+        .then(function (draft) {
+          tplDraft.value = draft;
+          tplWrap.style.display = "block";
+          window.Agnes.markAi(tplDraft);
+          tplDraft.focus();
+        })
+        .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
+        .finally(function () { window.Agnes.setBusy(tplBtn, false, "✨ AI 起草模板正文"); });
+    });
+  }
+  {% endif %}
   var bodies = {{ template_bodies | tojson }};
   var sel = document.getElementById("template-select");
   var lang = document.getElementById("template-lang");

@@ -108,6 +108,16 @@ class Settings:
     whatsapp_verify_token: str = _get("WHATSAPP_VERIFY_TOKEN", "")
     whatsapp_app_secret: str = _get("WHATSAPP_APP_SECRET", "")
 
+    # Agnes AI (free, OpenAI-compatible). The API key reuses the
+    # existing Twenty-CRM Agnes key and lives only in the deployment
+    # .env — never in the repo. When empty, the AI buttons are disabled
+    # with a hint and the /api/ai/* endpoints answer 503.
+    agnes_api_key: str = _get("AGNES_API_KEY", "")
+    agnes_api_base: str = _get(
+        "AGNES_API_BASE", "https://apihub.agnes-ai.com/v1"
+    )
+    agnes_model: str = _get("AGNES_MODEL", "agnes-3.0-flash")
+
     # Demo seed is off by default; see seed_demo.py.
     seed_demo: bool = _get("SEED_DEMO", "false").lower() in ("1", "true", "yes")
 

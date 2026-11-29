@@ -133,7 +133,7 @@
                 </select>
               </td>
               <td><input type="text" name="line_sku" style="width:90px" value="{{ line.sku }}"></td>
-              <td><input type="text" name="line_description" value="{{ line.description }}"></td>
+              <td><input type="text" name="line_description" value="{{ line.description }}">{% if agnes_enabled %} <button type="button" class="btn-ghost line-ai" title="AI 生成行描述">✨ AI</button>{% endif %}</td>
               <td><input type="text" name="line_unit" style="width:52px" value="{{ line.unit }}"></td>
               <td><input type="number" name="line_quantity" min="1" value="{{ line.quantity }}"></td>
               <td><span class="money-wrap"><span class="money-cur">$</span><input type="number" step="0.01" min="0" name="line_unit_price" class="line-price" value="{{ line.unit_price if line.unit_price is not none else '' }}"></span></td>
@@ -146,7 +146,7 @@
             {% endfor %}
           </tbody>
         </table>
-        <span class="hint">选产品自动带出描述、SKU 和单价（可再改）；不选产品就是手工行，全部手动填写。</span>
+        <span class="hint">选产品自动带出描述、SKU 和单价（可再改）；不选产品就是手工行，全部手动填写。{% if not agnes_enabled %} AI 未配置（需设置 AGNES_API_KEY），行描述需手动填写。{% endif %}</span>
         <div style="margin-top:8px"><button type="button" class="btn" id="line-add">+ 加一行</button></div>
         <span class="hint">有明细行时报价总额为各行合计；没有明细行时使用上面填的金额。</span>
       </div>
@@ -169,7 +169,7 @@
       </select>
     </td>
     <td><input type="text" name="line_sku" style="width:90px"></td>
-    <td><input type="text" name="line_description"></td>
+    <td><input type="text" name="line_description">{% if agnes_enabled %} <button type="button" class="btn-ghost line-ai" title="AI 生成行描述">✨ AI</button>{% endif %}</td>
     <td><input type="text" name="line_unit" style="width:52px"></td>
     <td><input type="number" name="line_quantity" min="1" value="1"></td>
     <td><span class="money-wrap"><span class="money-cur">$</span><input type="number" step="0.01" min="0" name="line_unit_price" class="line-price"></span></td>
@@ -183,6 +183,7 @@
 {% endblock %}
 
 {% block scripts %}
+{% if agnes_enabled %}<script src="{{ static_url('js/agnes.js') }}"></script>{% endif %}
 <script>
 (function () {
   var body = document.getElementById("lines-body");
@@ -259,6 +260,46 @@
     if (!e.target || !e.target.classList.contains("line-product")) return;
     autoFillRow(e.target.closest("tr"));
   });
+  {% if agnes_enabled %}
+  // Per-row AI: draft a one-line description for the quote line item.
+  // Uses the selected product when one is picked, else the manual SKU /
+  // description typed in the row. The draft fills the description input
+  // (editable) and is marked as AI-drafted; a hand-typed description is
+  // never clobbered — the draft only replaces an empty field or the last
+  // AI draft for that row.
+  body.addEventListener("click", function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest(".line-ai") : null;
+    if (!btn) return;
+    var row = btn.closest("tr");
+    if (!row) return;
+    var sel = row.querySelector("select.line-product");
+    var desc = row.querySelector('input[name="line_description"]');
+    var skuEl = row.querySelector('input[name="line_sku"]');
+    if (!desc) return;
+    var payload = { style: "line" };
+    var productId = sel && sel.value ? sel.value : "";
+    if (productId) {
+      payload.product_id = productId;
+    } else {
+      payload.name = (desc.value || "").trim() || (skuEl ? skuEl.value.trim() : "");
+      payload.sku = skuEl ? skuEl.value.trim() : "";
+    }
+    if (!productId && !(payload.name || "").trim()) {
+      alert("请先选一个产品，或在手工行里填 SKU / 描述，AI 才能生成行描述。");
+      return;
+    }
+    window.Agnes.setBusy(btn, true);
+    window.Agnes.draft("/api/ai/product-description", payload)
+      .then(function (draft) {
+        desc.value = draft;
+        row.dataset.autoDesc = draft;
+        window.Agnes.markAi(desc);
+        desc.focus();
+      })
+      .catch(function (err) { alert(err.message || "AI 生成失败，请稍后重试。"); })
+      .finally(function () { window.Agnes.setBusy(btn, false, "✨ AI"); });
+  });
+  {% endif %}
 })();
 </script>
 {% endblock %}

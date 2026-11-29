@@ -32,7 +32,18 @@
       </div>
       <div class="field full">
         <label>正文</label>
-        <textarea name="body" rows="12" required></textarea>
+        <textarea name="body" id="body" rows="12" required></textarea>
+        {% if reply_msg %}
+        <div style="margin-top:6px">
+          {% if agnes_enabled %}
+          <button type="button" class="btn" id="ai-draft-btn">✨ AI 起草回复</button>
+          <span class="text-muted">根据同主题往来起草英文回复，填入正文后可编辑，发送前请检查。</span>
+          {% else %}
+          <button type="button" class="btn" disabled title="未配置 Agnes API Key">✨ AI 起草回复</button>
+          <span class="text-muted">AI 未配置（需设置 AGNES_API_KEY）</span>
+          {% endif %}
+        </div>
+        {% endif %}
       </div>
       <div class="field full">
         <label>附报价单（可选）</label>
@@ -50,4 +61,32 @@
     </div>
   </form>
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ static_url('js/agnes.js') }}"></script>
+<script>
+(function () {
+  {% if reply_msg %}
+  var btn = document.getElementById("ai-draft-btn");
+  var body = document.getElementById("body");
+  if (!btn || !body) return;
+  function draftReply() {
+    window.Agnes.setBusy(btn, true);
+    window.Agnes.draft("/api/ai/mail-reply", { message_id: {{ reply_msg.id }} })
+      .then(function (draft) {
+        body.value = draft;
+        window.Agnes.markAi(body);
+        body.focus();
+      })
+      .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
+      .finally(function () { window.Agnes.setBusy(btn, false, "✨ AI 起草回复"); });
+  }
+  btn.addEventListener("click", draftReply);
+  {% if ai_auto and agnes_enabled %}
+  draftReply();
+  {% endif %}
+  {% endif %}
+})();
+</script>
 {% endblock %}

@@ -26,6 +26,7 @@ from app.models import Message, WhatsappMessage
 from app.models.mail import MessageDirection
 from app.rendering import templates
 from app.routers import (
+    agnes,
     auth,
     companies,
     documents,
@@ -130,6 +131,7 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(dashboard_api.router)
+app.include_router(agnes.router)
 for module in (
     exports,
     companies,

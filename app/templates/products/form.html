@@ -34,7 +34,16 @@
       </div>
       <div class="field full">
         <label>规格描述</label>
-        <textarea name="spec" placeholder="如：无线演示遥控器，100 米接收距离，黑色">{{ product.spec if product else '' }}</textarea>
+        <textarea name="spec" id="spec" placeholder="如：无线演示遥控器，100 米接收距离，黑色">{{ product.spec if product else '' }}</textarea>
+        <div style="margin-top:6px">
+          {% if agnes_enabled %}
+          <button type="button" class="btn" id="ai-spec-btn">✨ AI 生成规格描述</button>
+          <span class="text-muted">根据名称、SKU、分类生成英文描述 + 规格，填入后可编辑。</span>
+          {% else %}
+          <button type="button" class="btn" disabled title="未配置 Agnes API Key">✨ AI 生成规格描述</button>
+          <span class="text-muted">AI 未配置（需设置 AGNES_API_KEY）</span>
+          {% endif %}
+        </div>
       </div>
       <div class="field full">
         <label>备注</label>
@@ -47,4 +56,40 @@
     </div>
   </form>
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ static_url('js/agnes.js') }}"></script>
+<script>
+(function () {
+  var btn = document.getElementById("ai-spec-btn");
+  if (!btn) return;
+  var form = btn.closest("form");
+  function val(name) {
+    var el = form && form.querySelector('[name="' + name + '"]');
+    return el ? el.value : "";
+  }
+  btn.addEventListener("click", function () {
+    var spec = document.getElementById("spec");
+    var name = val("name").trim();
+    if (!name) { alert("请先填写产品名称，AI 才能生成描述。"); return; }
+    window.Agnes.setBusy(btn, true);
+    window.Agnes.draft("/api/ai/product-description", {
+      name: name,
+      sku: val("sku"),
+      category: val("category"),
+      spec: val("spec"),
+      notes: val("notes"),
+      style: "full"
+    })
+      .then(function (draft) {
+        spec.value = draft;
+        window.Agnes.markAi(spec);
+        spec.focus();
+      })
+      .catch(function (err) { alert(err.message || "AI 生成失败，请稍后重试。"); })
+      .finally(function () { window.Agnes.setBusy(btn, false, "✨ AI 生成规格描述"); });
+  });
+})();
+</script>
 {% endblock %}

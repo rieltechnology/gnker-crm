@@ -396,6 +396,7 @@ def compose_page(
     request: Request,
     account_id: int | None = None,
     reply_to: int | None = None,
+    ai: str = "",
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -436,6 +437,10 @@ def compose_page(
             subject=subject,
             quotes=quotes,
             default_from=settings.mail_default_from,
+            # ai=1 (from the detail page's "AI 起草回复") auto-drafts the
+            # reply on load; the draft lands in the body textarea,
+            # editable, and is never sent automatically.
+            ai_auto=(ai == "1" and reply_msg is not None),
         ),
     )
 
