@@ -640,3 +640,12 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
   .auth-brand-foot { display: none; }
   .auth-card { padding: 32px 24px; justify-content: flex-start; }
 }
+
+/* Pagination (shared _pagination.html partial). */
+.pagination { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 16px; }
+.pagination-summary { color: var(--muted); font-size: 13px; margin-right: 8px; }
+.pagination-link { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); text-decoration: none; background: var(--surface); }
+.pagination-link:hover { background: var(--surface-muted); }
+.pagination-link.current { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.pagination-link.disabled { color: var(--muted); cursor: not-allowed; background: var(--surface-muted); }
+.pagination-ellipsis { color: var(--muted); padding: 0 2px; }

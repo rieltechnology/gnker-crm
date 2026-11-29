@@ -1,0 +1,28 @@
+{# Shared pager. Include after a list table with a `pagination` object
+   (see app/routers/common.py) in scope. Renders nothing for empty or
+   single-page lists. Pager links keep the current filters/search —
+   only the page number changes. #}
+{% if pagination and pagination.total_pages > 1 %}
+<nav class="pagination" aria-label="翻页">
+  <span class="pagination-summary">共 {{ pagination.total }} 条 · 第 {{ pagination.page }}/{{ pagination.total_pages }} 页</span>
+  {% if pagination.has_prev %}
+  <a class="pagination-link" href="{{ pagination.url(pagination.prev_page) }}">‹ 上一页</a>
+  {% else %}
+  <span class="pagination-link disabled" aria-disabled="true">‹ 上一页</span>
+  {% endif %}
+  {% for p in pagination.pages %}
+    {% if p == "…" %}
+    <span class="pagination-ellipsis">…</span>
+    {% elif p == pagination.page %}
+    <span class="pagination-link current" aria-current="page">{{ p }}</span>
+    {% else %}
+    <a class="pagination-link" href="{{ pagination.url(p) }}">{{ p }}</a>
+    {% endif %}
+  {% endfor %}
+  {% if pagination.has_next %}
+  <a class="pagination-link" href="{{ pagination.url(pagination.next_page) }}">下一页 ›</a>
+  {% else %}
+  <span class="pagination-link disabled" aria-disabled="true">下一页 ›</span>
+  {% endif %}
+</nav>
+{% endif %}

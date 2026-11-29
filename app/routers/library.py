@@ -26,7 +26,7 @@ from app.database import get_db
 from app.models import User
 from app.models.document import Document, DocumentCategory, DocumentFolder
 from app.rendering import templates
-from app.routers.common import page_ctx
+from app.routers.common import page_ctx, paginate_query
 from app.services import library as library_service
 from app.services.auth import get_admin_user
 
@@ -81,7 +81,12 @@ def list_page(
     folder: str = "",
     db: Session = Depends(get_db),
 ):
-    docs = library_service.list_documents(db, category, q, note, folder).all()
+    # Only the file list pages — the folder tree, note groups and
+    # grand total stay whole (they describe the library, not the page).
+    pagination = paginate_query(
+        library_service.list_documents(db, category, q, note, folder), request
+    )
+    docs = pagination.items
     tree = library_service.folder_tree(db)
     grand_total = db.query(Document).count()
     # The page gets ORM objects (the template formats uploaded_at
@@ -108,7 +113,8 @@ def list_page(
             # link, built from the stored path (never the display name).
             hosted_url=library_service.hosted_url,
             documents=docs,
-            total=len(docs),
+            pagination=pagination,
+            total=pagination.total,
             is_admin=getattr(request.state, "user", None) is not None
             and request.state.user.is_admin,
         ),

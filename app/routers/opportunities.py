@@ -14,6 +14,7 @@ from app.models.opportunity import OpportunityStage
 from app.rendering import templates
 from app.routers.common import (
     page_ctx,
+    paginate_query,
     parse_date,
     parse_decimal,
     parse_int,
@@ -68,7 +69,8 @@ def list_page(
     company_id: int | None = None,
     db: Session = Depends(get_db),
 ):
-    opportunities = _apply_filters(db, q, stage, company_id).all()
+    pagination = paginate_query(_apply_filters(db, q, stage, company_id), request)
+    opportunities = pagination.items
     companies = db.query(Company).order_by(Company.name.asc()).all()
     company_map = {c.id: c.name for c in companies}
     return templates.TemplateResponse(
@@ -78,6 +80,7 @@ def list_page(
             request,
             "opportunities",
             opportunities=opportunities,
+            pagination=pagination,
             companies=companies,
             company_map=company_map,
             stages=STAGES,

@@ -22,7 +22,7 @@ from app.models import (
     SalesContract,
 )
 from app.rendering import templates
-from app.routers.common import page_ctx, parse_date
+from app.routers.common import page_ctx, paginate_query, parse_date
 from app.services.documents import (
     create_proforma_invoice,
     create_sales_contract,
@@ -92,15 +92,18 @@ def _snapshot_totals(snap: dict) -> dict:
 
 @router.get("/sales-docs")
 def list_page(request: Request, db: Session = Depends(get_db)):
-    pis = (
-        db.query(ProformaInvoice)
-        .order_by(ProformaInvoice.id.desc())
-        .all()
+    # Two lists on one page, so each gets its own page param
+    # (pi_page / contract_page); each pager's links preserve the
+    # other list's page, so flipping one list never resets the other.
+    pi_pagination = paginate_query(
+        db.query(ProformaInvoice).order_by(ProformaInvoice.id.desc()),
+        request,
+        page_param="pi_page",
     )
-    contracts = (
-        db.query(SalesContract)
-        .order_by(SalesContract.id.desc())
-        .all()
+    contract_pagination = paginate_query(
+        db.query(SalesContract).order_by(SalesContract.id.desc()),
+        request,
+        page_param="contract_page",
     )
     return templates.TemplateResponse(
         request,
@@ -108,8 +111,14 @@ def list_page(request: Request, db: Session = Depends(get_db)):
         page_ctx(
             request,
             "sales_docs",
-            proforma_invoices=[_serialize_pi(pi) for pi in pis],
-            sales_contracts=[_serialize_contract(c) for c in contracts],
+            proforma_invoices=[
+                _serialize_pi(pi) for pi in pi_pagination.items
+            ],
+            sales_contracts=[
+                _serialize_contract(c) for c in contract_pagination.items
+            ],
+            pi_pagination=pi_pagination,
+            contract_pagination=contract_pagination,
         ),
     )
 

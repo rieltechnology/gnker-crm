@@ -1,12 +1,19 @@
 """Shared helpers for the page routers."""
 
+import math
 import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlencode
 
 from fastapi import Request
 
 from app.config import settings
+
+
+DEFAULT_PAGE_SIZE = 20
+MAX_PAGE_SIZE = 100
+PAGE_WINDOW = 7  # max page numbers shown in the pager (besides first/last)
 
 
 def page_ctx(request: Request, active: str, **extra):
@@ -53,6 +60,122 @@ def parse_int(value: str | None, default: int | None = None):
         return int(str(value).strip())
     except ValueError:
         return default
+
+
+def parse_page(value) -> int:
+    """Query-string page number: 1-based; garbage / negative / 0 -> 1."""
+    try:
+        page = int(str(value).strip())
+    except (TypeError, ValueError, AttributeError):
+        return 1
+    return max(1, page)
+
+
+def parse_per_page(value) -> int:
+    """Query-string page size: default 20, clamped to 1..100."""
+    if value is None:
+        return DEFAULT_PAGE_SIZE
+    try:
+        per_page = int(str(value).strip())
+    except (TypeError, ValueError, AttributeError):
+        return DEFAULT_PAGE_SIZE
+    return min(MAX_PAGE_SIZE, max(1, per_page))
+
+
+class Pagination:
+    """One page of a list, plus everything the pager partial needs.
+
+    `query_params` are the current request params minus the page
+    param — pager links keep the filters/search and only change the
+    page number. Empty values are dropped (the server defaults, e.g.
+    folder=INBOX or category="", match, so the link stays clean).
+    """
+
+    def __init__(self, items, total, page, per_page, base_path, query_params,
+                 page_param="page"):
+        self.items = items
+        self.total = total
+        self.per_page = per_page
+        self.page_param = page_param
+        self.base_path = base_path
+        self.query_params = dict(query_params)
+        self.total_pages = max(1, math.ceil(total / per_page))
+        # Clamp an out-of-range page to the last page, so a stale
+        # bookmark or hand-typed number still lands on real rows.
+        self.page = min(max(1, page), self.total_pages)
+        self.has_prev = self.page > 1
+        self.has_next = self.page < self.total_pages
+        self.prev_page = self.page - 1 if self.has_prev else None
+        self.next_page = self.page + 1 if self.has_next else None
+        self.pages = self._page_window()
+
+    def _page_window(self):
+        """Page numbers to show: up to 7, with "…" gaps and first/last."""
+        total, page = self.total_pages, self.page
+        if total <= PAGE_WINDOW:
+            return list(range(1, total + 1))
+        if page <= 4:
+            start, end = 2, PAGE_WINDOW - 1
+        elif page >= total - 3:
+            start, end = total - (PAGE_WINDOW - 2), total - 1
+        else:
+            start, end = page - 2, page + 2
+        pages = [1]
+        if start > 2:
+            pages.append("…")
+        pages.extend(range(start, end + 1))
+        if end < total - 1:
+            pages.append("…")
+        pages.append(total)
+        return pages
+
+    def url(self, page_no: int) -> str:
+        """Link to another page, keeping the current filters/search."""
+        params = {self.page_param: str(page_no)}
+        params.update(self.query_params)
+        return f"{self.base_path}?{urlencode(params)}"
+
+
+def _kept_params(request: Request, page_param: str) -> dict:
+    kept = {}
+    for key, value in request.query_params.items():
+        if key == page_param or value in ("", None):
+            continue
+        kept[key] = value
+    return kept
+
+
+def paginate_query(query, request: Request, page_param: str = "page") -> Pagination:
+    """Paginate a SQLAlchemy query (filters already applied).
+
+    Counts once, then fetches only the current page. An out-of-range
+    page is clamped to the last page; a bad page value falls back to 1.
+    """
+    page = parse_page(request.query_params.get(page_param))
+    per_page = parse_per_page(request.query_params.get("per_page"))
+    total = query.count()
+    total_pages = max(1, math.ceil(total / per_page))
+    page = min(page, total_pages)
+    items = query.offset((page - 1) * per_page).limit(per_page).all()
+    return Pagination(
+        items, total, page, per_page,
+        request.url.path, _kept_params(request, page_param), page_param,
+    )
+
+
+def paginate_list(items: list, request: Request, page_param: str = "page") -> Pagination:
+    """Paginate an already-materialized list (e.g. the grouped WhatsApp
+    conversations, which are built in Python, not SQL)."""
+    page = parse_page(request.query_params.get(page_param))
+    per_page = parse_per_page(request.query_params.get("per_page"))
+    total = len(items)
+    total_pages = max(1, math.ceil(total / per_page))
+    page = min(page, total_pages)
+    start = (page - 1) * per_page
+    return Pagination(
+        items[start:start + per_page], total, page, per_page,
+        request.url.path, _kept_params(request, page_param), page_param,
+    )
 
 
 def money(amount, currency: str = "USD") -> str:

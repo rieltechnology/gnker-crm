@@ -14,7 +14,7 @@ from app.database import get_db
 from app.models import Company, Opportunity, Task
 from app.models.task import TaskStatus
 from app.rendering import templates
-from app.routers.common import page_ctx, parse_date, parse_int
+from app.routers.common import page_ctx, paginate_query, parse_date, parse_int
 
 router = APIRouter(tags=["tasks"])
 
@@ -70,7 +70,8 @@ def list_page(
     related_type: str | None = None,
     db: Session = Depends(get_db),
 ):
-    tasks = _apply_filters(db, status, related_type).all()
+    pagination = paginate_query(_apply_filters(db, status, related_type), request)
+    tasks = pagination.items
     return templates.TemplateResponse(
         request,
         "tasks/list.html",
@@ -78,6 +79,7 @@ def list_page(
             request,
             "tasks",
             tasks=tasks,
+            pagination=pagination,
             status=status or "",
             related_type=related_type or "",
             labels={t.id: _related_label(db, t) for t in tasks},

@@ -11,7 +11,7 @@ from app.models import Company, Message, Note, Opportunity, Person, Quote, Sampl
 from app.models.note import NoteType
 from app.models.task import TaskStatus
 from app.rendering import templates
-from app.routers.common import page_ctx, parse_int
+from app.routers.common import page_ctx, paginate_query, parse_int
 
 router = APIRouter(tags=["companies"])
 
@@ -53,7 +53,9 @@ def list_page(
     country: str | None = None,
     db: Session = Depends(get_db),
 ):
-    companies = _apply_filters(db, q, type, country).all()
+    companies = _apply_filters(db, q, type, country)
+    pagination = paginate_query(companies, request)
+    companies = pagination.items
     types = sorted({c.type for c in db.query(Company).all() if c.type})
     countries = sorted({c.country for c in db.query(Company).all() if c.country})
     return templates.TemplateResponse(
@@ -63,6 +65,7 @@ def list_page(
             request,
             "companies",
             companies=companies,
+            pagination=pagination,
             q=q or "",
             type=type or "",
             country=country or "",

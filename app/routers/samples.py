@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Company, Opportunity, Sample
 from app.rendering import templates
-from app.routers.common import page_ctx, parse_date, parse_decimal, parse_int
+from app.routers.common import page_ctx, paginate_query, parse_date, parse_decimal, parse_int
 
 router = APIRouter(tags=["samples"])
 
@@ -56,7 +56,8 @@ def list_page(
     opportunity_id: int | None = None,
     db: Session = Depends(get_db),
 ):
-    samples = _apply_filters(db, q, opportunity_id).all()
+    pagination = paginate_query(_apply_filters(db, q, opportunity_id), request)
+    samples = pagination.items
     opps, companies = _opp_map(db)
     opp_map = {o.id: o for o in opps}
     return templates.TemplateResponse(
@@ -66,6 +67,7 @@ def list_page(
             request,
             "samples",
             samples=samples,
+            pagination=pagination,
             opportunities=opps,
             opp_map=opp_map,
             companies=companies,

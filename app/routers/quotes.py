@@ -17,7 +17,7 @@ from app.config import settings
 from app.database import get_db
 from app.models import Company, Opportunity, Product, Quote, QuoteLineItem
 from app.rendering import templates
-from app.routers.common import page_ctx, parse_date, parse_decimal, parse_int
+from app.routers.common import page_ctx, paginate_query, parse_date, parse_decimal, parse_int
 from app.services.documents import quote_documents
 from app.services.quote_pdf import build_quote_pdf
 
@@ -226,7 +226,8 @@ def list_page(
     opportunity_id: int | None = None,
     db: Session = Depends(get_db),
 ):
-    quotes = _apply_filters(db, q, opportunity_id).all()
+    pagination = paginate_query(_apply_filters(db, q, opportunity_id), request)
+    quotes = pagination.items
     opps, companies = _opp_map(db)
     opp_map = {o.id: o for o in opps}
     return templates.TemplateResponse(
@@ -236,6 +237,7 @@ def list_page(
             request,
             "quotes",
             quotes=quotes,
+            pagination=pagination,
             opportunities=opps,
             opp_map=opp_map,
             companies=companies,

@@ -65,6 +65,7 @@
   {% else %}
   <p class="empty">这个文件夹是空的。{% if folder == 'INBOX' %}同步后新邮件会出现在这里。{% endif %}</p>
   {% endif %}
+  {% include "_pagination.html" %}
 </section>
 {% endif %}
 {% endblock %}

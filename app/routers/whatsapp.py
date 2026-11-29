@@ -31,7 +31,7 @@ from app.models import (
     WhatsappWebhookEvent,
 )
 from app.rendering import templates
-from app.routers.common import page_ctx, whatsapp_url
+from app.routers.common import page_ctx, paginate_list, whatsapp_url
 from app.services import whatsapp_api
 from app.services.auth import get_current_user
 from app.services.image_store import uploads_dir
@@ -236,7 +236,12 @@ def chat_list_page(
 ):
     accounts = db.query(WhatsappAccount).order_by(WhatsappAccount.id.asc()).all()
     account = db.get(WhatsappAccount, account_id) if account_id else None
-    conversations = list_conversations(db, account.id if account else None)
+    # Conversations are grouped in Python (list_conversations), so the
+    # in-memory list is paged, not the message query.
+    pagination = paginate_list(
+        list_conversations(db, account.id if account else None), request
+    )
+    conversations = pagination.items
     return templates.TemplateResponse(
         request,
         "whatsapp/chat.html",
@@ -246,6 +251,7 @@ def chat_list_page(
             accounts=accounts,
             account=account,
             conversations=conversations,
+            pagination=pagination,
         ),
     )
 

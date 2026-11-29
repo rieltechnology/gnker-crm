@@ -26,7 +26,7 @@ from app.models import (
     Company,
 )
 from app.rendering import templates
-from app.routers.common import page_ctx
+from app.routers.common import page_ctx, paginate_query
 from app.services import gmail as gmail_api
 from app.services import imap_client
 from app.services.auth import current_user_from_request, get_current_user
@@ -137,10 +137,17 @@ def inbox_page(
     messages = []
     counts = {}
     total_unread = 0
+    pagination = None
     if account is not None:
         counts = _folder_counts(db, account.id)
         total_unread = sum(c["unread"] for c in counts.values())
-        messages = _list_messages(db, account.id, folder, q.strip()).limit(100).all()
+        # Was .limit(100): the inbox now pages like every other list
+        # (20/page, folder counts and the unread badge are unaffected —
+        # they are computed separately above).
+        pagination = paginate_query(
+            _list_messages(db, account.id, folder, q.strip()), request
+        )
+        messages = pagination.items
     return templates.TemplateResponse(
         request,
         "mail/inbox.html",
@@ -154,6 +161,7 @@ def inbox_page(
             counts=counts,
             total_unread=total_unread,
             messages=messages,
+            pagination=pagination,
             q=q or "",
         ),
     )

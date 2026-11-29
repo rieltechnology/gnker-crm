@@ -25,6 +25,8 @@
   {% else %}
   <p class="empty">还没有形式发票。在报价详情页点“生成形式发票”开第一张。</p>
   {% endif %}
+  {% set pagination = pi_pagination %}
+  {% include "_pagination.html" %}
 </section>
 
 <section class="card">
@@ -48,5 +50,7 @@
   {% else %}
   <p class="empty">还没有销售合同。在报价详情页点“生成销售合同”开第一份。</p>
   {% endif %}
+  {% set pagination = contract_pagination %}
+  {% include "_pagination.html" %}
 </section>
 {% endblock %}

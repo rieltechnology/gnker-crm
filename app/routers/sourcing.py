@@ -26,7 +26,7 @@ from app.models.platform_export import (
 )
 from app.models.sourcing import SourcingStatus
 from app.rendering import templates
-from app.routers.common import page_ctx, parse_decimal, parse_int
+from app.routers.common import page_ctx, paginate_query, parse_decimal, parse_int
 from app.services import image_store
 from app.services import pricing as pricing_service
 from app.services.api_tokens import verify_token
@@ -199,7 +199,8 @@ def list_page(
     platform: str | None = None,
     db: Session = Depends(get_db),
 ):
-    items = _apply_filters(db, q, status, platform).all()
+    pagination = paginate_query(_apply_filters(db, q, status, platform), request)
+    items = pagination.items
     return templates.TemplateResponse(
         request,
         "sourcing/list.html",
@@ -207,6 +208,7 @@ def list_page(
             request,
             "sourcing",
             items=items,
+            pagination=pagination,
             statuses=STATUSES,
             source_platforms=SOURCE_PLATFORMS,
             supplier_platforms=SUPPLIER_PLATFORMS,
