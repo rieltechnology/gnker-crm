@@ -30,6 +30,7 @@ def _serialize(q: Quote) -> dict:
         "quote_number": q.quote_number,
         "amount": float(q.amount) if q.amount is not None else None,
         "total": float(q.total) if q.total is not None else None,
+        "grand_total": float(q.grand_total) if q.grand_total is not None else None,
         "currency": q.currency,
         "valid_until": q.valid_until.isoformat() if q.valid_until else None,
         "incoterms": q.incoterms,
@@ -37,6 +38,21 @@ def _serialize(q: Quote) -> dict:
         "payment_terms": q.payment_terms,
         "file_url": q.file_url,
         "notes": q.notes,
+        "template": (q.template or "A"),
+        "lead_time": q.lead_time,
+        "port_of_loading": q.port_of_loading,
+        "destination_port": q.destination_port,
+        "shipping_method": q.shipping_method,
+        "order_type": q.order_type,
+        "setup_fee": float(q.setup_fee) if q.setup_fee is not None else None,
+        "discount": float(q.discount) if q.discount is not None else None,
+        "freight": float(q.freight) if q.freight is not None else None,
+        "remarks": q.remarks,
+        "terms_override": q.terms_override,
+        "show_images": bool(q.show_images),
+        "total_cartons": q.total_cartons,
+        "total_gw_kg": float(q.total_gw_kg) if q.total_gw_kg is not None else None,
+        "total_volume_cbm": float(q.total_volume_cbm) if q.total_volume_cbm is not None else None,
         "created_at": q.created_at.isoformat() if q.created_at else None,
         "lines": [
             {
@@ -46,6 +62,11 @@ def _serialize(q: Quote) -> dict:
                 "quantity": line.quantity,
                 "unit_price": float(line.unit_price) if line.unit_price is not None else None,
                 "amount": float(line.amount) if line.amount is not None else None,
+                "unit": line.unit,
+                "hs_code": line.hs_code,
+                "packing": line.packing,
+                "image": line.image,
+                "customization": line.customization,
             }
             for line in (q.lines or [])
         ],
@@ -100,6 +121,9 @@ def _build_lines(db: Session, raw_lines: list[dict]) -> list[QuoteLineItem]:
             if unit_price is not None
             else None
         )
+        unit = (raw.get("unit") or "").strip()
+        if not unit and product is not None:
+            unit = product.unit or ""
         lines.append(
             QuoteLineItem(
                 product_id=product.id if product else None,
@@ -107,20 +131,68 @@ def _build_lines(db: Session, raw_lines: list[dict]) -> list[QuoteLineItem]:
                 quantity=quantity,
                 unit_price=unit_price,
                 amount=amount,
+                unit=unit,
+                hs_code=(raw.get("hs_code") or "").strip(),
+                packing=(raw.get("packing") or "").strip(),
+                image=(raw.get("image") or "").strip(),
+                customization=(raw.get("customization") or "").strip(),
             )
         )
     return lines
 
 
+def _quote_fields_from_payload(payload: dict) -> dict:
+    """New dual-template fields shared by the page forms and the API."""
+    template = (payload.get("template") or "A")
+    template = str(template).strip().upper()
+    if template not in ("A", "B"):
+        template = "A"
+    show_images = payload.get("show_images")
+    if isinstance(show_images, str):
+        show_images = show_images.lower() in ("1", "true", "yes", "on")
+    else:
+        show_images = bool(show_images)
+    return {
+        "template": template,
+        "lead_time": (payload.get("lead_time") or "").strip(),
+        "port_of_loading": (payload.get("port_of_loading") or "").strip(),
+        "destination_port": (payload.get("destination_port") or "").strip(),
+        "shipping_method": (payload.get("shipping_method") or "").strip(),
+        "order_type": (payload.get("order_type") or "").strip(),
+        "setup_fee": parse_decimal(payload.get("setup_fee")),
+        "discount": parse_decimal(payload.get("discount")),
+        "freight": parse_decimal(payload.get("freight")),
+        "remarks": (payload.get("remarks") or "").strip(),
+        "terms_override": (payload.get("terms_override") or "").strip(),
+        "show_images": show_images,
+        "total_cartons": parse_int(payload.get("total_cartons")),
+        "total_gw_kg": parse_decimal(payload.get("total_gw_kg")),
+        "total_volume_cbm": parse_decimal(payload.get("total_volume_cbm")),
+    }
+
+
 async def _parse_form_lines(request: Request, db: Session) -> list[QuoteLineItem]:
-    """Parse the repeated line_* fields of the quote HTML form."""
+    """Parse the repeated line_* fields of the quote HTML form.
+
+    zip_longest (not zip): an older form / client may post only the four
+    original line fields, and the newer lists would then be empty — zip
+    would silently drop every row. Missing lists pad to "".
+    """
+    from itertools import zip_longest
+
     form = await request.form()
     raw = []
-    for pid, desc, qty, price in zip(
+    for pid, desc, qty, price, unit, hs, packing, image, custom in zip_longest(
         form.getlist("line_product_id"),
         form.getlist("line_description"),
         form.getlist("line_quantity"),
         form.getlist("line_unit_price"),
+        form.getlist("line_unit"),
+        form.getlist("line_hs_code"),
+        form.getlist("line_packing"),
+        form.getlist("line_image"),
+        form.getlist("line_customization"),
+        fillvalue="",
     ):
         raw.append(
             {
@@ -128,6 +200,11 @@ async def _parse_form_lines(request: Request, db: Session) -> list[QuoteLineItem
                 "description": desc,
                 "quantity": qty,
                 "unit_price": price,
+                "unit": unit,
+                "hs_code": hs,
+                "packing": packing,
+                "image": image,
+                "customization": custom,
             }
         )
     return _build_lines(db, raw)
@@ -199,6 +276,21 @@ async def create_page(
     payment_terms: str = Form(""),
     file_url: str = Form(""),
     notes: str = Form(""),
+    template: str = Form("A"),
+    lead_time: str = Form(""),
+    port_of_loading: str = Form(""),
+    destination_port: str = Form(""),
+    shipping_method: str = Form(""),
+    order_type: str = Form(""),
+    setup_fee: str = Form(""),
+    discount: str = Form(""),
+    freight: str = Form(""),
+    remarks: str = Form(""),
+    terms_override: str = Form(""),
+    show_images: str = Form(""),
+    total_cartons: str = Form(""),
+    total_gw_kg: str = Form(""),
+    total_volume_cbm: str = Form(""),
     db: Session = Depends(get_db),
 ):
     opp_id = parse_int(opportunity_id)
@@ -231,6 +323,23 @@ async def create_page(
         payment_terms=payment_terms.strip(),
         file_url=file_url.strip(),
         notes=notes.strip(),
+        **_quote_fields_from_payload({
+            "template": template,
+            "lead_time": lead_time,
+            "port_of_loading": port_of_loading,
+            "destination_port": destination_port,
+            "shipping_method": shipping_method,
+            "order_type": order_type,
+            "setup_fee": setup_fee,
+            "discount": discount,
+            "freight": freight,
+            "remarks": remarks,
+            "terms_override": terms_override,
+            "show_images": show_images,
+            "total_cartons": total_cartons,
+            "total_gw_kg": total_gw_kg,
+            "total_volume_cbm": total_volume_cbm,
+        }),
     )
     db.add(quote)
     db.flush()
@@ -271,11 +380,13 @@ def pdf_page(quote_id: int, db: Session = Depends(get_db)):
     quote = db.get(Quote, quote_id)
     if quote is None:
         raise HTTPException(status_code=404, detail="not found")
-    opp = db.get(Opportunity, quote.opportunity_id)
+    opp = db.get(Opportunity, quote.opportunity_id) if quote.opportunity_id else None
     company_name = ""
     person_name = ""
     company_country = ""
     company_website = ""
+    buyer_email = ""
+    buyer_phone = ""
     if opp is not None:
         company = db.get(Company, opp.company_id)
         if company is not None:
@@ -284,6 +395,8 @@ def pdf_page(quote_id: int, db: Session = Depends(get_db)):
             company_website = company.website or ""
         if opp.person is not None:
             person_name = opp.person.name
+            buyer_email = opp.person.email or ""
+            buyer_phone = opp.person.phone or ""
     pdf_bytes = build_quote_pdf(
         quote,
         company_name,
@@ -291,6 +404,8 @@ def pdf_page(quote_id: int, db: Session = Depends(get_db)):
         settings,
         company_country=company_country,
         company_website=company_website,
+        buyer_email=buyer_email,
+        buyer_phone=buyer_phone,
     )
     return Response(
         content=pdf_bytes,
@@ -338,6 +453,21 @@ async def update_page(
     payment_terms: str = Form(""),
     file_url: str = Form(""),
     notes: str = Form(""),
+    template: str = Form("A"),
+    lead_time: str = Form(""),
+    port_of_loading: str = Form(""),
+    destination_port: str = Form(""),
+    shipping_method: str = Form(""),
+    order_type: str = Form(""),
+    setup_fee: str = Form(""),
+    discount: str = Form(""),
+    freight: str = Form(""),
+    remarks: str = Form(""),
+    terms_override: str = Form(""),
+    show_images: str = Form(""),
+    total_cartons: str = Form(""),
+    total_gw_kg: str = Form(""),
+    total_volume_cbm: str = Form(""),
     db: Session = Depends(get_db),
 ):
     quote = db.get(Quote, quote_id)
@@ -353,6 +483,24 @@ async def update_page(
     quote.payment_terms = payment_terms.strip()
     quote.file_url = file_url.strip()
     quote.notes = notes.strip()
+    for key, value in _quote_fields_from_payload({
+        "template": template,
+        "lead_time": lead_time,
+        "port_of_loading": port_of_loading,
+        "destination_port": destination_port,
+        "shipping_method": shipping_method,
+        "order_type": order_type,
+        "setup_fee": setup_fee,
+        "discount": discount,
+        "freight": freight,
+        "remarks": remarks,
+        "terms_override": terms_override,
+        "show_images": show_images,
+        "total_cartons": total_cartons,
+        "total_gw_kg": total_gw_kg,
+        "total_volume_cbm": total_volume_cbm,
+    }).items():
+        setattr(quote, key, value)
     new_lines = await _parse_form_lines(request, db)
     for old in list(quote.lines):
         db.delete(old)
@@ -379,6 +527,11 @@ def add_line_page(
     description: str = Form(""),
     quantity: str = Form("1"),
     unit_price: str = Form(""),
+    unit: str = Form(""),
+    hs_code: str = Form(""),
+    packing: str = Form(""),
+    image: str = Form(""),
+    customization: str = Form(""),
     db: Session = Depends(get_db),
 ):
     quote = db.get(Quote, quote_id)
@@ -392,6 +545,11 @@ def add_line_page(
                 "description": description,
                 "quantity": quantity,
                 "unit_price": unit_price,
+                "unit": unit,
+                "hs_code": hs_code,
+                "packing": packing,
+                "image": image,
+                "customization": customization,
             }
         ],
     )
@@ -451,6 +609,7 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
         payment_terms=(payload.get("payment_terms") or "").strip(),
         file_url=(payload.get("file_url") or "").strip(),
         notes=(payload.get("notes") or "").strip(),
+        **_quote_fields_from_payload(payload),
     )
     db.add(quote)
     db.flush()
@@ -488,6 +647,17 @@ def api_update(quote_id: int, payload: dict, db: Session = Depends(get_db)):
         quote.file_url = (payload["file_url"] or "").strip()
     if "notes" in payload:
         quote.notes = (payload["notes"] or "").strip()
+    _new_fields = {
+        "template", "lead_time", "port_of_loading", "destination_port",
+        "shipping_method", "order_type", "setup_fee", "discount", "freight",
+        "remarks", "terms_override", "show_images", "total_cartons",
+        "total_gw_kg", "total_volume_cbm",
+    }
+    if _new_fields & payload.keys():
+        # Partial update: only overwrite the new fields the caller sent.
+        fields = _quote_fields_from_payload(payload)
+        for key in _new_fields & payload.keys():
+            setattr(quote, key, fields[key])
     if "lines" in payload:
         for old in list(quote.lines):
             db.delete(old)
@@ -530,6 +700,11 @@ def api_add_line(quote_id: int, payload: dict, db: Session = Depends(get_db)):
         "quantity": line.quantity,
         "unit_price": float(line.unit_price) if line.unit_price is not None else None,
         "amount": float(line.amount) if line.amount is not None else None,
+        "unit": line.unit,
+        "hs_code": line.hs_code,
+        "packing": line.packing,
+        "image": line.image,
+        "customization": line.customization,
     }
 
 

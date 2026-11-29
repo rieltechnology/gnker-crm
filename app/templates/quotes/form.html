@@ -13,6 +13,11 @@
         <input type="text" name="quote_number" required placeholder="如：Q-2026-001" value="{{ quote.quote_number if quote else '' }}">
       </div>
       <div class="field">
+        <label>报价模板</label>
+        <label style="display:inline-block;margin-right:14px"><input type="radio" name="template" value="A" {% if not quote or (quote.template or 'A') == 'A' %}checked{% endif %}> A · 标准 B2B 批量</label>
+        <label style="display:inline-block"><input type="radio" name="template" value="B" {% if quote and (quote.template or 'A') == 'B' %}checked{% endif %}> B · 定制 / 小单 / 样品</label>
+      </div>
+      <div class="field">
         <label>商机</label>
         <select name="opportunity_id">
           <option value="">— 选择商机 —</option>
@@ -45,6 +50,53 @@
         <label>付款方式</label>
         <input type="text" name="payment_terms" placeholder="如：T/T" value="{{ quote.payment_terms if quote else '' }}">
       </div>
+      <div class="field">
+        <label>交货期 Lead Time</label>
+        <input type="text" name="lead_time" placeholder="如：25–30 days after deposit" value="{{ quote.lead_time if quote else '' }}">
+      </div>
+      <div class="field">
+        <label>装运港 Port of Loading（模板 A）</label>
+        <input type="text" name="port_of_loading" placeholder="如：Shenzhen" value="{{ quote.port_of_loading if quote else '' }}">
+      </div>
+      <div class="field">
+        <label>目的港 Destination Port（模板 A）</label>
+        <input type="text" name="destination_port" placeholder="如：Los Angeles" value="{{ quote.destination_port if quote else '' }}">
+      </div>
+      <div class="field">
+        <label>运输方式 Shipping Method（模板 B）</label>
+        <input type="text" name="shipping_method" placeholder="如：DHL Express" value="{{ quote.shipping_method if quote else '' }}">
+      </div>
+      <div class="field">
+        <label>订单类型 Order Type（模板 B）</label>
+        <input type="text" name="order_type" placeholder="如：Sample Order" value="{{ quote.order_type if quote else '' }}">
+      </div>
+      <div class="field">
+        <label>制版 / 样品 / 定制费 Setup Fee</label>
+        <span class="money-wrap"><span class="money-cur">$</span><input type="number" step="0.01" min="0" name="setup_fee" value="{{ quote.setup_fee if quote and quote.setup_fee is not none else '' }}"></span>
+      </div>
+      <div class="field">
+        <label>折扣 Discount</label>
+        <span class="money-wrap"><span class="money-cur">$</span><input type="number" step="0.01" min="0" name="discount" value="{{ quote.discount if quote and quote.discount is not none else '' }}"></span>
+      </div>
+      <div class="field">
+        <label>预估运费 Freight</label>
+        <span class="money-wrap"><span class="money-cur">$</span><input type="number" step="0.01" min="0" name="freight" value="{{ quote.freight if quote and quote.freight is not none else '' }}"></span>
+      </div>
+      <div class="field">
+        <label>总箱数 Total Cartons</label>
+        <input type="number" min="0" name="total_cartons" value="{{ quote.total_cartons if quote and quote.total_cartons is not none else '' }}">
+      </div>
+      <div class="field">
+        <label>总毛重 Total G.W. (kg)</label>
+        <input type="number" step="0.01" min="0" name="total_gw_kg" value="{{ quote.total_gw_kg if quote and quote.total_gw_kg is not none else '' }}">
+      </div>
+      <div class="field">
+        <label>总体积 Total Volume (CBM)</label>
+        <input type="number" step="0.001" min="0" name="total_volume_cbm" value="{{ quote.total_volume_cbm if quote and quote.total_volume_cbm is not none else '' }}">
+      </div>
+      <div class="field">
+        <label><input type="checkbox" name="show_images" value="on" {% if quote and quote.show_images %}checked{% endif %}> 显示产品图（模板 A 缩略图列；有图才显示）</label>
+      </div>
       <div class="field full">
         <label>文件链接</label>
         <input type="text" name="file_url" placeholder="报价文件链接（可选）" value="{{ quote.file_url if quote else '' }}">
@@ -54,9 +106,17 @@
         <textarea name="notes" placeholder="打印在报价单上的备注（可选）">{{ quote.notes if quote else '' }}</textarea>
       </div>
       <div class="field full">
+        <label>Remarks / Special Notes（打印在条款上方，留空不显示）</label>
+        <textarea name="remarks" placeholder="订单专属备注（可选）">{{ quote.remarks if quote else '' }}</textarea>
+      </div>
+      <div class="field full">
+        <label>Terms Override（每行一条，留空使用模板默认条款）</label>
+        <textarea name="terms_override" placeholder="自定义条款，每行一条（可选）">{{ quote.terms_override if quote else '' }}</textarea>
+      </div>
+      <div class="field full">
         <label>报价明细（选产品自动带入单价，也可手工加行）</label>
         <table class="table" id="lines-table">
-          <thead><tr><th>产品</th><th>描述</th><th>数量</th><th>单价</th><th></th></tr></thead>
+          <thead><tr><th>产品</th><th>描述</th><th>单位</th><th>数量</th><th>单价</th><th>HS Code</th><th>包装</th><th>定制详情</th><th>图片</th><th></th></tr></thead>
           <tbody id="lines-body">
             {% for line in quote.lines if quote %}
             <tr class="line-row">
@@ -69,8 +129,13 @@
                 </select>
               </td>
               <td><input type="text" name="line_description" value="{{ line.description }}"></td>
+              <td><input type="text" name="line_unit" style="width:52px" value="{{ line.unit }}"></td>
               <td><input type="number" name="line_quantity" min="1" value="{{ line.quantity }}"></td>
               <td><span class="money-wrap"><span class="money-cur">$</span><input type="number" step="0.01" min="0" name="line_unit_price" class="line-price" value="{{ line.unit_price if line.unit_price is not none else '' }}"></span></td>
+              <td><input type="text" name="line_hs_code" style="width:90px" value="{{ line.hs_code }}"></td>
+              <td><input type="text" name="line_packing" value="{{ line.packing }}"></td>
+              <td><input type="text" name="line_customization" placeholder="材质/颜色/尺寸/LOGO工艺/包装" value="{{ line.customization }}"></td>
+              <td><input type="text" name="line_image" placeholder="图片链接或路径" value="{{ line.image }}"></td>
               <td><button type="button" class="btn-ghost line-remove">删除</button></td>
             </tr>
             {% endfor %}
@@ -99,8 +164,13 @@
       </select>
     </td>
     <td><input type="text" name="line_description"></td>
+    <td><input type="text" name="line_unit" style="width:52px"></td>
     <td><input type="number" name="line_quantity" min="1" value="1"></td>
     <td><span class="money-wrap"><span class="money-cur">$</span><input type="number" step="0.01" min="0" name="line_unit_price" class="line-price"></span></td>
+    <td><input type="text" name="line_hs_code" style="width:90px"></td>
+    <td><input type="text" name="line_packing"></td>
+    <td><input type="text" name="line_customization" placeholder="材质/颜色/尺寸/LOGO工艺/包装"></td>
+    <td><input type="text" name="line_image" placeholder="图片链接或路径"></td>
     <td><button type="button" class="btn-ghost line-remove">删除</button></td>
   </tr>
 </template>

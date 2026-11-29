@@ -30,6 +30,23 @@ class Settings:
     # quote PDF letterhead ("Shenzhen Office: ...").
     company_shenzhen_address: str = _get("COMPANY_SHENZHEN_ADDRESS", "")
 
+    # Electronic company seal (chop) for the quote PDF signature block.
+    # Path to the seal image file; when empty the bundled
+    # app/static/img/company-seal.png.b64 is used. Accepts a .b64 file
+    # (base64 text) or a raw PNG. When the file is missing the PDF
+    # renders a clean signature line with no placeholder box.
+    company_seal_path: str = _get("COMPANY_SEAL_PATH", "")
+
+    # Bank details for the quote PDF (template A only). All empty by
+    # default: the block is hidden entirely until these are configured
+    # in the deployment environment. Never put real values here.
+    bank_name: str = _get("BANK_NAME", "")
+    bank_beneficiary: str = _get("BANK_BENEFICIARY", "")
+    bank_account: str = _get("BANK_ACCOUNT", "")
+    bank_swift: str = _get("BANK_SWIFT", "")
+    bank_currency: str = _get("BANK_CURRENCY", "")
+    bank_address: str = _get("BANK_ADDRESS", "")
+
     # Mail (placeholders until mail sync is configured in phase 3).
     mail_default_from: str = _get("MAIL_DEFAULT_FROM", "sales@example.com")
     mail_smtp_host: str = _get("MAIL_SMTP_HOST", "")

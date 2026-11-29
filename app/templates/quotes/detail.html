@@ -19,11 +19,18 @@
   <dl class="kv" style="margin-top:16px">
     <dt>商机</dt><dd>{% if opportunity %}<a href="/opportunities/{{ opportunity.id }}">{{ opportunity.title }}</a>{% else %}—{% endif %}</dd>
     <dt>客户</dt><dd>{{ company_name or "—" }}</dd>
+    <dt>模板</dt><dd>{% if (quote.template or 'A') == 'B' %}B · 定制 / 小单 / 样品{% else %}A · 标准 B2B 批量{% endif %}</dd>
     <dt>有效期</dt><dd>{{ quote.valid_until or "—" }}</dd>
     <dt>Incoterms</dt><dd>{{ quote.incoterms or "—" }}</dd>
     <dt>MOQ</dt><dd>{{ quote.moq if quote.moq is not none else "—" }}</dd>
     <dt>付款方式</dt><dd>{{ quote.payment_terms or "—" }}</dd>
+    <dt>交货期</dt><dd>{{ quote.lead_time or "—" }}</dd>
+    <dt>装运港 / 目的港</dt><dd>{{ quote.port_of_loading or "—" }} / {{ quote.destination_port or "—" }}</dd>
+    <dt>运输方式 / 订单类型</dt><dd>{{ quote.shipping_method or "—" }} / {{ quote.order_type or "—" }}</dd>
+    <dt>制版费 / 折扣 / 运费</dt><dd>{{ money(quote.setup_fee, quote.currency) if quote.setup_fee is not none else "—" }} / {{ money(quote.discount, quote.currency) if quote.discount is not none else "—" }} / {{ money(quote.freight, quote.currency) if quote.freight is not none else "—" }}</dd>
+    <dt>总箱数 / 毛重 / 体积</dt><dd>{{ quote.total_cartons if quote.total_cartons is not none else "—" }} / {{ quote.total_gw_kg if quote.total_gw_kg is not none else "—" }} kg / {{ quote.total_volume_cbm if quote.total_volume_cbm is not none else "—" }} CBM</dd>
     <dt>备注</dt><dd>{{ quote.notes or "—" }}</dd>
+    <dt>Remarks</dt><dd>{{ quote.remarks or "—" }}</dd>
     <dt>文件链接</dt><dd>{% if quote.file_url %}<a href="{{ quote.file_url }}" target="_blank" rel="noopener">{{ quote.file_url }}</a>{% else %}—{% endif %}</dd>
   </dl>
 </section>
@@ -32,12 +39,13 @@
   <div class="card-head"><h2>报价明细</h2><span class="card-hint">合计 {{ money(quote.total, quote.currency) }}</span></div>
   {% if quote.lines %}
   <table class="table">
-    <thead><tr><th>#</th><th>描述</th><th>数量</th><th>单价</th><th>金额</th><th></th></tr></thead>
+    <thead><tr><th>#</th><th>描述</th><th>单位</th><th>数量</th><th>单价</th><th>金额</th><th></th></tr></thead>
     <tbody>
       {% for line in quote.lines %}
       <tr>
         <td>{{ loop.index }}</td>
-        <td><strong>{{ line.description }}</strong></td>
+        <td><strong>{{ line.description }}</strong>{% if line.hs_code %} <span class="card-hint">HS {{ line.hs_code }}</span>{% endif %}{% if line.customization %} <span class="card-hint">{{ line.customization }}</span>{% endif %}</td>
+        <td>{{ line.unit or "" }}</td>
         <td>{{ line.quantity }}</td>
         <td>{{ money(line.unit_price, quote.currency) }}</td>
         <td>{{ money(line.amount, quote.currency) }}</td>
@@ -68,6 +76,10 @@
       <div class="field">
         <label>描述</label>
         <input type="text" name="description" placeholder="选产品可留空自动带入名称">
+      </div>
+      <div class="field">
+        <label>单位</label>
+        <input type="text" name="unit" placeholder="如：PCS">
       </div>
       <div class="field">
         <label>数量</label>

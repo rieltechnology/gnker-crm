@@ -1,17 +1,31 @@
-"""Quote PDF tests — English fixed copy and $ amounts
+"""Quote PDF tests — dual templates A/B, English fixed copy, $ amounts
 (app/services/quote_pdf.py).
 
 The PDF goes to overseas customers: titles/labels must be English and
 USD amounts must carry a $ prefix. Text is extracted by decompressing
 the Flate streams (this environment has no CJK font, so the PDF uses
 Helvetica and the English text is literal in the streams).
+
+Global rules under test: dates are ``DD MMM YYYY``; empty optional
+fields hide the whole row (no em-dash, no $0.00); the cost summary
+hides zero/empty adjustments; template A alone renders Bank Details
+(only when configured, with clearly-fake values in tests); template B
+never renders bank info; the e-seal is overlaid on the Issued By
+signature in both templates.
 """
 
 import base64
 import re
 import zlib
+from datetime import datetime
 
 from app.services.quote_pdf import _fmt_money, build_quote_pdf
+
+# A 1x1 red PNG, for line-item image tests (a real image file, never a
+# fabricated product photo).
+_TINY_PNG_B64 = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
 
 
 def _pdf_text(data: bytes) -> str:
@@ -21,7 +35,9 @@ def _pdf_text(data: bytes) -> str:
 
     The returned text also joins the literal strings ReportLab draws
     ((...) Tj) in order, so a label wrapped across two lines ("Payment
-    Terms") still reads as one phrase.
+    Terms") still reads as one phrase. Literal parentheses inside a
+    drawn string are backslash-escaped in the stream, so the match
+    allows escaped characters and unescapes them afterwards.
     """
     chunks = []
     for m in re.finditer(rb"stream\r?\n(.*?)endstream", data, re.S):
@@ -37,8 +53,37 @@ def _pdf_text(data: bytes) -> str:
         except zlib.error:
             chunks.append(raw)
     raw_text = b"\n".join(chunks).decode("latin-1", errors="ignore")
-    drawn = " ".join(re.findall(r"\(([^()]*)\)", raw_text))
-    return raw_text + "\n" + drawn
+    return raw_text + "\n" + _pdf_drawn(data, raw_text)
+
+
+def _pdf_drawn(data: bytes, raw_text: str | None = None) -> str:
+    """Only the literal strings ReportLab draws ((...) Tj), joined in
+    order. Use this for precise checks (exact phrases, occurrence
+    counts, absence of a placeholder byte): unlike _pdf_text it does not
+    include raw stream bytes, so each visible string appears once and
+    no binary byte can fake a match."""
+    if raw_text is None:
+        chunks = []
+        for m in re.finditer(rb"stream\r?\n(.*?)endstream", data, re.S):
+            raw = m.group(1).strip()
+            if raw.endswith(b"~>"):
+                raw = raw[:-2]
+            try:
+                raw = base64.a85decode(raw)
+            except Exception:
+                pass
+            try:
+                chunks.append(zlib.decompress(raw))
+            except zlib.error:
+                chunks.append(raw)
+        raw_text = b"\n".join(chunks).decode("latin-1", errors="ignore")
+    parts = re.findall(
+        r"\((?:[^()\\]|\\.)*\)(?=\s*(?:Tj|TJ|'|\"))", raw_text
+    )
+    return " ".join(
+        p[1:-1].replace("\\(", "(").replace("\\)", ")").replace("\\\\", "\\")
+        for p in parts
+    )
 
 
 def _company(client, name="Acme Trading Co."):
@@ -68,6 +113,7 @@ def _quote_with_lines(client):
             "opportunity_id": opp.json()["id"],
             "quote_number": "Q-EN-001",
             "currency": "USD",
+            "valid_until": "2026-12-28",
             "incoterms": "FOB",
             "moq": 100,
             "payment_terms": "T/T",
@@ -81,10 +127,44 @@ def _quote_with_lines(client):
     return quote.json()
 
 
+def _quote_api(client, number, **overrides):
+    """A standalone quote (no opportunity) with one line, plus overrides."""
+    payload = {
+        "quote_number": number,
+        "currency": "USD",
+        "lines": [{"description": "Widget", "quantity": 10, "unit_price": 100.00}],
+    }
+    payload.update(overrides)
+    resp = client.post("/api/quotes", json=payload)
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+def _build_pdf(quote_id, settings, **kwargs):
+    """Build the PDF for a stored quote directly (bypasses the route)."""
+    from app.database import SessionLocal
+    from app.models import Quote
+
+    db = SessionLocal()
+    try:
+        orm_quote = db.get(Quote, quote_id)
+        return build_quote_pdf(
+            orm_quote,
+            kwargs.pop("company_name", "Acme Trading Co."),
+            kwargs.pop("person_name", "Jane Buyer"),
+            settings,
+            **kwargs,
+        )
+    finally:
+        db.close()
+
+
 def test_fmt_money_usd_gets_dollar_prefix():
     assert _fmt_money(10600, "USD") == "$10,600.00"
     assert _fmt_money(25.5, "USD") == "$25.50"
-    assert _fmt_money(None, "USD") == "—"
+    # Missing amounts render empty — the PDF hides the row/cell instead
+    # of printing a placeholder (the old "—" fallback is gone).
+    assert _fmt_money(None, "USD") == ""
 
 
 def test_fmt_money_other_currency_keeps_code():
@@ -102,23 +182,28 @@ def test_pdf_is_english_with_dollar_amounts(client):
         "QUOTATION",
         "Quote No.",
         "Quote Date",
-        "Bill To",
         "Valid Until",
+        "28 Dec 2026",  # valid_until in DD MMM YYYY, not ISO
+        "PREPARED FOR",
+        "COMMERCIAL TERMS",
         "Incoterms",
         "MOQ",
         "Payment Terms",
-        "Items",
-        "Description",
+        "Product Description",
         "Qty",
         "Unit Price",
         "Amount",
-        "Total",
+        "Subtotal",
+        "GRAND TOTAL (USD)",
         "$10,600.00",  # total: 400*25 + 400*1.5
         "$25.00",
     ):
         assert expected in text, f"{expected!r} missing from PDF text"
     for chinese in ("报价单", "报价编号", "报价日期", "报价明细", "单价", "报价金额", "合计", "付款方式"):
         assert chinese not in text, f"Chinese copy {chinese!r} still in PDF"
+    # No ISO dates and no amount in words.
+    assert "2026-12-28" not in text
+    assert "Dollars" not in text
 
 
 def test_pdf_with_chinese_product_name_still_builds(client):
@@ -159,35 +244,36 @@ def _real_settings():
         company_email="sales@gnker.com",
         company_phone="+86 188 2376 3418",
         company_website="https://www.gnker.com",
-        company_address="RM18D, 27/F, Ho King Commercial Centre, 2-16 Fa Yuen Street, Mong Kok, Kowloon, Hong Kong",
+        company_address="RM18D, 27/F, Ho King Commercial Centre, 2–16 Fa Yuen Street, Mong Kok, Kowloon, Hong Kong",
         company_shenzhen_address="深圳市龙华区福城街道大三社区鑫源工业园A座",
     )
 
 
-def test_pdf_letterhead_has_real_company_info_and_logo(client):
-    from app.database import SessionLocal
-    from app.models import Quote
-    from app.services.quote_pdf import build_quote_pdf
+def _bank_settings():
+    """_real_settings plus clearly-FAKE bank values (never real data)."""
+    settings = _real_settings()
+    settings.bank_name = "Test Bank Ltd"
+    settings.bank_beneficiary = "TEST BENEFICIARY"
+    settings.bank_account = "TEST-ONLY-0000"
+    settings.bank_swift = "TESTSWIFTXXX"
+    settings.bank_currency = "USD"
+    settings.bank_address = "1 Test Street, Test City"
+    return settings
 
+
+def test_pdf_letterhead_has_real_company_info_and_logo(client):
     quote = _quote_with_lines(client)
-    db = SessionLocal()
-    try:
-        orm_quote = db.get(Quote, quote["id"])
-        pdf = build_quote_pdf(
-            orm_quote,
-            "Acme Trading Co.",
-            "Jane Buyer",
-            _real_settings(),
-            company_country="United States",
-            company_website="https://acme.example",
-        )
-    finally:
-        db.close()
+    pdf = _build_pdf(
+        quote["id"],
+        _real_settings(),
+        company_country="United States",
+        company_website="https://acme.example",
+    )
     assert pdf.startswith(b"%PDF")
     text = _pdf_text(pdf)
     for expected in (
         "QUOTATION",
-        "Bill To",
+        "PREPARED FOR",
         "Acme Trading Co.",
         "Jane Buyer",
         "United States",
@@ -201,7 +287,7 @@ def test_pdf_letterhead_has_real_company_info_and_logo(client):
         "Authorized Signature",
         "Page 1 of 1",
         "$10,600.00",
-        "Items",
+        "GRAND TOTAL (USD)",
     ):
         assert expected in text, f"{expected!r} missing from PDF text"
     assert "sales@example.com" not in text
@@ -221,6 +307,375 @@ def test_pdf_without_opportunity_renders(client):
     assert resp.content.startswith(b"%PDF")
     text = _pdf_text(resp.content)
     assert "QUOTATION" in text
-    assert "Bill To" in text
-    # Customer / Contact show an em-dash (WinAnsi 0x97 in the stream).
-    assert "\x97" in text
+    # No buyer data: the whole buyer block is hidden, and no em-dash
+    # placeholder (WinAnsi 0x97) appears in the drawn text.
+    assert "PREPARED FOR" not in text
+    assert "\x97" not in _pdf_drawn(resp.content)
+    assert "$500.00" in text
+
+
+# ---- 3. Dual templates (2026-11-29 rebuild) ----
+
+def test_pdf_dates_use_dd_mmm_yyyy(client):
+    from app.database import SessionLocal
+    from app.models import Quote
+
+    quote = _quote_api(client, "Q-DATE-001", valid_until="2026-12-28")
+    db = SessionLocal()
+    try:
+        orm_quote = db.get(Quote, quote["id"])
+        orm_quote.created_at = datetime(2026, 11, 28, 10, 0, 0)
+        db.commit()
+    finally:
+        db.close()
+    text = _pdf_text(_build_pdf(quote["id"], _real_settings()))
+    assert "28 Nov 2026" in text
+    assert "28 Dec 2026" in text
+    assert "2026-11-28" not in text
+    assert "2026-12-28" not in text
+
+
+def test_pdf_empty_fields_hide_entire_rows(client):
+    quote = _quote_api(client, "Q-EMPTY-001")
+    pdf = _build_pdf(quote["id"], _real_settings())
+    text = _pdf_text(pdf)
+    drawn = _pdf_drawn(pdf)
+    # Labels that never appear in the terms text: fully absent.
+    for absent in (
+        "MOQ",
+        "Port of Loading",
+        "Destination Port",
+        "Shipping Method",
+        "Order Type",
+        "Setup / Sample",
+        "Discount",
+        "Estimated Freight",
+        "Bank Details",
+        "Total Cartons",
+        "Remarks / Special Notes",
+    ):
+        assert absent not in text, f"{absent!r} should be hidden when empty"
+    # Labels that also occur once inside the terms clauses: exactly one
+    # occurrence in the drawn text (the clause) when the info row is hidden.
+    assert drawn.count("Incoterms") == 1
+    assert drawn.count("Lead Time") == 1
+    assert drawn.count("Payment Terms") == 0
+    assert drawn.count("Valid Until") == 1
+    # No placeholder residue anywhere in the drawn text.
+    assert "$0.00" not in drawn
+    assert "\x97" not in drawn  # em dash
+    assert "Currency" in text  # always shown (defaults to USD)
+    assert "Subtotal" in text
+
+
+def test_cost_summary_math_and_zero_rows_hidden(client):
+    quote = _quote_api(
+        client,
+        "Q-COST-001",
+        setup_fee=100,
+        discount=50,
+        freight=200,
+    )
+    text = _pdf_text(_build_pdf(quote["id"], _real_settings()))
+    assert "$1,000.00" in text  # subtotal: 10 x $100
+    assert "$100.00" in text
+    assert "-$50.00" in text  # discount shows as negative
+    assert "$200.00" in text
+    assert "$1,250.00" in text  # 1000 + 100 - 50 + 200
+    assert "GRAND TOTAL (USD)" in text
+    assert "Setup / Sample / Customization Fee" in text
+    assert "Estimated Freight / Shipping" in text
+
+    zero = _quote_api(
+        client, "Q-COST-002", setup_fee=0, discount=0, freight=0,
+    )
+    zero_text = _pdf_text(_build_pdf(zero["id"], _real_settings()))
+    assert "Setup / Sample" not in zero_text
+    assert "Discount" not in zero_text
+    assert "Estimated Freight" not in zero_text
+    assert "$0.00" not in zero_text
+    assert "$1,000.00" in zero_text  # subtotal + grand total still show
+
+
+def test_template_a_bank_block_shown_only_when_configured(client):
+    quote = _quote_with_lines(client)
+    text = _pdf_text(_build_pdf(quote["id"], _bank_settings()))
+    for expected in (
+        "Bank Details / Payment Instructions",
+        "Test Bank Ltd",
+        "TEST BENEFICIARY",
+        "TEST-ONLY-0000",
+        "TESTSWIFTXXX",
+    ):
+        assert expected in text, f"{expected!r} missing from template A bank block"
+    unconfigured = _pdf_text(_build_pdf(quote["id"], _real_settings()))
+    assert "Bank Details" not in unconfigured
+    assert "TEST-ONLY-0000" not in unconfigured
+
+
+def test_template_b_never_shows_bank_info(client):
+    quote = _quote_api(client, "Q-B-BANK-001", template="B")
+    text = _pdf_text(_build_pdf(quote["id"], _bank_settings()))
+    assert "Bank Details" not in text
+    assert "TEST-ONLY-0000" not in text
+    assert "Test Bank Ltd" not in text
+    assert "TESTSWIFTXXX" not in text
+
+
+def test_template_a_terms_five_clauses_dual_signature(client):
+    quote = _quote_with_lines(client)
+    text = _pdf_text(_build_pdf(quote["id"], _real_settings()))
+    for expected in (
+        "Taxes",
+        "Duties",
+        "Packing",
+        "Inspection",
+        "Order Confirmation",
+        "Accepted By (Buyer)",  # A has the dual-column signature
+        "Issued By",
+    ):
+        assert expected in text, f"{expected!r} missing from template A"
+
+
+def test_template_b_terms_four_clauses_single_signature(client):
+    quote = _quote_api(client, "Q-B-TERMS-001", template="B")
+    text = _pdf_text(_build_pdf(quote["id"], _real_settings()))
+    for expected in ("Customization", "Proofing", "Shipping", "Duties", "Issued By"):
+        assert expected in text, f"{expected!r} missing from template B"
+    assert "Packing & Inspection" not in text  # A-only clause
+    assert "Accepted By (Buyer)" not in text  # B has Issued By only
+
+
+def test_terms_override_replaces_defaults(client):
+    quote = _quote_api(
+        client,
+        "Q-TERMS-001",
+        terms_override="Custom clause one\nCustom clause two",
+    )
+    text = _pdf_text(_build_pdf(quote["id"], _real_settings()))
+    assert "Custom clause one" in text
+    assert "Custom clause two" in text
+    assert "Validity" not in text
+    assert "Packing & Inspection" not in text
+
+
+def test_packing_bar_only_when_packing_data_filled(client):
+    quote = _quote_api(
+        client,
+        "Q-PACK-001",
+        total_cartons=10,
+        total_gw_kg=120.5,
+        total_volume_cbm=1.2,
+    )
+    text = _pdf_text(_build_pdf(quote["id"], _real_settings()))
+    for expected in ("Total Qty", "Total Cartons", "Total G.W. (kg)", "Total Volume (CBM)"):
+        assert expected in text, f"{expected!r} missing from packing bar"
+    plain = _quote_api(client, "Q-PACK-002")
+    plain_text = _pdf_text(_build_pdf(plain["id"], _real_settings()))
+    assert "Total Cartons" not in plain_text
+    assert "Total G.W." not in plain_text
+    assert "Total Volume" not in plain_text
+
+
+def test_remarks_shown_above_terms_and_hidden_when_empty(client):
+    quote = _quote_api(client, "Q-REM-001", remarks="Handle with care")
+    text = _pdf_text(_build_pdf(quote["id"], _real_settings()))
+    assert "Remarks / Special Notes" in text
+    assert "Handle with care" in text
+    plain = _quote_api(client, "Q-REM-002")
+    assert "Remarks / Special Notes" not in _pdf_text(_build_pdf(plain["id"], _real_settings()))
+
+
+def test_pagination_repeats_header_and_keeps_pages(client):
+    lines = [
+        {"description": f"Bulk item {i}", "quantity": 100, "unit_price": 10.00}
+        for i in range(1, 41)
+    ]
+    quote = _quote_api(client, "Q-PAGE-001", lines=lines)
+    text = _pdf_text(_build_pdf(quote["id"], _real_settings()))
+    assert "Page 2 of" in text  # multi-page quote
+    assert text.count("Unit Price") >= 2  # header repeats on page 2
+    assert "Bulk item 40" in text  # last row is not truncated away
+    assert "$40,000.00" in text  # 40 x 100 x $10
+
+
+def test_seal_overlay_embedded_in_both_templates(client):
+    quote_a = _quote_api(client, "Q-SEAL-A-001")
+    pdf_a = _build_pdf(quote_a["id"], _real_settings())
+    # Logo + seal = at least 2 embedded images.
+    assert pdf_a.count(b"/Subtype /Image") >= 2
+    assert "Authorized Signature" in _pdf_text(pdf_a)
+    quote_b = _quote_api(client, "Q-SEAL-B-001", template="B")
+    pdf_b = _build_pdf(quote_b["id"], _real_settings())
+    assert pdf_b.count(b"/Subtype /Image") >= 2
+    assert "Authorized Signature" in _pdf_text(pdf_b)
+
+
+def test_seal_missing_falls_back_to_clean_signature_line(client, monkeypatch):
+    import app.services.quote_pdf as pdf_mod
+
+    monkeypatch.setattr(pdf_mod, "_load_seal", lambda settings=None: None)
+    quote = _quote_api(client, "Q-SEAL-NONE-001")
+    pdf = _build_pdf(quote["id"], _real_settings())
+    assert pdf.startswith(b"%PDF")
+    assert "Authorized Signature" in _pdf_text(pdf)
+
+
+def test_template_b_image_column_auto_hides_without_images(client):
+    quote = _quote_api(client, "Q-B-IMG-001", template="B")
+    text = _pdf_text(_build_pdf(quote["id"], _real_settings()))
+    assert "Image" not in text  # whole order has no images: column hidden
+    assert "Item" in text and "Customization Details" in text
+
+
+def test_template_b_image_column_shows_with_real_image(client, tmp_path):
+    img_path = tmp_path / "product.png"
+    img_path.write_bytes(base64.b64decode(_TINY_PNG_B64))
+    # Baseline: template B with no images (logo + seal only, each with a
+    # possible transparency mask — compare counts, never exact numbers).
+    base = _quote_api(client, "Q-B-IMG-000", template="B")
+    base_count = _build_pdf(base["id"], _real_settings()).count(b"/Subtype /Image")
+    quote = _quote_api(
+        client,
+        "Q-B-IMG-002",
+        template="B",
+        lines=[
+            {"description": "Widget with photo", "quantity": 50, "unit_price": 12.00, "unit": "PCS", "image": str(img_path)},
+            {"description": "Widget without photo", "quantity": 50, "unit_price": 12.00, "unit": "PCS"},
+        ],
+    )
+    pdf = _build_pdf(quote["id"], _real_settings())
+    assert "Image" in _pdf_text(pdf)
+    # The product photo adds at least one more embedded image.
+    assert pdf.count(b"/Subtype /Image") > base_count
+    assert "50 PCS" in _pdf_text(pdf)  # merged quantity + unit
+
+
+def test_template_a_thumbnail_toggle(client, tmp_path):
+    img_path = tmp_path / "product.png"
+    img_path.write_bytes(base64.b64decode(_TINY_PNG_B64))
+    lines = [
+        {"description": "Widget with photo", "quantity": 10, "unit_price": 12.00, "image": str(img_path)},
+    ]
+    # Baseline: no product images at all (logo + seal only, each with a
+    # possible transparency mask — so compare counts, never exact numbers).
+    base = _quote_api(client, "Q-A-IMG-000", show_images=True)
+    base_count = _build_pdf(base["id"], _real_settings()).count(b"/Subtype /Image")
+    on = _quote_api(client, "Q-A-IMG-001", show_images=True, lines=lines)
+    pdf_on = _build_pdf(on["id"], _real_settings())
+    assert pdf_on.count(b"/Subtype /Image") > base_count  # thumbnail added
+    off = _quote_api(client, "Q-A-IMG-002", show_images=False, lines=lines)
+    pdf_off = _build_pdf(off["id"], _real_settings())
+    assert pdf_off.count(b"/Subtype /Image") == base_count  # toggle off: no thumbnail
+
+
+def test_template_a_line_subrows_hs_code_and_packing(client):
+    quote = _quote_api(
+        client,
+        "Q-A-SUB-001",
+        lines=[
+            {
+                "description": "Presenter",
+                "quantity": 100,
+                "unit_price": 25.00,
+                "hs_code": "85176290",
+                "packing": "20 pcs/ctn",
+            }
+        ],
+    )
+    text = _pdf_text(_build_pdf(quote["id"], _real_settings()))
+    assert "HS Code: 85176290" in text
+    assert "Packing: 20 pcs/ctn" in text
+
+
+def test_template_b_customization_details(client):
+    quote = _quote_api(
+        client,
+        "Q-B-CUST-001",
+        template="B",
+        lines=[
+            {
+                "description": "Custom presenter",
+                "quantity": 50,
+                "unit_price": 30.00,
+                "unit": "PCS",
+                "customization": "Matte black finish\nLaser logo on clip",
+            }
+        ],
+    )
+    text = _pdf_text(_build_pdf(quote["id"], _real_settings()))
+    assert "Matte black finish" in text
+    assert "Laser logo on clip" in text
+    assert "50 PCS" in text
+
+
+def test_api_roundtrip_new_fields_and_form_selector(client):
+    resp = client.post(
+        "/api/quotes",
+        json={
+            "quote_number": "Q-API-001",
+            "currency": "USD",
+            "template": "B",
+            "lead_time": "15 days after artwork approval",
+            "shipping_method": "DHL Express",
+            "order_type": "Sample Order",
+            "setup_fee": 80,
+            "discount": 20,
+            "freight": 45,
+            "remarks": "Sample order remarks",
+            "terms_override": "Only one custom clause",
+            "show_images": True,
+            "total_cartons": 2,
+            "total_gw_kg": 3.5,
+            "total_volume_cbm": 0.08,
+            "lines": [
+                {
+                    "description": "Sample presenter",
+                    "quantity": 5,
+                    "unit_price": 30.00,
+                    "unit": "PCS",
+                    "hs_code": "85176290",
+                    "packing": "5 pcs/ctn",
+                    "image": "https://example.com/p.png",
+                    "customization": "Black, laser logo",
+                }
+            ],
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    data = resp.json()
+    assert data["template"] == "B"
+    assert data["lead_time"] == "15 days after artwork approval"
+    assert data["shipping_method"] == "DHL Express"
+    assert data["setup_fee"] == 80.0
+    assert data["grand_total"] == 255.0  # 150 + 80 - 20 + 45
+    assert data["lines"][0]["hs_code"] == "85176290"
+    assert data["lines"][0]["customization"] == "Black, laser logo"
+    # Partial update keeps the fields it does not mention.
+    upd = client.put(f"/api/quotes/{data['id']}", json={"template": "A"})
+    assert upd.status_code == 200, upd.text
+    assert upd.json()["template"] == "A"
+    assert upd.json()["setup_fee"] == 80.0
+    assert upd.json()["lead_time"] == "15 days after artwork approval"
+    # The PDF renders in the stored template.
+    pdf_resp = client.get(f"/quotes/{data['id']}/pdf")
+    assert pdf_resp.status_code == 200
+    assert pdf_resp.content.startswith(b"%PDF")
+    # The workbench form offers the template selector + new fields.
+    form = client.get("/quotes/new")
+    assert form.status_code == 200
+    for field in (
+        'name="template"',
+        'value="B"',
+        'name="lead_time"',
+        'name="port_of_loading"',
+        'name="shipping_method"',
+        'name="setup_fee"',
+        'name="remarks"',
+        'name="terms_override"',
+        'name="show_images"',
+        'name="line_hs_code"',
+        'name="line_customization"',
+        'name="line_image"',
+    ):
+        assert field in form.text, f"{field} missing from quote form"

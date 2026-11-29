@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, Numeric, String, Text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -14,7 +14,7 @@ class Quote(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     # Optional: a quote may be opened without an opportunity (e.g. a
     # walk-in / direct quote); the form leaves it blank, the detail
-    # page and PDF show "—" for the missing opportunity / customer.
+    # page and PDF hide the buyer block instead of showing "—".
     opportunity_id: Mapped[int | None] = mapped_column(
         ForeignKey("opportunities.id"), nullable=True
     )
@@ -33,6 +33,30 @@ class Quote(Base):
     file_url: Mapped[str] = mapped_column(String(500), default="")
     # Free-form remarks printed on the quote PDF.
     notes: Mapped[str] = mapped_column(Text, default="")
+    # ---- Dual-template quotation (2026-11-29) ----
+    # "A" = standard B2B bulk/wholesale, "B" = light customisation /
+    # small order / sample. Anything else renders as A.
+    template: Mapped[str] = mapped_column(String(10), default="A")
+    lead_time: Mapped[str] = mapped_column(String(100), default="")
+    port_of_loading: Mapped[str] = mapped_column(String(100), default="")
+    destination_port: Mapped[str] = mapped_column(String(100), default="")
+    shipping_method: Mapped[str] = mapped_column(String(100), default="")
+    order_type: Mapped[str] = mapped_column(String(100), default="")
+    # Cost-summary adjustments; None/0 rows are hidden on the PDF.
+    setup_fee: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    discount: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    freight: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    # Order-specific remarks printed above the terms block.
+    remarks: Mapped[str] = mapped_column(Text, default="")
+    # Per-order terms override (one clause per line); empty = template
+    # default terms.
+    terms_override: Mapped[str] = mapped_column(Text, default="")
+    # Template A only: show the thumbnail column when images exist.
+    show_images: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Packing summary (shown only when filled).
+    total_cartons: Mapped[int | None] = mapped_column(Integer)
+    total_gw_kg: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    total_volume_cbm: Mapped[float | None] = mapped_column(Numeric(14, 3))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     opportunity: Mapped["Opportunity | None"] = relationship(back_populates="quotes")
@@ -47,6 +71,27 @@ class Quote(Base):
         if self.lines:
             return float(sum(float(line.amount or 0) for line in self.lines))
         return float(self.amount) if self.amount is not None else None
+
+    @property
+    def subtotal(self) -> float | None:
+        """Line-item subtotal (same as total: the pre-adjustment sum)."""
+        return self.total
+
+    @property
+    def grand_total(self) -> float | None:
+        """Subtotal + setup fee - discount + freight. None when there is
+        no subtotal to adjust."""
+        base = self.total
+        if base is None:
+            return None
+        total = float(base)
+        if self.setup_fee:
+            total += float(self.setup_fee)
+        if self.discount:
+            total -= float(self.discount)
+        if self.freight:
+            total += float(self.freight)
+        return total
 
 
 class QuoteLineItem(Base):
@@ -65,6 +110,16 @@ class QuoteLineItem(Base):
     unit_price: Mapped[float | None] = mapped_column(Numeric(14, 2))
     # Stored line amount (quantity x unit_price), kept in sync on write.
     amount: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    # ---- Dual-template quotation (2026-11-29) ----
+    unit: Mapped[str] = mapped_column(String(20), default="")
+    hs_code: Mapped[str] = mapped_column(String(30), default="")
+    # Per-carton packing info, e.g. "20 pcs/ctn, 12 kg/ctn".
+    packing: Mapped[str] = mapped_column(String(500), default="")
+    # Product image: local file path, uploads-relative path, or URL.
+    image: Mapped[str] = mapped_column(String(500), default="")
+    # Customisation details for template B (material / colour / size /
+    # logo process / packaging), one detail per line.
+    customization: Mapped[str] = mapped_column(Text, default="")
 
     quote: Mapped["Quote"] = relationship(back_populates="lines")
     product: Mapped["Product | None"] = relationship()
