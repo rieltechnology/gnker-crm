@@ -570,9 +570,10 @@ def build_quote_pdf(
 
     # ---- Header: seller brand (left) | QUOTATION (right) ----
     contact_lines = [p for p in (settings.company_address,) if p]
-    shenzhen = getattr(settings, "company_shenzhen_address", "")
-    if shenzhen:
-        contact_lines.append(f"Shenzhen Office: {shenzhen}")
+    # Quotation header shows only the Hong Kong registered address
+    # (user decision 2026-11-29); the Shenzhen office line is NOT
+    # rendered here — COMPANY_SHENZHEN_ADDRESS stays configured for
+    # other uses (website footer / contact page).
     contact_lines += [
         p for p in (settings.company_email, settings.company_phone, settings.company_website) if p
     ]

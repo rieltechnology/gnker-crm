@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+
+{% block title %}WhatsApp 号码设置 · {{ app_name }}{% endblock %}
+{% block page_title %}WhatsApp 号码设置{% endblock %}
+
+{% block content %}
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+{% if ok %}<p class="text-muted">{{ ok }}</p>{% endif %}
+
+<section class="card">
+  <div class="card-head"><h2>Webhook 接入信息</h2></div>
+  <p class="text-muted">在 Meta App Dashboard（WhatsApp → Configuration）填回调地址并订阅 <code>messages</code>、<code>phone_number_name_update</code>、<code>message_template_status_update</code> 三个字段：</p>
+  <table class="table">
+    <tbody>
+      <tr><td>回调 URL</td><td><code>{{ webhook_callback_url }}</code></td></tr>
+      <tr><td>Verify Token</td><td>{% if verify_token_configured %}已配置（服务器 .env 的 WHATSAPP_VERIFY_TOKEN）{% else %}<span style="color:#b91c1c">未配置——请在服务器 .env 加 WHATSAPP_VERIFY_TOKEN 后重建容器</span>{% endif %}</td></tr>
+      <tr><td>App Secret</td><td>{% if app_secret_configured %}已配置（服务器 .env 的 WHATSAPP_APP_SECRET，验签用）{% else %}<span style="color:#b91c1c">未配置——未配置时 webhook 拒绝一切 POST</span>{% endif %}</td></tr>
+      <tr><td>媒体存储</td><td>已用 {{ storage.total_mb }} MB / 上限 {{ storage.cap_gb }} GB（{{ storage.file_count }} 个文件）</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>已接入的号码</h2></div>
+  {% if accounts %}
+  <table class="table">
+    <thead><tr><th>标签</th><th>号码</th><th>显示名称</th><th>状态</th><th>上次同步</th><th></th></tr></thead>
+    <tbody>
+      {% for a in accounts %}
+      <tr>
+        <td>{{ a.name }}{% if not a.is_active %} <span class="badge">已停用</span>{% endif %}</td>
+        <td>{{ a.phone_number }}<div class="sub">{{ a.display_phone_number }}</div><div class="sub">模板 {{ a.template_count }} 个</div></td>
+        <td>
+          {{ a.display_name or "—" }}
+          <div class="sub">审核：{{ a.name_status or "—" }}</div>
+          {% if a.new_display_name %}<div class="sub">改名进行中：{{ a.new_display_name }}（{{ a.new_name_status }}）</div>{% endif %}
+        </td>
+        <td>
+          {{ a.status or "—" }}
+          {% if a.last_sync_error %}<div style="color:#b91c1c">{{ a.last_sync_error }}</div>{% endif %}
+        </td>
+        <td>{{ a.last_sync_at | shanghai('%Y-%m-%d %H:%M') if a.last_sync_at else "尚未同步" }}</td>
+        <td>
+          <form method="post" action="/whatsapp/accounts/{{ a.id }}/refresh" style="display:inline">
+            <button class="btn btn-sm" type="submit">刷新状态</button>
+          </form>
+          <form method="post" action="/whatsapp/accounts/{{ a.id }}/delete" style="display:inline">
+            <button class="btn btn-sm btn-danger" type="submit" onclick="return confirm('只删 CRM 这边的号码记录与消息，Meta 那边的号码保持注册状态。确定删除？')">删除</button>
+          </form>
+          <form method="post" action="/whatsapp/accounts/{{ a.id }}/display-name" style="margin-top: 6px">
+            <input type="text" name="new_display_name" placeholder="新显示名称" required style="width: 140px">
+            <button class="btn btn-sm" type="submit">提交改名</button>
+          </form>
+          {% if a.new_name_status == 'APPROVED' %}
+          <form method="post" action="/whatsapp/accounts/{{ a.id }}/re-register" style="margin-top: 6px">
+            <input type="text" name="pin" placeholder="6 位注册 PIN" required pattern="[0-9]{6}" maxlength="6" style="width: 120px">
+            <button class="btn btn-sm btn-primary" type="submit">重新注册（改名已批复）</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有接入号码。号码在 Meta 那边注册好后，把三件套贴进下面的表单。</p>
+  {% endif %}
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>加号码</h2></div>
+  <p class="text-muted">System User token 只保存在这台服务器的数据库里（加密存储），不会进代码仓库，也不会出现在日志里。号码先在 Meta 完成 Embedded Signup + 注册，再来这里贴三件套。</p>
+  <form method="post" action="/whatsapp/accounts">
+    <div class="form-grid">
+      <div class="field">
+        <label>标签</label>
+        <input type="text" name="name" placeholder="例如：GNKER 销售" required>
+      </div>
+      <div class="field">
+        <label>号码（E.164 数字，不带 +）</label>
+        <input type="text" name="phone_number" placeholder="8618046650018" required>
+      </div>
+      <div class="field">
+        <label>Phone Number ID</label>
+        <input type="text" name="phone_number_id" required>
+      </div>
+      <div class="field">
+        <label>WABA ID</label>
+        <input type="text" name="waba_id" required>
+      </div>
+      <div class="field">
+        <label>System User token</label>
+        <input type="password" name="access_token_value" required autocomplete="off">
+      </div>
+    </div>
+    <p><button class="btn btn-primary" type="submit">保存并验证</button></p>
+  </form>
+</section>
+{% endblock %}

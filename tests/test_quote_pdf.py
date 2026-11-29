@@ -28,19 +28,21 @@ _TINY_PNG_B64 = (
 )
 
 
-def _pdf_text(data: bytes) -> str:
-    """Extract text from a ReportLab PDF: its content streams are
-    ASCII85 + Flate encoded (Filter [ /ASCII85Decode /FlateDecode ]),
-    with the Adobe ~> terminator but no <~ prefix.
+def _decompressed_streams(data: bytes) -> list[bytes]:
+    """Decompressed PDF streams, excluding image XObjects.
 
-    The returned text also joins the literal strings ReportLab draws
-    ((...) Tj) in order, so a label wrapped across two lines ("Payment
-    Terms") still reads as one phrase. Literal parentheses inside a
-    drawn string are backslash-escaped in the stream, so the match
-    allows escaped characters and unescapes them afterwards.
+    ReportLab embeds the logo/seal PNGs as Flate streams; their bytes
+    are not drawn text, but a binary blob can contain a ``(...)`` run
+    that looks like a text-showing operator to the extractor below
+    (the photo-based seal landed 2026-11-29 made this real: its noisy
+    stream contains a 0x97 byte, which faked an em-dash match).
+    Image streams declare ``/Subtype /Image`` in the dictionary just
+    before the ``stream`` keyword — skip those.
     """
     chunks = []
     for m in re.finditer(rb"stream\r?\n(.*?)endstream", data, re.S):
+        if b"/Subtype /Image" in data[max(0, m.start() - 600):m.start()]:
+            continue
         raw = m.group(1).strip()
         if raw.endswith(b"~>"):
             raw = raw[:-2]
@@ -52,6 +54,21 @@ def _pdf_text(data: bytes) -> str:
             chunks.append(zlib.decompress(raw))
         except zlib.error:
             chunks.append(raw)
+    return chunks
+
+
+def _pdf_text(data: bytes) -> str:
+    """Extract text from a ReportLab PDF: its content streams are
+    ASCII85 + Flate encoded (Filter [ /ASCII85Decode /FlateDecode ]),
+    with the Adobe ~> terminator but no <~ prefix.
+
+    The returned text also joins the literal strings ReportLab draws
+    ((...) Tj) in order, so a label wrapped across two lines ("Payment
+    Terms") still reads as one phrase. Literal parentheses inside a
+    drawn string are backslash-escaped in the stream, so the match
+    allows escaped characters and unescapes them afterwards.
+    """
+    chunks = _decompressed_streams(data)
     raw_text = b"\n".join(chunks).decode("latin-1", errors="ignore")
     return raw_text + "\n" + _pdf_drawn(data, raw_text)
 
@@ -63,19 +80,7 @@ def _pdf_drawn(data: bytes, raw_text: str | None = None) -> str:
     include raw stream bytes, so each visible string appears once and
     no binary byte can fake a match."""
     if raw_text is None:
-        chunks = []
-        for m in re.finditer(rb"stream\r?\n(.*?)endstream", data, re.S):
-            raw = m.group(1).strip()
-            if raw.endswith(b"~>"):
-                raw = raw[:-2]
-            try:
-                raw = base64.a85decode(raw)
-            except Exception:
-                pass
-            try:
-                chunks.append(zlib.decompress(raw))
-            except zlib.error:
-                chunks.append(raw)
+        chunks = _decompressed_streams(data)
         raw_text = b"\n".join(chunks).decode("latin-1", errors="ignore")
     parts = re.findall(
         r"\((?:[^()\\]|\\.)*\)(?=\s*(?:Tj|TJ|'|\"))", raw_text
@@ -283,7 +288,6 @@ def test_pdf_letterhead_has_real_company_info_and_logo(client):
         "https://www.gnker.com",
         "Ho King Commercial Centre",
         "Mong Kok",
-        "Shenzhen Office:",
         "Authorized Signature",
         "Page 1 of 1",
         "$10,600.00",
@@ -292,9 +296,14 @@ def test_pdf_letterhead_has_real_company_info_and_logo(client):
         assert expected in text, f"{expected!r} missing from PDF text"
     assert "sales@example.com" not in text
     assert b"/Subtype /Image" in pdf  # the GNKER logo is embedded
-    # The Shenzhen office line is Chinese: this environment has no CJK
-    # font, so Helvetica cannot render it here — its rendering is
-    # verified on the server (which installs wqy-microhei) via pdftotext.
+    # The Shenzhen office address is still configured (see
+    # _real_settings) but the quotation header no longer renders it —
+    # only the Hong Kong registered address appears (user decision
+    # 2026-11-29). Neither the English line nor the Chinese address
+    # may appear in the PDF.
+    assert "Shenzhen Office:" not in text
+    assert "深圳" not in text
+    assert "龙华" not in text
 
 
 def test_pdf_without_opportunity_renders(client):

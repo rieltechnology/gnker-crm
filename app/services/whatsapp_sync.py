@@ -1,0 +1,671 @@
+"""WhatsApp webhook intake + status refresh + customer matching.
+
+Webhook delivery is at-least-once: every incoming message is deduped
+by (account, wamid), and status receipts only move forward (a stale
+out-of-order receipt never overwrites a newer status).
+
+All datetimes are stored naive UTC, like the rest of the app.
+"""
+
+import json
+import os
+import re
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.models import (
+    Company,
+    MessageDirection,
+    Person,
+    WhatsappAccount,
+    WhatsappMessage,
+    WhatsappTemplate,
+    WhatsappWebhookEvent,
+)
+from app.services import whatsapp_api
+from app.services.crypto import decrypt_str, encrypt_str
+from app.services.image_store import uploads_dir
+
+WINDOW_HOURS = 24
+MAX_MEDIA_BYTES = 10 * 1024 * 1024
+EVENT_RETENTION_DAYS = 30
+
+# Outgoing status order. A receipt only moves the row forward; a
+# "failed" receipt never overwrites "read".
+_STATUS_RANK = {"queued": 0, "sent": 1, "delivered": 2, "read": 3, "failed": 4}
+
+_MEDIA_TYPES = {"image", "video", "document", "audio", "sticker"}
+
+_MIME_TO_EXT = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "video/mp4": "mp4",
+    "video/3gpp": "3gp",
+    "audio/ogg": "ogg",
+    "audio/mpeg": "mp3",
+    "audio/mp4": "m4a",
+    "audio/aac": "aac",
+    "application/pdf": "pdf",
+    "application/msword": "doc",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+    "application/vnd.ms-excel": "xls",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+    "text/plain": "txt",
+}
+
+
+# ---- Credentials ----
+
+def get_credentials(account: WhatsappAccount) -> dict:
+    if not account.credentials_encrypted:
+        return {}
+    try:
+        return json.loads(decrypt_str(account.credentials_encrypted))
+    except (ValueError, TypeError):
+        return {}
+
+
+def save_credentials(db: Session, account: WhatsappAccount, creds: dict) -> None:
+    account.credentials_encrypted = encrypt_str(json.dumps(creds))
+    db.add(account)
+
+
+def access_token(account: WhatsappAccount) -> str:
+    return (get_credentials(account).get("access_token") or "").strip()
+
+
+# ---- Phone matching ----
+
+def normalize_phone(raw: str | None) -> str:
+    """Digits only: '+86 138 0000 0000' -> '8613800000000'."""
+    return re.sub(r"\D", "", raw or "")
+
+
+def match_person_company(db: Session, wa_id: str) -> tuple[int | None, int | None]:
+    """Match a wa_id to a Person by phone, then take its company.
+
+    Exact digits first, then the last 11 digits (covers a stored
+    '+86 138…' against a wa_id '86138…' and a stored '138…' against
+    the same wa_id). On several hits the newest person wins.
+    """
+    wa = normalize_phone(wa_id)
+    if not wa:
+        return None, None
+    tail = wa[-11:] if len(wa) >= 11 else wa
+    candidates = []
+    for person in db.query(Person).filter(Person.phone != "").all():
+        phone = normalize_phone(person.phone)
+        if not phone:
+            continue
+        if phone == wa or phone == tail or phone[-11:] == tail:
+            candidates.append(person)
+    if not candidates:
+        return None, None
+    person = max(candidates, key=lambda p: p.id)
+    return person.company_id, person.id
+
+
+# ---- 24h window ----
+
+def window_status(db: Session, account_id: int, wa_id: str) -> tuple[bool, datetime | None]:
+    """(is_open, window_until). The window opens on the customer's
+    latest incoming message and lasts 24 hours; each new incoming
+    message resets it."""
+    last = (
+        db.query(WhatsappMessage)
+        .filter(
+            WhatsappMessage.account_id == account_id,
+            WhatsappMessage.wa_id == wa_id,
+            WhatsappMessage.direction == MessageDirection.INCOMING,
+        )
+        .order_by(WhatsappMessage.received_at.desc().nulls_last(),
+                  WhatsappMessage.id.desc())
+        .first()
+    )
+    if last is None or last.received_at is None:
+        return False, None
+    until = last.received_at + timedelta(hours=WINDOW_HOURS)
+    return datetime.utcnow() < until, until
+
+
+# ---- Conversations ----
+
+def list_conversations(db: Session, account_id: int | None = None) -> list[dict]:
+    """Conversations grouped by (account, wa_id), newest first.
+
+    Each entry carries the latest message, the unread count, the
+    window state and the matched CRM contact/company.
+    """
+    query = db.query(WhatsappMessage).order_by(
+        WhatsappMessage.received_at.desc().nulls_last(),
+        WhatsappMessage.id.desc(),
+    )
+    if account_id:
+        query = query.filter(WhatsappMessage.account_id == account_id)
+    grouped: dict[tuple[int, str], dict] = {}
+    for msg in query.limit(2000).all():
+        key = (msg.account_id, msg.wa_id)
+        entry = grouped.get(key)
+        if entry is None:
+            person = db.get(Person, msg.person_id) if msg.person_id else None
+            company = db.get(Company, msg.company_id) if msg.company_id else None
+            open_, until = window_status(db, msg.account_id, msg.wa_id)
+            entry = {
+                "account_id": msg.account_id,
+                "wa_id": msg.wa_id,
+                "last_message": msg,
+                "unread": 0,
+                "person": person,
+                "company": company,
+                "window_open": open_,
+                "window_until": until,
+            }
+            grouped[key] = entry
+        if msg.direction == MessageDirection.INCOMING and not msg.is_read:
+            entry["unread"] += 1
+    return sorted(
+        grouped.values(),
+        key=lambda e: (e["last_message"].received_at or e["last_message"].created_at),
+        reverse=True,
+    )
+
+
+# ---- Media download ----
+
+def _safe_segment(value: str, fallback: str) -> str:
+    cleaned = "".join(c for c in (value or "") if c.isalnum() or c in "-_.")
+    return cleaned or fallback
+
+
+def download_media_for_message(db: Session, msg: WhatsappMessage, account: WhatsappAccount) -> bool:
+    """Download one inbound media message to uploads/whatsapp/.
+
+    Best-effort: on failure the row keeps its media_id with an empty
+    media_path and the chat shows a retry note. Returns True on success.
+    """
+    token = access_token(account)
+    if not token or not msg.media_id:
+        return False
+    try:
+        data, mime = whatsapp_api.download_media_bytes(msg.media_id, token)
+    except whatsapp_api.WhatsAppApiError as e:
+        msg.status_error = f"媒体下载失败：{e}"
+        db.add(msg)
+        db.commit()
+        return False
+    ext = _MIME_TO_EXT.get((mime or "").lower().split(";")[0].strip(), "bin")
+    rel_dir = f"whatsapp/{account.id}/{_safe_segment(msg.wa_id, 'unknown')}"
+    dest_dir = uploads_dir() / rel_dir
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    rel_path = f"{rel_dir}/{_safe_segment(msg.provider_id or f'msg-{msg.id}', 'media')}.{ext}"
+    dest = uploads_dir() / rel_path
+    dest.write_bytes(data)
+    os.chmod(dest, 0o644)
+    msg.media_path = rel_path
+    msg.media_mime = mime or msg.media_mime
+    msg.status_error = ""
+    db.add(msg)
+    db.commit()
+    return True
+
+
+def whatsapp_storage_usage(db: Session) -> dict:
+    """Bytes stored under uploads/whatsapp/ (DB-side sum of message
+    media is not tracked, so this walks the directory)."""
+    root = uploads_dir() / "whatsapp"
+    total = 0
+    count = 0
+    if root.is_dir():
+        for path in root.rglob("*"):
+            if path.is_file():
+                total += path.stat().st_size
+                count += 1
+    cap_bytes = int(float(settings.uploads_cap_gb) * 1024**3)
+    return {
+        "total_bytes": total,
+        "total_mb": round(total / 1024**2, 1),
+        "file_count": count,
+        "cap_gb": float(settings.uploads_cap_gb),
+        "pct": round(total / cap_bytes * 100.0, 1) if cap_bytes else 0.0,
+    }
+
+
+# ---- Webhook intake ----
+
+def _ts_to_utc(value) -> datetime | None:
+    try:
+        return datetime.fromtimestamp(int(value), tz=timezone.utc).replace(tzinfo=None)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _find_account_by_phone_number_id(db: Session, phone_number_id: str | None):
+    if not phone_number_id:
+        return None
+    return (
+        db.query(WhatsappAccount)
+        .filter(WhatsappAccount.phone_number_id == phone_number_id)
+        .first()
+    )
+
+
+def _log_event(
+    db: Session,
+    account: WhatsappAccount | None,
+    event_type: str,
+    wamid: str,
+    change: dict,
+) -> WhatsappWebhookEvent:
+    event = WhatsappWebhookEvent(
+        account_id=account.id if account is not None else None,
+        event_type=event_type,
+        wamid=wamid or "",
+        payload_json=json.dumps(change, ensure_ascii=False),
+        processed=False,
+    )
+    db.add(event)
+    db.commit()
+    return event
+
+
+def _ingest_message(db: Session, account: WhatsappAccount, value: dict, msg: dict) -> str:
+    """Store one inbound message. Returns 'stored' / 'duplicate'."""
+    wamid = str(msg.get("id") or "")
+    if not wamid:
+        return "skipped"
+    existing = (
+        db.query(WhatsappMessage)
+        .filter(
+            WhatsappMessage.account_id == account.id,
+            WhatsappMessage.provider_id == wamid,
+        )
+        .first()
+    )
+    if existing is not None:
+        return "duplicate"
+    wa_id = str(msg.get("from") or "")
+    msg_type = str(msg.get("type") or "unknown")
+    body = ""
+    media_id = ""
+    media_mime = ""
+    if msg_type == "text":
+        body = (msg.get("text") or {}).get("body", "")
+    elif msg_type in _MEDIA_TYPES:
+        media = msg.get(msg_type) or {}
+        media_id = str(media.get("id") or "")
+        media_mime = str(media.get("mime_type") or "")
+        body = str(media.get("caption") or media.get("filename") or "")
+    elif msg_type == "template":
+        template = msg.get("template") or {}
+        body = str(template.get("text") or template.get("name") or "")
+    elif msg_type == "location":
+        location = msg.get("location") or {}
+        body = "位置消息" + (
+            f"（{location.get('latitude')}, {location.get('longitude')}）"
+            if location.get("latitude") is not None
+            else ""
+        )
+    elif msg_type == "contacts":
+        body = "名片消息"
+    elif msg_type == "reaction":
+        body = "表情回应"
+    contacts = value.get("contacts") or []
+    customer_name = ""
+    for contact in contacts:
+        if str(contact.get("wa_id") or "") == wa_id:
+            customer_name = str((contact.get("profile") or {}).get("name") or "")
+            break
+    company_id, person_id = match_person_company(db, wa_id)
+    received_at = _ts_to_utc(msg.get("timestamp")) or datetime.utcnow()
+    row = WhatsappMessage(
+        account_id=account.id,
+        provider_id=wamid,
+        direction=MessageDirection.INCOMING,
+        wa_id=wa_id,
+        customer_name=customer_name,
+        body_text=body,
+        msg_type=msg_type if msg_type in (
+            "text", "image", "document", "audio", "video", "sticker",
+            "template", "location", "contacts",
+        ) else "unknown",
+        media_id=media_id,
+        media_mime=media_mime,
+        status="received",
+        is_read=False,
+        company_id=company_id,
+        person_id=person_id,
+        reply_to_provider_id=str((msg.get("context") or {}).get("id") or ""),
+        received_at=received_at,
+    )
+    db.add(row)
+    db.commit()
+    if media_id:
+        download_media_for_message(db, row, account)
+    return "stored"
+
+
+def _apply_status(db: Session, account: WhatsappAccount, st: dict) -> str:
+    """Apply one delivery receipt. Returns 'updated' / 'skipped'."""
+    wamid = str(st.get("id") or "")
+    status = str(st.get("status") or "")
+    if not wamid or status not in _STATUS_RANK:
+        return "skipped"
+    row = (
+        db.query(WhatsappMessage)
+        .filter(
+            WhatsappMessage.account_id == account.id,
+            WhatsappMessage.provider_id == wamid,
+        )
+        .first()
+    )
+    if row is None or row.direction != MessageDirection.OUTGOING:
+        return "skipped"
+    if status == "failed":
+        if row.status == "read":
+            return "skipped"
+        errors = st.get("errors") or []
+        detail = ""
+        if errors:
+            first = errors[0] or {}
+            detail = str(first.get("title") or first.get("message") or "")
+        row.status = "failed"
+        row.status_error = f"发送失败（{st.get('status') or ''}）：{detail}".strip("：")[:500]
+        db.add(row)
+        db.commit()
+        return "updated"
+    if _STATUS_RANK[status] > _STATUS_RANK.get(row.status, 0):
+        row.status = status
+        db.add(row)
+        db.commit()
+        return "updated"
+    return "skipped"
+
+
+def _apply_name_update(db: Session, account: WhatsappAccount, value: dict) -> None:
+    decision = str(value.get("decision") or "")
+    if not decision:
+        return
+    account.new_name_status = decision
+    if decision == "APPROVED":
+        if account.new_display_name:
+            account.display_name = account.new_display_name
+        account.name_status = "APPROVED"
+    elif decision == "REJECTED":
+        reason = str(value.get("rejection_reason") or "")
+        if reason:
+            account.last_sync_error = f"显示名称被拒：{reason}"[:500]
+    db.add(account)
+    db.commit()
+
+
+def _apply_template_update(db: Session, account: WhatsappAccount, value: dict) -> None:
+    event = str(value.get("event") or "")
+    meta_id = str(value.get("message_template_id") or "")
+    name = str(value.get("message_template_name") or "")
+    language = str(value.get("message_template_language") or "")
+    if not event:
+        return
+    row = None
+    if meta_id:
+        row = (
+            db.query(WhatsappTemplate)
+            .filter(WhatsappTemplate.meta_template_id == meta_id)
+            .first()
+        )
+    if row is None and name:
+        row = (
+            db.query(WhatsappTemplate)
+            .filter(
+                WhatsappTemplate.account_id == account.id,
+                WhatsappTemplate.name == name,
+                WhatsappTemplate.language == language,
+            )
+            .first()
+        )
+    if row is None:
+        if not name:
+            return
+        row = WhatsappTemplate(
+            account_id=account.id,
+            meta_template_id=meta_id,
+            name=name,
+            language=language or "en_US",
+        )
+        db.add(row)
+    row.status = event
+    row.last_synced_at = datetime.utcnow()
+    db.add(row)
+    db.commit()
+
+
+def process_webhook_payload(db: Session, payload: dict) -> dict:
+    """Process one verified webhook POST body.
+
+    Every change gets an audit row in whatsapp_webhook_events first;
+    processing failures are recorded on the event row, never raised
+    (Meta must still get its 200 — it retries for ~7 days otherwise).
+    """
+    stats = {"events": 0, "messages": 0, "statuses": 0, "duplicates": 0, "skipped": 0}
+    if not isinstance(payload, dict) or payload.get("object") != "whatsapp_business_account":
+        _log_event(db, None, "unknown", "", payload if isinstance(payload, dict) else {})
+        stats["skipped"] += 1
+        return stats
+    for entry in payload.get("entry") or []:
+        entry_id = str(entry.get("id") or "")
+        for change in entry.get("changes") or []:
+            field = str(change.get("field") or "")
+            value = change.get("value") or {}
+            if not isinstance(value, dict):
+                value = {}
+            metadata = value.get("metadata") or {}
+            phone_number_id = (
+                metadata.get("phone_number_id")
+                or value.get("phone_number_id")
+            )
+            account = _find_account_by_phone_number_id(db, phone_number_id)
+            if account is None and field in (
+                "phone_number_name_update",
+                "message_template_status_update",
+            ):
+                # Name/template events carry no phone_number_id: route
+                # by the entry id (the WABA id) or the display number.
+                if entry_id:
+                    account = (
+                        db.query(WhatsappAccount)
+                        .filter(WhatsappAccount.waba_id == entry_id)
+                        .first()
+                    )
+                if account is None and value.get("display_phone_number"):
+                    digits = normalize_phone(str(value["display_phone_number"]))
+                    if digits:
+                        account = (
+                            db.query(WhatsappAccount)
+                            .filter(WhatsappAccount.phone_number == digits)
+                            .first()
+                        )
+            if field == "messages":
+                event_type = "message"
+                wamid = ""
+                messages = value.get("messages") or []
+                if messages:
+                    wamid = str(messages[0].get("id") or "")
+                event = _log_event(db, account, event_type, wamid, change)
+                stats["events"] += 1
+                if account is None:
+                    event.error = "未知号码（phone_number_id 未在 CRM 登记）"
+                    event.processed = True
+                    db.add(event)
+                    db.commit()
+                    stats["skipped"] += 1
+                    continue
+                if not account.is_active:
+                    event.error = "号码已在 CRM 停用，事件仅记录"
+                    event.processed = True
+                    db.add(event)
+                    db.commit()
+                    stats["skipped"] += 1
+                    continue
+                try:
+                    for msg in messages:
+                        result = _ingest_message(db, account, value, msg)
+                        if result == "stored":
+                            stats["messages"] += 1
+                        elif result == "duplicate":
+                            stats["duplicates"] += 1
+                        else:
+                            stats["skipped"] += 1
+                    for st in value.get("statuses") or []:
+                        if _apply_status(db, account, st) == "updated":
+                            stats["statuses"] += 1
+                    event.processed = True
+                except Exception as e:
+                    event.error = str(e)[:500]
+                db.add(event)
+                db.commit()
+            elif field == "phone_number_name_update":
+                event = _log_event(db, account, "name_update", "", change)
+                stats["events"] += 1
+                if account is not None and account.is_active:
+                    try:
+                        _apply_name_update(db, account, value)
+                        event.processed = True
+                    except Exception as e:
+                        event.error = str(e)[:500]
+                else:
+                    event.error = "未知号码或号码已停用"
+                    event.processed = True
+                db.add(event)
+                db.commit()
+            elif field == "message_template_status_update":
+                wamid = str(value.get("message_template_id") or "")
+                event = _log_event(db, account, "template_update", wamid, change)
+                stats["events"] += 1
+                if account is not None and account.is_active:
+                    try:
+                        _apply_template_update(db, account, value)
+                        event.processed = True
+                    except Exception as e:
+                        event.error = str(e)[:500]
+                else:
+                    event.error = "未知号码或号码已停用"
+                    event.processed = True
+                db.add(event)
+                db.commit()
+            else:
+                _log_event(db, account, "unknown", "", change)
+                stats["events"] += 1
+                stats["skipped"] += 1
+    return stats
+
+
+# ---- Status refresh (worker fallback + settings button) ----
+
+def refresh_account_status(db: Session, account: WhatsappAccount) -> dict:
+    """Pull the number's live fields + template list from Meta.
+
+    Raises WhatsAppApiError when the token is missing or Meta errors.
+    """
+    token = access_token(account)
+    if not token:
+        raise whatsapp_api.WhatsAppApiError("号码没有保存的 System User token，请在设置页重新填写")
+    info = whatsapp_api.get_phone_number(account.phone_number_id, token)
+    account.display_name = str(info.get("verified_name") or account.display_name)
+    account.name_status = str(info.get("name_status") or account.name_status)
+    account.new_display_name = str(info.get("new_display_name") or account.new_display_name)
+    account.new_name_status = str(info.get("new_name_status") or account.new_name_status)
+    account.code_verification_status = str(
+        info.get("code_verification_status") or account.code_verification_status
+    )
+    account.display_phone_number = str(
+        info.get("display_phone_number") or account.display_phone_number
+    )
+    if info.get("status"):
+        account.status = str(info["status"])
+    db.add(account)
+    templates = whatsapp_api.list_templates(account.waba_id, token) if account.waba_id else []
+    for tpl in templates:
+        name = str(tpl.get("name") or "")
+        language = str(tpl.get("language") or "en_US")
+        if not name:
+            continue
+        row = (
+            db.query(WhatsappTemplate)
+            .filter(
+                WhatsappTemplate.account_id == account.id,
+                WhatsappTemplate.name == name,
+                WhatsappTemplate.language == language,
+            )
+            .first()
+        )
+        if row is None:
+            row = WhatsappTemplate(
+                account_id=account.id, name=name, language=language
+            )
+            db.add(row)
+        row.meta_template_id = str(tpl.get("id") or row.meta_template_id)
+        row.category = str(tpl.get("category") or row.category)
+        row.components_json = json.dumps(tpl.get("components") or [], ensure_ascii=False)
+        row.status = str(tpl.get("status") or row.status)
+        row.quality_score = str(tpl.get("quality_score") or row.quality_score)
+        row.last_synced_at = datetime.utcnow()
+        db.add(row)
+    account.last_sync_at = datetime.utcnow()
+    account.last_sync_error = ""
+    db.add(account)
+    db.commit()
+    return {"ok": True, "templates": len(templates)}
+
+
+def cleanup_old_events(db: Session, days: int = EVENT_RETENTION_DAYS) -> int:
+    """Delete webhook event rows older than `days`. Returns the count."""
+    cutoff = datetime.utcnow() - timedelta(days=days)
+    deleted = (
+        db.query(WhatsappWebhookEvent)
+        .filter(WhatsappWebhookEvent.received_at < cutoff)
+        .delete()
+    )
+    db.commit()
+    return deleted
+
+
+def worker_fallback(db: Session) -> dict:
+    """30-minute fallback (worker): refresh accounts with a pending
+    display-name review or PENDING templates, and drop webhook
+    events older than 30 days. Never raises."""
+    stats = {"refreshed": 0, "failed": 0, "events_cleaned": 0}
+    try:
+        accounts = (
+            db.query(WhatsappAccount)
+            .filter(WhatsappAccount.is_active == True)  # noqa: E712
+            .all()
+        )
+        for account in accounts:
+            if not access_token(account):
+                continue
+            pending_name = (account.new_name_status or "").startswith("PENDING")
+            pending_templates = (
+                db.query(WhatsappTemplate)
+                .filter(
+                    WhatsappTemplate.account_id == account.id,
+                    WhatsappTemplate.status == "PENDING",
+                )
+                .count()
+            )
+            if not pending_name and not pending_templates:
+                continue
+            try:
+                refresh_account_status(db, account)
+                stats["refreshed"] += 1
+            except Exception as e:
+                account.last_sync_error = str(e)[:500]
+                db.add(account)
+                db.commit()
+                stats["failed"] += 1
+        stats["events_cleaned"] = cleanup_old_events(db)
+    except Exception as e:
+        print(f"[worker] whatsapp fallback failed: {e}", flush=True)
+    return stats

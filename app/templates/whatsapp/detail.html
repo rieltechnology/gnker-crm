@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+
+{% block title %}WhatsApp 对话 · {{ app_name }}{% endblock %}
+{% block page_title %}WhatsApp 对话{% endblock %}
+
+{% block head %}
+<style>
+  .wa-thread { display: flex; flex-direction: column; gap: 10px; padding: 6px 0; }
+  .wa-msg { max-width: 75%; padding: 10px 14px; border-radius: 14px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+  .wa-in { align-self: flex-start; background: var(--surface-muted); }
+  .wa-out { align-self: flex-end; background: #dcfce7; }
+  .wa-meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .wa-msg img { max-width: 320px; border-radius: 8px; display: block; margin-bottom: 6px; }
+  .wa-failed { background: #fef2f2; border: 1px solid #fecaca; }
+</style>
+{% endblock %}
+
+{% block content %}
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+{% if ok %}<p class="text-muted">{{ ok }}</p>{% endif %}
+
+<section class="card">
+  <div class="card-head">
+    <h2>{{ person.name if person else (messages and messages[-1].customer_name) or wa_id }}</h2>
+    <span class="card-hint">
+      {{ wa_id }}
+      {% if company %} · {{ company.name }}{% endif %}
+      {% if person %} · 联系人：<a href="/people/{{ person.id }}">{{ person.name }}</a>{% endif %}
+      {% if wa_url %} · <a href="{{ wa_url }}" target="_blank" rel="noopener">在 WhatsApp 打开</a>{% endif %}
+    </span>
+  </div>
+  <div class="toolbar" style="margin-top: 8px">
+    {% if window_open %}
+    <span class="badge badge-ok">窗口开启至 {{ window_until | shanghai('%m-%d %H:%M') }}</span>
+    <span class="text-muted">窗口内可发自由文本</span>
+    {% else %}
+    <span class="badge">窗口已关闭</span>
+    <span class="text-muted">只能发已批准的模板消息</span>
+    {% endif %}
+    <span class="spacer"></span>
+    <a class="btn" href="/whatsapp">← 返回对话列表</a>
+  </div>
+  {% if not person %}
+  <form class="toolbar" method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/link" style="margin-top: 12px">
+    <span class="text-muted">未关联联系人：</span>
+    <select name="person_id" required>
+      <option value="">选择联系人…</option>
+      {% for p in people %}
+      <option value="{{ p.id }}">{{ p.name }}{% if p.phone %} ({{ p.phone }}){% endif %}</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="submit">关联到此联系人</button>
+    <a class="btn" href="/people/new">新建联系人</a>
+  </form>
+  {% endif %}
+</section>
+
+<section class="card">
+  {% if messages %}
+  <div class="wa-thread">
+    {% for m in messages %}
+    <div class="wa-msg {% if m.direction.value == 'incoming' %}wa-in{% else %}wa-out{% if m.status == 'failed' %} wa-failed{% endif %}{% endif %}">
+      {% if m.msg_type == 'image' and m.media_path %}
+      <img src="/uploads/{{ m.media_path }}" alt="图片">
+      {% elif m.media_path %}
+      <a href="/uploads/{{ m.media_path }}" target="_blank" rel="noopener">查看附件 ({{ m.msg_type }})</a>
+      {% elif m.msg_type in ('image', 'document', 'audio', 'video', 'sticker') and not m.media_path %}
+      <div class="text-muted">[{{ m.msg_type }}，媒体下载失败，可点下面重试]</div>
+      <form method="post" action="/whatsapp/messages/{{ m.id }}/retry-media" style="display:inline">
+        <button class="btn btn-sm" type="submit">重试下载</button>
+      </form>
+      {% endif %}
+      {% if m.msg_type == 'template' %}<div class="text-muted">模板：{{ m.template_name }} ({{ m.template_language }})</div>{% endif %}
+      {{ m.body_text }}
+      <div class="wa-meta">
+        {{ m.received_at | shanghai if m.received_at else (m.created_at | shanghai) }}
+        {% if m.direction.value == 'outgoing' %}
+        · {% if m.status == 'sent' %}已发送{% elif m.status == 'delivered' %}已送达{% elif m.status == 'read' %}已读{% elif m.status == 'failed' %}发送失败{% elif m.status == 'queued' %}待确认{% else %}{{ m.status }}{% endif %}
+        {% endif %}
+        {% if m.status_error %}<br><span style="color:#b91c1c">{{ m.status_error }}</span>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty">这个对话还没有消息。</p>
+  {% endif %}
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>发消息</h2></div>
+  <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/send">
+    <input type="hidden" name="kind" value="text">
+    <div class="field">
+      <label>自由文本{% if not window_open %}（窗口已关闭，不可用）{% endif %}</label>
+      <textarea name="body" rows="3" style="width:100%" {% if not window_open %}disabled{% endif %} placeholder="在 24 小时窗口内回复客户…"></textarea>
+    </div>
+    <p><button class="btn btn-primary" type="submit" {% if not window_open %}disabled{% endif %}>发送</button></p>
+  </form>
+  <hr>
+  <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/send">
+    <input type="hidden" name="kind" value="template">
+    <div class="field">
+      <label>模板消息（窗口外也可用，仅列出已批准的模板）</label>
+      <select name="template_name" id="template-select" required>
+        <option value="">选择模板…</option>
+        {% for t in templates %}
+        <option value="{{ t.name }}" data-lang="{{ t.language }}">{{ t.name }} ({{ t.language }} · {{ t.category }})</option>
+        {% endfor %}
+      </select>
+      <input type="hidden" name="template_language" id="template-lang" value="en_US">
+    </div>
+    <div class="text-muted" id="template-preview" style="white-space: pre-wrap; margin-bottom: 8px"></div>
+    <div class="form-grid">
+      <div class="field"><label>参数 1 ({{"{{1}}"}})</label><input type="text" name="param1"></div>
+      <div class="field"><label>参数 2 ({{"{{2}}"}})</label><input type="text" name="param2"></div>
+      <div class="field"><label>参数 3 ({{"{{3}}"}})</label><input type="text" name="param3"></div>
+      <div class="field"><label>参数 4 ({{"{{4}}"}})</label><input type="text" name="param4"></div>
+    </div>
+    <p><button class="btn btn-primary" type="submit" {% if not templates %}disabled{% endif %}>发送模板</button></p>
+  </form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var bodies = {{ template_bodies | tojson }};
+  var sel = document.getElementById("template-select");
+  var lang = document.getElementById("template-lang");
+  var preview = document.getElementById("template-preview");
+  if (!sel) return;
+  sel.addEventListener("change", function () {
+    var opt = sel.options[sel.selectedIndex];
+    lang.value = opt ? (opt.getAttribute("data-lang") || "en_US") : "en_US";
+    var id = null;
+    {% for t in templates %}
+    if (opt && opt.value === "{{ t.name }}") { id = {{ t.id }}; }
+    {% endfor %}
+    preview.textContent = id && bodies[id] ? bodies[id] : "";
+  });
+})();
+</script>
+{% endblock %}

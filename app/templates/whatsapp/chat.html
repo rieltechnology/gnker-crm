@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block title %}WhatsApp · {{ app_name }}{% endblock %}
+{% block page_title %}WhatsApp{% endblock %}
+
+{% block content %}
+{% if not accounts %}
+<section class="card">
+  <p>还没有接入任何 WhatsApp 号码。先去<a href="/whatsapp/accounts">号码设置</a>加号码（Phone Number ID、WABA ID、System User token），再在 Meta 后台把 webhook 指向本工作台，客户的消息就会出现在这里。</p>
+  <p><a class="btn btn-primary" href="/whatsapp/accounts">去加号码</a></p>
+</section>
+{% else %}
+<section class="card">
+  <form class="toolbar" method="get" action="/whatsapp">
+    <select name="account_id" onchange="this.form.submit()">
+      <option value="">全部号码</option>
+      {% for a in accounts %}
+      <option value="{{ a.id }}" {% if account and a.id == account.id %}selected{% endif %}>{{ a.name }} ({{ a.phone_number }})</option>
+      {% endfor %}
+    </select>
+    <span class="spacer"></span>
+    <a class="btn" href="/whatsapp/accounts">号码设置</a>
+    <a class="btn" href="/whatsapp/templates">模板管理</a>
+  </form>
+</section>
+
+<section class="card">
+  {% if conversations %}
+  <table class="table">
+    <thead><tr><th></th><th>客户</th><th>号码</th><th>最新消息</th><th>时间</th><th>窗口</th></tr></thead>
+    <tbody>
+      {% for c in conversations %}
+      <tr class="{% if c.unread %}row-unread{% endif %}">
+        <td>{% if c.unread %}<span class="badge badge-unread">{{ c.unread }} 未读</span>{% endif %}</td>
+        <td>
+          <a href="/whatsapp/{{ c.account_id }}/{{ c.wa_id }}">{{ c.person.name if c.person else (c.last_message.customer_name or c.wa_id) }}</a>
+          {% if not c.person %}<div class="sub">未关联</div>{% endif %}
+          {% if c.company %}<div class="sub">{{ c.company.name }}</div>{% endif %}
+        </td>
+        <td>{{ c.wa_id }}</td>
+        <td>
+          {% if c.last_message.msg_type == 'template' %}模板：{{ c.last_message.template_name }}{% elif c.last_message.msg_type in ('image', 'document', 'audio', 'video', 'sticker') %}[{{ c.last_message.msg_type }}] {{ c.last_message.body_text }}{% else %}{{ c.last_message.body_text }}{% endif %}
+        </td>
+        <td>{{ c.last_message.received_at | shanghai if c.last_message.received_at else (c.last_message.created_at | shanghai) }}</td>
+        <td>{% if c.window_open %}<span class="badge badge-ok">窗口开启</span>{% else %}<span class="badge">窗口已关</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有对话。客户在 WhatsApp 上发消息后，对话会出现在这里。</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

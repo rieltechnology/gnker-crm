@@ -26,8 +26,10 @@ class Settings:
     company_phone: str = _get("COMPANY_PHONE", "")
     company_website: str = _get("COMPANY_WEBSITE", "")
     company_address: str = _get("COMPANY_ADDRESS", "")
-    # Second office line printed under the registered address in the
-    # quote PDF letterhead ("Shenzhen Office: ...").
+    # Shenzhen office address. Kept configured (used by the website
+    # footer / contact page); no longer rendered in the quote PDF
+    # letterhead — quotations show only the Hong Kong registered
+    # address (user decision 2026-11-29).
     company_shenzhen_address: str = _get("COMPANY_SHENZHEN_ADDRESS", "")
 
     # Electronic company seal (chop) for the quote PDF signature block.
@@ -92,6 +94,19 @@ class Settings:
     uploads_dir: str = _get("UPLOADS_DIR", "/app/uploads")
     uploads_base_url: str = _get("UPLOADS_BASE_URL", "")
     uploads_cap_gb: float = float(_get("UPLOADS_CAP_GB", "20") or "20")
+
+    # WhatsApp Business Platform (Cloud API). App-level credentials
+    # live in the deployment .env; per-number credentials (Phone Number
+    # ID / WABA ID / System User token) are stored encrypted in the
+    # database — see app/services/whatsapp_api.py. The API version is
+    # configurable because Meta retires versions on a schedule
+    # (v27.0 is current as of 2026-11-29; v26.0 still supported).
+    whatsapp_api_version: str = _get("WHATSAPP_API_VERSION", "v27.0")
+    whatsapp_graph_base: str = _get(
+        "WHATSAPP_GRAPH_BASE", "https://graph.facebook.com"
+    )
+    whatsapp_verify_token: str = _get("WHATSAPP_VERIFY_TOKEN", "")
+    whatsapp_app_secret: str = _get("WHATSAPP_APP_SECRET", "")
 
     # Demo seed is off by default; see seed_demo.py.
     seed_demo: bool = _get("SEED_DEMO", "false").lower() in ("1", "true", "yes")

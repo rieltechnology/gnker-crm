@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+
+{% block title %}WhatsApp 模板 · {{ app_name }}{% endblock %}
+{% block page_title %}WhatsApp 模板{% endblock %}
+
+{% block content %}
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+{% if ok %}<p class="text-muted">{{ ok }}</p>{% endif %}
+
+<section class="card">
+  <form class="toolbar" method="get" action="/whatsapp/templates">
+    <select name="account_id" onchange="this.form.submit()">
+      <option value="">全部号码</option>
+      {% for a in accounts %}
+      <option value="{{ a.id }}" {% if account_id and a.id == account_id %}selected{% endif %}>{{ a.name }} ({{ a.phone_number }})</option>
+      {% endfor %}
+    </select>
+    <span class="spacer"></span>
+    <a class="btn" href="/whatsapp/accounts">号码设置</a>
+    <a class="btn" href="/whatsapp">对话列表</a>
+  </form>
+</section>
+
+<section class="card">
+  {% if templates %}
+  <table class="table">
+    <thead><tr><th>模板</th><th>号码</th><th>分类</th><th>状态</th><th>正文</th><th>上次同步</th></tr></thead>
+    <tbody>
+      {% for t in templates %}
+      <tr>
+        <td>{{ t.name }}<div class="sub">{{ t.language }}</div></td>
+        <td>{{ account_by_id[t.account_id].name if t.account_id in account_by_id else t.account_id }}</td>
+        <td>{{ t.category }}</td>
+        <td>
+          {% if t.status == 'APPROVED' %}<span class="badge badge-ok">已批准</span>
+          {% elif t.status == 'PENDING' %}<span class="badge badge-warn">审核中</span>
+          {% elif t.status == 'REJECTED' %}<span class="badge badge-danger">被拒</span>
+          {% else %}<span class="badge">{{ t.status or "—" }}</span>{% endif %}
+        </td>
+        <td style="white-space: pre-wrap">{{ template_bodies.get(t.id, "") }}</td>
+        <td>{{ t.last_synced_at | shanghai('%Y-%m-%d %H:%M') if t.last_synced_at else "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有模板。新建一个模板提交 Meta 审核（最长约 24 小时），批了才能在窗口外开场。</p>
+  {% endif %}
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>新建模板</h2></div>
+  <p class="text-muted">模板名称只能用小写字母、数字和下划线；正文里用 {{1}}、{{2}}… 做变量，发送时按顺序填。分类按真实用途选——带营销意图的 UTILITY 会被 Meta 改判为 MARKETING。</p>
+  <form method="post" action="/whatsapp/templates">
+    <div class="form-grid">
+      <div class="field">
+        <label>号码</label>
+        <select name="account_id" required>
+          {% for a in accounts %}
+          <option value="{{ a.id }}">{{ a.name }} ({{ a.phone_number }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>模板名称</label>
+        <input type="text" name="name" placeholder="follow_up" required>
+      </div>
+      <div class="field">
+        <label>语言</label>
+        <input type="text" name="language" value="en_US">
+      </div>
+      <div class="field">
+        <label>分类</label>
+        <select name="category">
+          <option value="UTILITY">UTILITY（事务通知）</option>
+          <option value="MARKETING">MARKETING（营销）</option>
+          <option value="AUTHENTICATION">AUTHENTICATION（验证码）</option>
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <label>正文</label>
+      <textarea name="body" rows="4" style="width:100%" required placeholder="Hello {{1}}, this is William from GNKER, following up on {{2}}…"></textarea>
+    </div>
+    <p><button class="btn btn-primary" type="submit">提交 Meta 审核</button></p>
+  </form>
+</section>
+{% endblock %}

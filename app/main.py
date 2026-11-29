@@ -22,7 +22,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.api import dashboard as dashboard_api
 from app.config import settings as app_settings
 from app.database import SessionLocal
-from app.models import Message
+from app.models import Message, WhatsappMessage
 from app.rendering import templates
 from app.routers import (
     auth,
@@ -42,6 +42,7 @@ from app.routers import (
     settings,
     sourcing,
     tasks,
+    whatsapp,
     workflows,
 )
 from app.services.auth import current_user_from_request
@@ -54,7 +55,7 @@ app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
 PUBLIC_PATHS = {"/login", "/setup", "/health", "/auth/google/callback",
                  "/api/sourcing/collect", "/api/collect/ping",
-                 "/api/inquiries"}
+                 "/api/inquiries", "/api/whatsapp/webhook"}
 PUBLIC_PREFIXES = ("/static",)
 
 
@@ -83,6 +84,19 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 )
             except Exception:
                 request.state.mail_unread_total = 0
+            # Total unread WhatsApp messages, for the sidebar badge.
+            # Same best-effort pattern as the mail badge above.
+            try:
+                request.state.whatsapp_unread_total = (
+                    db.query(WhatsappMessage)
+                    .filter(
+                        WhatsappMessage.direction == "incoming",
+                        WhatsappMessage.is_read == False,  # noqa: E712
+                    )
+                    .count()
+                )
+            except Exception:
+                request.state.whatsapp_unread_total = 0
         finally:
             db.close()
         request.state.user = user
@@ -124,6 +138,7 @@ for module in (
     platform_export,
     settings,
     mail,
+    whatsapp,
     misc,
     workflows,
 ):

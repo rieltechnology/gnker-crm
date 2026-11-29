@@ -4,6 +4,12 @@ from app.models.company import Company  # noqa: F401
 from app.models.document import Document  # noqa: F401
 from app.models.external_link import ExternalLinkPlatform  # noqa: F401
 from app.models.mail import MailAccount, MailProvider, Message, MessageDirection  # noqa: F401
+from app.models.whatsapp import (  # noqa: F401
+    WhatsappAccount,
+    WhatsappMessage,
+    WhatsappTemplate,
+    WhatsappWebhookEvent,
+)
 from app.models.note import Note, NoteType  # noqa: F401
 from app.models.opportunity import Opportunity  # noqa: F401
 from app.models.person import Person  # noqa: F401
@@ -40,6 +46,10 @@ __all__ = [
     "MailProvider",
     "Message",
     "MessageDirection",
+    "WhatsappAccount",
+    "WhatsappMessage",
+    "WhatsappTemplate",
+    "WhatsappWebhookEvent",
     "Document",
     "ExternalLinkPlatform",
     "SourcingItem",

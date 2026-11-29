@@ -32,6 +32,17 @@ def _product_sync_due() -> bool:
     return time.monotonic() - _last_product_sync_at >= interval
 
 
+# Last WhatsApp fallback refresh (monotonic seconds, process-local).
+# None means "never ran", so the first loop iteration runs it.
+_last_whatsapp_refresh_at: float | None = None
+
+
+def _whatsapp_refresh_due() -> bool:
+    if _last_whatsapp_refresh_at is None:
+        return True
+    return time.monotonic() - _last_whatsapp_refresh_at >= 30 * 60
+
+
 def sync_all_once() -> None:
     db = SessionLocal()
     try:
@@ -87,6 +98,19 @@ def sync_all_once() -> None:
         except Exception as e:
             # A bad image must never break mail sync or workflows.
             print(f"[worker] images failed: {e}", flush=True)
+            traceback.print_exc()
+        try:
+            from app.services import whatsapp_sync
+
+            if _whatsapp_refresh_due():
+                stats = whatsapp_sync.worker_fallback(db)
+                global _last_whatsapp_refresh_at
+                _last_whatsapp_refresh_at = time.monotonic()
+                if stats.get("refreshed") or stats.get("failed") or stats.get("events_cleaned"):
+                    print(f"[worker] whatsapp: {stats}", flush=True)
+        except Exception as e:
+            # WhatsApp fallback must never break mail sync or workflows.
+            print(f"[worker] whatsapp fallback failed: {e}", flush=True)
             traceback.print_exc()
     finally:
         db.close()

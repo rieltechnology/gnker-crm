@@ -1,0 +1,833 @@
+"""WhatsApp module — chat, accounts, templates (Cloud API).
+
+The webhook (GET/POST /api/whatsapp/webhook) is public: Meta calls it
+directly, so it is listed in PUBLIC_PATHS in app/main.py and never
+sees a session. Every other route requires login. The webhook POST
+verifies X-Hub-Signature-256 against the raw request body before
+anything is stored; with no App Secret configured it rejects
+everything.
+"""
+
+import hashlib
+import hmac
+import json
+import shutil
+
+from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database import get_db
+from app.models import (
+    Company,
+    MessageDirection,
+    Person,
+    WhatsappAccount,
+    WhatsappMessage,
+    WhatsappTemplate,
+    WhatsappWebhookEvent,
+)
+from app.rendering import templates
+from app.routers.common import page_ctx, whatsapp_url
+from app.services import whatsapp_api
+from app.services.auth import get_current_user
+from app.services.image_store import uploads_dir
+from app.services.whatsapp_sync import (
+    access_token,
+    download_media_for_message,
+    get_credentials,
+    list_conversations,
+    process_webhook_payload,
+    refresh_account_status,
+    save_credentials,
+    whatsapp_storage_usage,
+    window_status,
+)
+
+router = APIRouter(tags=["whatsapp"])
+
+
+# ---- Webhook (public) ----
+
+def _signature_ok(raw: bytes, signature: str | None) -> bool:
+    """HMAC-SHA256 of the raw body against the App Secret."""
+    secret = settings.whatsapp_app_secret or ""
+    if not secret:
+        return False
+    if not signature or not signature.startswith("sha256="):
+        return False
+    expected = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature[len("sha256="):])
+
+
+@router.get("/api/whatsapp/webhook")
+def webhook_verify(request: Request):
+    # Meta sends hub.mode / hub.verify_token / hub.challenge as dotted
+    # query names, which do not bind to function params — read them
+    # from the query string directly.
+    params = dict(request.query_params)
+    mode = params.get("hub.mode", "")
+    token = params.get("hub.verify_token", "")
+    challenge = params.get("hub.challenge", "")
+    if mode == "subscribe" and token and token == settings.whatsapp_verify_token:
+        # Plain text, not JSON — Meta expects the raw challenge back.
+        return PlainTextResponse(challenge, status_code=200)
+    return PlainTextResponse("forbidden", status_code=403)
+
+
+@router.post("/api/whatsapp/webhook")
+async def webhook_receive(request: Request):
+    raw = await request.body()
+    if not _signature_ok(raw, request.headers.get("X-Hub-Signature-256")):
+        return JSONResponse({"detail": "invalid signature"}, status_code=403)
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return JSONResponse({"detail": "invalid json"}, status_code=400)
+    from app.database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        process_webhook_payload(db, payload)
+    finally:
+        db.close()
+    # Always 200 after verification: a failed parse must not trigger
+    # Meta's multi-day retry loop for a payload that will never parse.
+    return JSONResponse({"ok": True})
+
+
+# ---- Helpers ----
+
+def _template_body_text(row: WhatsappTemplate) -> str:
+    """The BODY component text of a template (with {{n}} variables)."""
+    try:
+        components = json.loads(row.components_json or "[]")
+    except ValueError:
+        return ""
+    for component in components:
+        if (component or {}).get("type") == "BODY":
+            return str(component.get("text") or "")
+    return ""
+
+
+def _render_template_text(row: WhatsappTemplate, params: list[str]) -> str:
+    text = _template_body_text(row)
+    for i, value in enumerate(params, start=1):
+        text = text.replace("{{%d}}" % i, value)
+    return text
+
+
+def _detail_context(
+    request: Request,
+    db: Session,
+    account: WhatsappAccount,
+    wa_id: str,
+    error: str = "",
+    ok: str = "",
+) -> dict:
+    messages = (
+        db.query(WhatsappMessage)
+        .filter(
+            WhatsappMessage.account_id == account.id,
+            WhatsappMessage.wa_id == wa_id,
+        )
+        .order_by(WhatsappMessage.received_at.desc().nulls_last(), WhatsappMessage.id.desc())
+        .limit(100)
+        .all()
+    )
+    messages.reverse()
+    person = None
+    company = None
+    for msg in reversed(messages):
+        if msg.person_id:
+            person = db.get(Person, msg.person_id)
+            company = db.get(Company, msg.company_id) if msg.company_id else None
+            break
+    open_, until = window_status(db, account.id, wa_id)
+    approved = (
+        db.query(WhatsappTemplate)
+        .filter(
+            WhatsappTemplate.account_id == account.id,
+            WhatsappTemplate.status == "APPROVED",
+        )
+        .order_by(WhatsappTemplate.name.asc())
+        .all()
+    )
+    people = db.query(Person).order_by(Person.name.asc()).limit(200).all()
+    return page_ctx(
+        request,
+        "whatsapp",
+        account=account,
+        wa_id=wa_id,
+        messages=messages,
+        person=person,
+        company=company,
+        window_open=open_,
+        window_until=until,
+        templates=approved,
+        template_bodies={t.id: _template_body_text(t) for t in approved},
+        people=people,
+        wa_url=whatsapp_url(wa_id),
+        error=error,
+        ok=ok,
+    )
+
+
+def _accounts_context(request: Request, db: Session, error: str = "", ok: str = "") -> dict:
+    accounts = db.query(WhatsappAccount).order_by(WhatsappAccount.id.asc()).all()
+    for account in accounts:
+        account.template_count = (
+            db.query(WhatsappTemplate)
+            .filter(WhatsappTemplate.account_id == account.id)
+            .count()
+        )
+    base = (settings.uploads_base_url or "").rstrip("/")
+    callback_url = f"{base}/api/whatsapp/webhook" if base else "/api/whatsapp/webhook"
+    return page_ctx(
+        request,
+        "whatsapp",
+        accounts=accounts,
+        webhook_callback_url=callback_url,
+        verify_token_configured=bool(settings.whatsapp_verify_token),
+        app_secret_configured=bool(settings.whatsapp_app_secret),
+        storage=whatsapp_storage_usage(db),
+        error=error,
+        ok=ok,
+    )
+
+
+# ---- Conversation list ----
+
+@router.get("/whatsapp")
+def chat_list_page(
+    request: Request,
+    account_id: int | None = None,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    accounts = db.query(WhatsappAccount).order_by(WhatsappAccount.id.asc()).all()
+    account = db.get(WhatsappAccount, account_id) if account_id else None
+    conversations = list_conversations(db, account.id if account else None)
+    return templates.TemplateResponse(
+        request,
+        "whatsapp/chat.html",
+        page_ctx(
+            request,
+            "whatsapp",
+            accounts=accounts,
+            account=account,
+            conversations=conversations,
+        ),
+    )
+
+
+# ---- Conversation detail ----
+
+@router.get("/whatsapp/{account_id}/{wa_id}")
+def chat_detail_page(
+    request: Request,
+    account_id: int,
+    wa_id: str,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    account = db.get(WhatsappAccount, account_id)
+    if account is None:
+        return RedirectResponse(url="/whatsapp", status_code=303)
+    # Opening a conversation marks its incoming messages read.
+    unread = (
+        db.query(WhatsappMessage)
+        .filter(
+            WhatsappMessage.account_id == account.id,
+            WhatsappMessage.wa_id == wa_id,
+            WhatsappMessage.direction == MessageDirection.INCOMING,
+            WhatsappMessage.is_read == False,  # noqa: E712
+        )
+        .all()
+    )
+    for msg in unread:
+        msg.is_read = True
+        db.add(msg)
+    if unread:
+        db.commit()
+    return templates.TemplateResponse(
+        request,
+        "whatsapp/detail.html",
+        _detail_context(request, db, account, wa_id),
+    )
+
+
+@router.post("/whatsapp/{account_id}/{wa_id}/send")
+def send_message(
+    request: Request,
+    account_id: int,
+    wa_id: str,
+    kind: str = Form("text"),
+    body: str = Form(""),
+    template_name: str = Form(""),
+    template_language: str = Form("en_US"),
+    param1: str = Form(""),
+    param2: str = Form(""),
+    param3: str = Form(""),
+    param4: str = Form(""),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    account = db.get(WhatsappAccount, account_id)
+    if account is None:
+        return RedirectResponse(url="/whatsapp", status_code=303)
+    url = f"/whatsapp/{account.id}/{wa_id}"
+
+    def _error(message: str):
+        return templates.TemplateResponse(
+            request,
+            "whatsapp/detail.html",
+            _detail_context(request, db, account, wa_id, error=message),
+            status_code=400,
+        )
+
+    token = access_token(account)
+    if not token:
+        return _error("这个号码没有保存 System User token，请先在号码设置页填写。")
+    params = [p for p in (param1, param2, param3, param4) if p != ""]
+    if kind == "template":
+        template = (
+            db.query(WhatsappTemplate)
+            .filter(
+                WhatsappTemplate.account_id == account.id,
+                WhatsappTemplate.name == template_name.strip(),
+                WhatsappTemplate.language == (template_language or "en_US"),
+            )
+            .first()
+        )
+        if template is None or template.status != "APPROVED":
+            return _error("请选择一个已批准（APPROVED）的模板。")
+        try:
+            wamid = whatsapp_api.send_template(
+                account.phone_number_id, token, wa_id,
+                template.name, template.language, params,
+            )
+        except whatsapp_api.WhatsAppApiError as e:
+            row = WhatsappMessage(
+                account_id=account.id,
+                provider_id=None,
+                direction=MessageDirection.OUTGOING,
+                wa_id=wa_id,
+                body_text=_render_template_text(template, params),
+                msg_type="template",
+                template_name=template.name,
+                template_language=template.language,
+                category=(template.category or "").lower(),
+                status="failed",
+                status_error=str(e)[:500],
+                received_at=None,
+            )
+            company_id, person_id = _match_for(db, wa_id)
+            row.company_id, row.person_id = company_id, person_id
+            db.add(row)
+            db.commit()
+            return _error(str(e))
+        row = WhatsappMessage(
+            account_id=account.id,
+            provider_id=wamid,
+            direction=MessageDirection.OUTGOING,
+            wa_id=wa_id,
+            body_text=_render_template_text(template, params),
+            msg_type="template",
+            template_name=template.name,
+            template_language=template.language,
+            category=(template.category or "").lower(),
+            status="sent",
+            received_at=None,
+        )
+        company_id, person_id = _match_for(db, wa_id)
+        row.company_id, row.person_id = company_id, person_id
+        db.add(row)
+        db.commit()
+        return RedirectResponse(url=url, status_code=303)
+
+    # Free-form text: only inside the 24h customer-service window.
+    open_, _until = window_status(db, account.id, wa_id)
+    if not open_:
+        return _error("24 小时窗口已关闭，不能发自由文本，请用已批准的模板消息。")
+    text = (body or "").strip()
+    if not text:
+        return _error("消息内容不能为空。")
+    try:
+        wamid = whatsapp_api.send_text(account.phone_number_id, token, wa_id, text)
+    except whatsapp_api.WhatsAppApiError as e:
+        # A network timeout is ambiguous (Meta may have accepted the
+        # message): keep it as queued so the user can check, instead
+        # of claiming it failed.
+        status = "queued" if "网络错误" in str(e) else "failed"
+        row = WhatsappMessage(
+            account_id=account.id,
+            provider_id=None,
+            direction=MessageDirection.OUTGOING,
+            wa_id=wa_id,
+            body_text=text,
+            msg_type="text",
+            category="service",
+            status=status,
+            status_error=str(e)[:500],
+            received_at=None,
+        )
+        company_id, person_id = _match_for(db, wa_id)
+        row.company_id, row.person_id = company_id, person_id
+        db.add(row)
+        db.commit()
+        return _error(str(e))
+    row = WhatsappMessage(
+        account_id=account.id,
+        provider_id=wamid,
+        direction=MessageDirection.OUTGOING,
+        wa_id=wa_id,
+        body_text=text,
+        msg_type="text",
+        category="service",
+        status="sent",
+        received_at=None,
+    )
+    company_id, person_id = _match_for(db, wa_id)
+    row.company_id, row.person_id = company_id, person_id
+    db.add(row)
+    db.commit()
+    return RedirectResponse(url=url, status_code=303)
+
+
+def _match_for(db: Session, wa_id: str) -> tuple[int | None, int | None]:
+    from app.services.whatsapp_sync import match_person_company
+
+    return match_person_company(db, wa_id)
+
+
+@router.post("/whatsapp/{account_id}/{wa_id}/read")
+def mark_conversation_read(
+    account_id: int,
+    wa_id: str,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    unread = (
+        db.query(WhatsappMessage)
+        .filter(
+            WhatsappMessage.account_id == account_id,
+            WhatsappMessage.wa_id == wa_id,
+            WhatsappMessage.direction == MessageDirection.INCOMING,
+            WhatsappMessage.is_read == False,  # noqa: E712
+        )
+        .all()
+    )
+    for msg in unread:
+        msg.is_read = True
+        db.add(msg)
+    if unread:
+        db.commit()
+    return RedirectResponse(url=f"/whatsapp/{account_id}/{wa_id}", status_code=303)
+
+
+@router.post("/whatsapp/{account_id}/{wa_id}/link")
+def link_conversation(
+    account_id: int,
+    wa_id: str,
+    person_id: int = Form(...),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    person = db.get(Person, person_id)
+    if person is not None:
+        rows = (
+            db.query(WhatsappMessage)
+            .filter(
+                WhatsappMessage.account_id == account_id,
+                WhatsappMessage.wa_id == wa_id,
+            )
+            .all()
+        )
+        for row in rows:
+            row.person_id = person.id
+            row.company_id = person.company_id
+            db.add(row)
+        db.commit()
+    return RedirectResponse(url=f"/whatsapp/{account_id}/{wa_id}", status_code=303)
+
+
+@router.post("/whatsapp/messages/{message_id}/retry-media")
+def retry_media(
+    message_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    msg = db.get(WhatsappMessage, message_id)
+    if msg is not None and msg.media_id and not msg.media_path:
+        account = db.get(WhatsappAccount, msg.account_id)
+        if account is not None:
+            download_media_for_message(db, msg, account)
+            return RedirectResponse(
+                url=f"/whatsapp/{msg.account_id}/{msg.wa_id}", status_code=303
+            )
+    return RedirectResponse(url="/whatsapp", status_code=303)
+
+
+# ---- Accounts (settings) ----
+
+@router.get("/whatsapp/accounts")
+def accounts_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    return templates.TemplateResponse(
+        request,
+        "whatsapp/accounts.html",
+        _accounts_context(request, db),
+    )
+
+
+@router.post("/whatsapp/accounts")
+def add_account(
+    request: Request,
+    name: str = Form(...),
+    phone_number: str = Form(...),
+    phone_number_id: str = Form(...),
+    waba_id: str = Form(...),
+    access_token_value: str = Form(...),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    from app.services.whatsapp_sync import normalize_phone
+
+    digits = normalize_phone(phone_number)
+    pnid = phone_number_id.strip()
+    error = ""
+    if not digits:
+        error = "请填写号码（数字）"
+    elif not pnid:
+        error = "请填写 Phone Number ID"
+    elif not access_token_value.strip():
+        error = "请填写 System User token"
+    if not error:
+        clash = (
+            db.query(WhatsappAccount)
+            .filter(
+                (WhatsappAccount.phone_number == digits)
+                | (WhatsappAccount.phone_number_id == pnid)
+            )
+            .first()
+        )
+        if clash is not None:
+            error = "这个号码或 Phone Number ID 已经加过了"
+    if error:
+        return templates.TemplateResponse(
+            request,
+            "whatsapp/accounts.html",
+            _accounts_context(request, db, error=error),
+            status_code=400,
+        )
+    account = WhatsappAccount(
+        name=name.strip() or digits,
+        phone_number=digits,
+        phone_number_id=pnid,
+        waba_id=waba_id.strip(),
+    )
+    db.add(account)
+    db.flush()
+    save_credentials(db, account, {"access_token": access_token_value.strip()})
+    # Verify connectivity right away: fill in the live display name
+    # and status when Meta answers; keep the account either way.
+    ok_msg = "号码已保存。"
+    try:
+        refresh_account_status(db, account)
+        ok_msg = "号码已保存，并从 Meta 拉到了最新状态。"
+    except whatsapp_api.WhatsAppApiError as e:
+        account.last_sync_error = str(e)[:500]
+        db.add(account)
+        db.commit()
+        ok_msg = f"号码已保存，但连接 Meta 失败：{e}（请检查三件套后点“刷新状态”）"
+    return templates.TemplateResponse(
+        request,
+        "whatsapp/accounts.html",
+        _accounts_context(request, db, ok=ok_msg),
+    )
+
+
+@router.post("/whatsapp/accounts/{account_id}/refresh")
+def refresh_account(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    account = db.get(WhatsappAccount, account_id)
+    if account is not None:
+        try:
+            refresh_account_status(db, account)
+        except whatsapp_api.WhatsAppApiError as e:
+            account.last_sync_error = str(e)[:500]
+            db.add(account)
+            db.commit()
+    return RedirectResponse(url="/whatsapp/accounts", status_code=303)
+
+
+@router.post("/whatsapp/accounts/{account_id}/display-name")
+def submit_display_name_page(
+    request: Request,
+    account_id: int,
+    new_display_name: str = Form(...),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    account = db.get(WhatsappAccount, account_id)
+    if account is None:
+        return RedirectResponse(url="/whatsapp/accounts", status_code=303)
+    token = access_token(account)
+    if not token:
+        return templates.TemplateResponse(
+            request,
+            "whatsapp/accounts.html",
+            _accounts_context(request, db, error="这个号码没有保存 System User token，请先重新填写。"),
+            status_code=400,
+        )
+    try:
+        whatsapp_api.submit_display_name(
+            account.phone_number_id, token, new_display_name
+        )
+    except whatsapp_api.WhatsAppApiError as e:
+        return templates.TemplateResponse(
+            request,
+            "whatsapp/accounts.html",
+            _accounts_context(request, db, error=str(e)),
+            status_code=400,
+        )
+    account.new_display_name = new_display_name.strip()
+    account.new_name_status = "PENDING_REVIEW"
+    db.add(account)
+    db.commit()
+    return templates.TemplateResponse(
+        request,
+        "whatsapp/accounts.html",
+        _accounts_context(
+            request, db,
+            ok="显示名称已提交审核（Meta 一般几分钟到 3 小时出结果，旧名称继续生效）。",
+        ),
+    )
+
+
+@router.post("/whatsapp/accounts/{account_id}/re-register")
+def re_register_page(
+    request: Request,
+    account_id: int,
+    pin: str = Form(...),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    account = db.get(WhatsappAccount, account_id)
+    if account is None:
+        return RedirectResponse(url="/whatsapp/accounts", status_code=303)
+    # The button is only shown when the rename was approved; enforce
+    # it server-side too.
+    if account.new_name_status != "APPROVED":
+        return templates.TemplateResponse(
+            request,
+            "whatsapp/accounts.html",
+            _accounts_context(request, db, error="只有显示名称改名批复后才能重新注册。"),
+            status_code=400,
+        )
+    token = access_token(account)
+    if not token:
+        return templates.TemplateResponse(
+            request,
+            "whatsapp/accounts.html",
+            _accounts_context(request, db, error="这个号码没有保存 System User token，请先重新填写。"),
+            status_code=400,
+        )
+    try:
+        whatsapp_api.register_phone_number(account.phone_number_id, token, pin)
+    except whatsapp_api.WhatsAppApiError as e:
+        return templates.TemplateResponse(
+            request,
+            "whatsapp/accounts.html",
+            _accounts_context(request, db, error=str(e)),
+            status_code=400,
+        )
+    # PIN was used for this one call only and is never stored.
+    if account.new_display_name:
+        account.display_name = account.new_display_name
+    account.name_status = "APPROVED"
+    account.new_display_name = ""
+    account.new_name_status = ""
+    db.add(account)
+    db.commit()
+    return templates.TemplateResponse(
+        request,
+        "whatsapp/accounts.html",
+        _accounts_context(request, db, ok="号码已重新注册，新显示名称已生效。"),
+    )
+
+
+@router.post("/whatsapp/accounts/{account_id}/delete")
+def delete_account(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    account = db.get(WhatsappAccount, account_id)
+    if account is not None:
+        # CRM-side only: messages, templates and events go away; the
+        # number stays registered at Meta (deregistering is a separate,
+        # high-risk action done in Meta's own console).
+        db.query(WhatsappMessage).filter(
+            WhatsappMessage.account_id == account.id
+        ).delete()
+        db.query(WhatsappTemplate).filter(
+            WhatsappTemplate.account_id == account.id
+        ).delete()
+        db.query(WhatsappWebhookEvent).filter(
+            WhatsappWebhookEvent.account_id == account.id
+        ).delete()
+        media_dir = uploads_dir() / "whatsapp" / str(account.id)
+        try:
+            shutil.rmtree(media_dir)
+        except OSError:
+            pass
+        db.delete(account)
+        db.commit()
+    return RedirectResponse(url="/whatsapp/accounts", status_code=303)
+
+
+@router.get("/api/whatsapp/accounts/{account_id}/templates")
+def approved_templates_json(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    rows = (
+        db.query(WhatsappTemplate)
+        .filter(
+            WhatsappTemplate.account_id == account_id,
+            WhatsappTemplate.status == "APPROVED",
+        )
+        .order_by(WhatsappTemplate.name.asc())
+        .all()
+    )
+    return JSONResponse(
+        {
+            "templates": [
+                {
+                    "name": row.name,
+                    "language": row.language,
+                    "category": row.category,
+                    "body": _template_body_text(row),
+                }
+                for row in rows
+            ]
+        }
+    )
+
+
+# ---- Templates ----
+
+@router.get("/whatsapp/templates")
+def templates_page(
+    request: Request,
+    account_id: int | None = None,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    accounts = db.query(WhatsappAccount).order_by(WhatsappAccount.id.asc()).all()
+    query = db.query(WhatsappTemplate)
+    if account_id:
+        query = query.filter(WhatsappTemplate.account_id == account_id)
+    rows = query.order_by(WhatsappTemplate.name.asc()).all()
+    account_by_id = {a.id: a for a in accounts}
+    return templates.TemplateResponse(
+        request,
+        "whatsapp/templates.html",
+        page_ctx(
+            request,
+            "whatsapp",
+            accounts=accounts,
+            account_id=account_id,
+            templates=rows,
+            account_by_id=account_by_id,
+            template_bodies={t.id: _template_body_text(t) for t in rows},
+            error="",
+            ok="",
+        ),
+    )
+
+
+@router.post("/whatsapp/templates")
+def create_template_page(
+    request: Request,
+    account_id: int = Form(...),
+    name: str = Form(...),
+    language: str = Form("en_US"),
+    category: str = Form("UTILITY"),
+    body: str = Form(...),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    account = db.get(WhatsappAccount, account_id)
+    accounts = db.query(WhatsappAccount).order_by(WhatsappAccount.id.asc()).all()
+    rows = db.query(WhatsappTemplate).order_by(WhatsappTemplate.name.asc()).all()
+    account_by_id = {a.id: a for a in accounts}
+
+    def _render(error: str = "", ok: str = ""):
+        return templates.TemplateResponse(
+            request,
+            "whatsapp/templates.html",
+            page_ctx(
+                request,
+                "whatsapp",
+                accounts=accounts,
+                account_id=account_id,
+                templates=db.query(WhatsappTemplate).order_by(WhatsappTemplate.name.asc()).all(),
+                account_by_id=account_by_id,
+                template_bodies={
+                    t.id: _template_body_text(t)
+                    for t in db.query(WhatsappTemplate).all()
+                },
+                error=error,
+                ok=ok,
+            ),
+            status_code=400 if error else 200,
+        )
+
+    if account is None:
+        return _render(error="请先选择号码。")
+    token = access_token(account)
+    if not token:
+        return _render(error="这个号码没有保存 System User token，请先在号码设置页填写。")
+    try:
+        created = whatsapp_api.create_template(
+            account.waba_id, token, name, language, category, body
+        )
+    except whatsapp_api.WhatsAppApiError as e:
+        return _render(error=str(e))
+    row = (
+        db.query(WhatsappTemplate)
+        .filter(
+            WhatsappTemplate.account_id == account.id,
+            WhatsappTemplate.name == name.strip().lower(),
+            WhatsappTemplate.language == (language or "en_US"),
+        )
+        .first()
+    )
+    if row is None:
+        row = WhatsappTemplate(
+            account_id=account.id,
+            name=name.strip().lower(),
+            language=language or "en_US",
+        )
+        db.add(row)
+    row.meta_template_id = str(created.get("id") or row.meta_template_id)
+    row.category = str(created.get("category") or category)
+    row.status = str(created.get("status") or "PENDING")
+    row.components_json = json.dumps(
+        [{"type": "BODY", "text": body.strip()}], ensure_ascii=False
+    )
+    row.last_synced_at = None
+    db.add(row)
+    db.commit()
+    return _render(ok="模板已提交 Meta 审核（最长约 24 小时），审核结果会通过 webhook 更新到这里。")
