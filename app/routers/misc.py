@@ -1,12 +1,9 @@
-"""Placeholder pages for modules that land in later phases + plugin hub.
+"""Plugin hub (phase 4) — serves our collector extension as a zip and
+explains how to install it and the official 1688 plugin.
 
-The document library (a later phase) is not built yet; its nav entry
-points here so the sidebar never links to a dead end. The page says
-plainly what is coming instead of faking the feature.
-
-The plugin hub (/plugins, phase 4) is real: it serves our collector
-extension as a zip and explains how to install it and the official 1688
-plugin.
+The document library used to be a placeholder here; it is now real
+(app/routers/library.py, /documents), so this module only keeps the
+plugin pages.
 """
 
 import io
@@ -22,20 +19,6 @@ from app.routers.common import page_ctx
 router = APIRouter(tags=["later"])
 
 EXTENSION_DIR = Path(__file__).resolve().parent.parent.parent / "extension"
-
-
-@router.get("/documents")
-def documents_page(request: Request):
-    return templates.TemplateResponse(
-        request,
-        "misc/placeholder.html",
-        page_ctx(
-            request,
-            "documents",
-            title="文档库",
-            body="文档库在后续阶段做：文档、报价单、产品图片的集中上传、分类和下载。",
-        ),
-    )
 
 
 @router.get("/plugins")

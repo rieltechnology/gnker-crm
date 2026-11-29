@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}文档库 · {{ app_name }}{% endblock %}
+{% block page_title %}文档库{% endblock %}
+
+{% block content %}
+<section class="card">
+  <form class="toolbar" method="get" action="/documents">
+    <select name="category" onchange="this.form.submit()">
+      {% for c in categories %}
+      <option value="{{ c }}" {% if category == c %}selected{% endif %}>{{ category_labels[c] }}</option>
+      {% endfor %}
+      <option value="" {% if category == "" %}selected{% endif %}>全部</option>
+    </select>
+    <input type="text" name="q" value="{{ q }}" placeholder="搜索文件名 / 备注…">
+    <button class="btn" type="submit">筛选</button>
+    <span class="spacer"></span>
+    <span class="card-hint">{{ total }} 个文件</span>
+  </form>
+  {% if note_groups %}
+  <p class="chips">
+    <a class="chip {% if not note %}active{% endif %}" href="/documents?category={{ category }}&amp;q={{ q }}">全部组</a>
+    {% for g in note_groups %}
+    <a class="chip {% if note == g %}active{% endif %}" href="/documents?category={{ category }}&amp;q={{ q }}&amp;note={{ g }}">{{ g }}</a>
+    {% endfor %}
+  </p>
+  {% endif %}
+  <p class="card-hint">文档、报价单、产品图片的集中上传、分类和下载。图片点缩略图在线预览，点下载取原文件；删除仅管理员可做。</p>
+</section>
+
+<section class="card">
+  <form id="upload-form" enctype="multipart/form-data">
+    <div class="toolbar">
+      <input type="file" name="file" required>
+      <select name="category">
+        {% for c in categories %}
+        <option value="{{ c }}" {% if category == c %}selected{% endif %}>{{ category_labels[c] }}</option>
+        {% endfor %}
+      </select>
+      <input type="text" name="note" placeholder="备注（产品组，如 K500）" maxlength="500">
+      <button class="btn btn-primary" type="submit">上传</button>
+      <span id="upload-msg" class="card-hint"></span>
+    </div>
+  </form>
+  <p class="card-hint">单个文件 ≤ 8 MB；可执行 / 脚本类后缀（exe、php、js 等）不接受。</p>
+</section>
+
+<section class="card">
+  {% if documents %}
+  <table class="table">
+    <thead><tr><th>预览</th><th>文件</th><th>分类</th><th>分组</th><th>大小</th><th>尺寸</th><th>SHA-256</th><th>上传时间</th><th></th></tr></thead>
+    <tbody>
+      {% for d in documents %}
+      <tr>
+        <td>{% if d.width %}<a href="/documents/files/{{ d.id }}" target="_blank"><img src="/documents/files/{{ d.id }}" alt="{{ d.name }}" loading="lazy" style="max-width:72px;max-height:72px;object-fit:contain"></a>{% else %}—{% endif %}</td>
+        <td><strong>{{ d.name }}</strong><br><span class="mono">{{ d.filename }}</span></td>
+        <td>{{ category_labels[d.category.value] }}</td>
+        <td>{{ d.note or "—" }}</td>
+        <td>{{ (d.size_bytes / 1024) | round(1) }} KB</td>
+        <td>{% if d.width %}{{ d.width }}×{{ d.height }}{% else %}—{% endif %}</td>
+        <td><span class="mono">{{ d.sha256[:12] if d.sha256 else "—" }}</span></td>
+        <td>{{ d.uploaded_at | shanghai('%Y-%m-%d %H:%M') }}</td>
+        <td>
+          <a class="btn-ghost" href="/api/documents/{{ d.id }}/download">下载</a>
+          {% if is_admin %}<button class="btn-ghost" type="button" onclick="deleteDoc({{ d.id }}, '{{ d.name | e }}')">删除</button>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有文件。用上面的上传表单传第一个文件。</p>
+  {% endif %}
+</section>
+
+<script>
+async function deleteDoc(id, name) {
+  if (!confirm("确定删除「" + name + "」吗？文件和记录都会删掉。")) return;
+  const resp = await fetch("/api/documents/" + id + "/delete", {method: "POST"});
+  if (resp.ok) { location.reload(); return; }
+  const body = await resp.json().catch(() => ({}));
+  alert("删除失败：" + (body.detail || resp.status));
+}
+document.getElementById("upload-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const msg = document.getElementById("upload-msg");
+  msg.textContent = "上传中…";
+  const resp = await fetch("/api/documents/upload", {method: "POST", body: new FormData(ev.target)});
+  if (resp.ok) { location.reload(); return; }
+  const body = await resp.json().catch(() => ({}));
+  msg.textContent = "上传失败：" + (body.detail || resp.status);
+});
+</script>
+{% endblock %}

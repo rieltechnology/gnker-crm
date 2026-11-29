@@ -197,16 +197,23 @@ a { color: inherit; text-decoration: none; }
 .table tr:last-child td { border-bottom: none; }
 .table .empty { color: var(--muted); text-align: center; padding: 24px 0; }
 /* Quote line-items table (#lines-table): fixed layout so a long product
-   option cannot push the price column off the card. Columns:
-   product 28 / description 30 / quantity 12 / unit price 18 / actions 12.
-   Controls inside the cells shrink (min-width: 0 beats the flex/grid
-   default of min-width: auto). */
+   option cannot push the price column off the card. Columns (11):
+   product 14 / SKU 12 / description 22 / unit 4 / quantity 6 /
+   unit price 9 / HS 6 / packing 8 / customization 8 / image 6 /
+   actions 5. Controls inside the cells shrink (min-width: 0 beats the
+   flex/grid default of min-width: auto). */
 #lines-table { table-layout: fixed; width: 100%; }
-#lines-table th:nth-child(1), #lines-table td:nth-child(1) { width: 28%; }
-#lines-table th:nth-child(2), #lines-table td:nth-child(2) { width: 30%; }
-#lines-table th:nth-child(3), #lines-table td:nth-child(3) { width: 12%; }
-#lines-table th:nth-child(4), #lines-table td:nth-child(4) { width: 18%; }
-#lines-table th:nth-child(5), #lines-table td:nth-child(5) { width: 12%; }
+#lines-table th:nth-child(1), #lines-table td:nth-child(1) { width: 14%; }
+#lines-table th:nth-child(2), #lines-table td:nth-child(2) { width: 12%; }
+#lines-table th:nth-child(3), #lines-table td:nth-child(3) { width: 22%; }
+#lines-table th:nth-child(4), #lines-table td:nth-child(4) { width: 4%; }
+#lines-table th:nth-child(5), #lines-table td:nth-child(5) { width: 6%; }
+#lines-table th:nth-child(6), #lines-table td:nth-child(6) { width: 9%; }
+#lines-table th:nth-child(7), #lines-table td:nth-child(7) { width: 6%; }
+#lines-table th:nth-child(8), #lines-table td:nth-child(8) { width: 8%; }
+#lines-table th:nth-child(9), #lines-table td:nth-child(9) { width: 8%; }
+#lines-table th:nth-child(10), #lines-table td:nth-child(10) { width: 6%; }
+#lines-table th:nth-child(11), #lines-table td:nth-child(11) { width: 5%; }
 #lines-table select, #lines-table input { width: 100%; min-width: 0; }
 #lines-table .money-wrap { width: 100%; min-width: 0; }
 #lines-table .money-wrap input { min-width: 0; }

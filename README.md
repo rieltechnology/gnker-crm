@@ -249,7 +249,7 @@ gnker-crm/
    same-platform ban, pricing calculator with editable fee rates, per-item
    rich edit page with a per-platform price table, collector Chrome
    extension (MV3) with side-panel CRM, 1688 image-search handoff.
-6. **Documents / reminders / backups** — document library, quote-expiry and
+6. **Documents (done 2026-11-29 — library live, 104 product images migrated from the old library) / reminders / backups** — quote-expiry and
    stale-opportunity reminders, scheduled backups.
 7. **Cutover** — migrate data from the previous CRM, run in parallel, then
    switch over.

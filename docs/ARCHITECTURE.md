@@ -37,8 +37,14 @@ Browser ──► FastAPI (app/main.py)
   writes into `mail_accounts` / `messages`; the inbox UI reads those tables.
   Sending reuses the same provider clients. Secrets stay in environment
   variables, never in the database dump or the repository.
-- **Documents** (phase 4) — files under the uploads directory (git-ignored),
-  metadata in the `documents` table.
+- **Documents** (built 2026-11-29) — files under the uploads directory
+  (git-ignored), metadata in the `documents` table (plus `legacy_id` /
+  `sha256` / `width` / `height` for the migrated old library). Library
+  page `/documents` with category tabs, note-group chips, search,
+  upload (≤ 8 MB, executable suffixes refused, admin-only delete),
+  inline preview (`/documents/files/<id>`) and download; old
+  crm-hooks links redirect via `/mail/api/docs/file/<legacy_id>`.
+  One-off import: `scripts/migrate_docs_library.py`.
 - **Reminders** (phase 4) — scheduled jobs (cron-style) that scan quotes
   near expiry and stale opportunities and create tasks / notifications.
 

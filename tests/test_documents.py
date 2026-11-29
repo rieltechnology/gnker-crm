@@ -465,7 +465,11 @@ def test_generate_on_missing_quote_redirects(client):
 
 def test_migration_creates_documents_tables(tmp_path, monkeypatch):
     """The 109efcf2818e migration: upgrade to head, single head, and a
-    downgrade/upgrade round trip on a throwaway SQLite file."""
+    downgrade/upgrade round trip on a throwaway SQLite file.
+
+    Head is now 717014edd7a1 (docs-library columns on `documents`); the
+    downgrade still walks back through it to f69ba8dc9e3b.
+    """
     from pathlib import Path
 
     from alembic import command
@@ -476,7 +480,7 @@ def test_migration_creates_documents_tables(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/docs-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["109efcf2818e"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["717014edd7a1"]
     command.upgrade(cfg, "head")
     inspector = inspect(create_engine(db_url))
     for table in ("document_sequences", "proforma_invoices", "sales_contracts"):
