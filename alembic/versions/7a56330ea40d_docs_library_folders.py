@@ -60,7 +60,13 @@ def assign_note_folders(bind) -> None:
         bind.execute(
             sa.text(
                 "INSERT INTO document_folders (name, parent_id, created_at) "
-                "SELECT :name, NULL, :now WHERE NOT EXISTS ("
+                # CAST the SELECT-list parameter to VARCHAR: the same
+                # :name is also used in the WHERE clause against the
+                # varchar `name` column, and PostgreSQL/psycopg refuse
+                # the untyped SELECT-list use as ambiguous
+                # ("text versus character varying"). SQLite accepts
+                # the uncast form, which is why tests passed.
+                "SELECT CAST(:name AS VARCHAR), NULL, :now WHERE NOT EXISTS ("
                 "SELECT 1 FROM document_folders "
                 "WHERE name = :name AND parent_id IS NULL)"
             ),
