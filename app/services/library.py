@@ -26,10 +26,12 @@ from datetime import datetime
 from pathlib import Path
 
 from PIL import Image
+from sqlalchemy import func as sa_func
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models.document import Document, DocumentCategory
+from app.models.document import Document, DocumentCategory, DocumentFolder
+from app.services.image_store import public_url
 
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 
@@ -125,12 +127,24 @@ def _stored_name(category: str, filename: str, dest_dir: Path) -> str:
         n += 1
 
 
+def hosted_url(doc: Document) -> str:
+    """Public HTTPS URL for a library file, built from the stored path.
+
+    The URL comes from `doc.path` (e.g. products/20261125085953_...),
+    never from the display name — a file renamed in the library keeps
+    the same hosted link. UPLOADS_BASE_URL is the server's public base
+    (https://crm.gnker.com); without it the URL is root-relative.
+    """
+    return public_url(doc.path)
+
+
 def store_upload(
     db: Session,
     data: bytes,
     filename: str,
     category: str,
     note: str,
+    folder_id: int | None = None,
 ) -> tuple[Document | None, str | None]:
     """Validate, write to disk and insert the Document row.
 
@@ -142,6 +156,8 @@ def store_upload(
         cat = DocumentCategory(category)
     except ValueError:
         return None, f"分类不对：{category}"
+    if folder_id is not None and db.get(DocumentFolder, folder_id) is None:
+        return None, "文件夹不存在"
     error = validate_upload(filename, len(data))
     if error:
         return None, error
@@ -166,6 +182,7 @@ def store_upload(
         width=width,
         height=height,
         uploaded_at=datetime.utcnow(),
+        folder_id=folder_id,
     )
     db.add(doc)
     try:
@@ -204,12 +221,14 @@ def list_documents(
     category: str = "",
     q: str = "",
     note: str = "",
+    folder: str = "",
 ):
     """Filtered library query, newest upload first.
 
     Category is one of the three DocumentCategory values ("" = all);
     q matches name or note case-insensitively; note filters one
-    product group exactly.
+    product group exactly; folder filters one folder ("" = all,
+    "root" = unfiled files, otherwise a folder id).
     """
     query = db.query(Document)
     if category:
@@ -224,6 +243,15 @@ def list_documents(
         )
     if note:
         query = query.filter(Document.note == note)
+    if folder:
+        if folder == "root":
+            query = query.filter(Document.folder_id.is_(None))
+        else:
+            try:
+                folder_id = int(folder)
+            except (TypeError, ValueError):
+                return query.filter(False)
+            query = query.filter(Document.folder_id == folder_id)
     return query.order_by(Document.uploaded_at.desc(), Document.id.desc())
 
 
@@ -243,3 +271,178 @@ def note_groups(db: Session, category: str = "") -> list[str]:
         if value not in seen:
             seen.append(value)
     return seen
+
+
+# ---- User-created folders ----
+
+_MAX_FOLDER_NAME = 100
+
+
+def _clean_folder_name(name: str) -> str:
+    """A folder name is plain user text (never a filesystem path):
+    strip it, collapse whitespace, cap the length."""
+    cleaned = re.sub(r"\s+", " ", (name or "")).strip()
+    return cleaned[:_MAX_FOLDER_NAME]
+
+
+def _sibling_with_name(
+    db: Session, name: str, parent_id: int | None, exclude_id: int | None = None
+):
+    """A folder with the same name under the same parent, if any
+    (case-insensitive — "K500" and "k500" are the same folder to a
+    user). `parent_id` None means a top-level folder."""
+    query = db.query(DocumentFolder).filter(
+        DocumentFolder.name.ilike(name)
+    )
+    if parent_id is None:
+        query = query.filter(DocumentFolder.parent_id.is_(None))
+    else:
+        query = query.filter(DocumentFolder.parent_id == parent_id)
+    if exclude_id is not None:
+        query = query.filter(DocumentFolder.id != exclude_id)
+    return query.first()
+
+
+def create_folder(
+    db: Session, name: str, parent_id: int | None = None
+) -> tuple[DocumentFolder | None, str | None]:
+    """Create a folder; returns (folder, None) or (None, error)."""
+    cleaned = _clean_folder_name(name)
+    if not cleaned:
+        return None, "文件夹名不能为空"
+    if len((name or "").strip()) > _MAX_FOLDER_NAME:
+        return None, f"文件夹名不能超过 {_MAX_FOLDER_NAME} 个字"
+    if parent_id is not None and db.get(DocumentFolder, parent_id) is None:
+        return None, "父文件夹不存在"
+    if _sibling_with_name(db, cleaned, parent_id) is not None:
+        return None, f"同级已经有「{cleaned}」这个文件夹了"
+    folder = DocumentFolder(
+        name=cleaned, parent_id=parent_id, created_at=datetime.utcnow()
+    )
+    db.add(folder)
+    db.commit()
+    db.refresh(folder)
+    return folder, None
+
+
+def rename_folder(
+    db: Session, folder: DocumentFolder, name: str
+) -> str | None:
+    """Rename a folder; returns an error message or None."""
+    cleaned = _clean_folder_name(name)
+    if not cleaned:
+        return "文件夹名不能为空"
+    if len((name or "").strip()) > _MAX_FOLDER_NAME:
+        return f"文件夹名不能超过 {_MAX_FOLDER_NAME} 个字"
+    if (
+        _sibling_with_name(db, cleaned, folder.parent_id, exclude_id=folder.id)
+        is not None
+    ):
+        return f"同级已经有「{cleaned}」这个文件夹了"
+    folder.name = cleaned
+    db.commit()
+    return None
+
+
+def delete_folder(db: Session, folder: DocumentFolder) -> str | None:
+    """Delete a folder — only when it is empty.
+
+    A folder holding files or subfolders is refused, with a message
+    telling the user to move the files out first; nothing is ever
+    deleted along with a folder.
+    """
+    if db.query(DocumentFolder).filter(
+        DocumentFolder.parent_id == folder.id
+    ).first() is not None:
+        return "这个文件夹里还有子文件夹，先把子文件夹移走或删掉"
+    if db.query(Document).filter(Document.folder_id == folder.id).first() is not None:
+        return "这个文件夹里还有文件，先把文件移到别的的地方或根目录"
+    db.delete(folder)
+    db.commit()
+    return None
+
+
+def move_document(
+    db: Session, doc: Document, folder_id: int | None
+) -> str | None:
+    """Move one file into a folder (None = root)."""
+    if folder_id is not None and db.get(DocumentFolder, folder_id) is None:
+        return "文件夹不存在"
+    doc.folder_id = folder_id
+    db.commit()
+    return None
+
+
+def move_documents(
+    db: Session, doc_ids: list[int], folder_id: int | None
+) -> tuple[int, str | None]:
+    """Move several files into a folder (None = root).
+
+    Returns (moved count, error). Unknown ids are skipped silently;
+    a missing target folder aborts the whole move.
+    """
+    if folder_id is not None and db.get(DocumentFolder, folder_id) is None:
+        return 0, "文件夹不存在"
+    moved = 0
+    for doc_id in doc_ids:
+        doc = db.get(Document, doc_id)
+        if doc is None:
+            continue
+        doc.folder_id = folder_id
+        moved += 1
+    db.commit()
+    return moved, None
+
+
+def folder_tree(db: Session) -> dict:
+    """Nested folder tree for the list page sidebar.
+
+    Returns {"tree": [nodes], "root_count": N} where each node is
+    {"folder": DocumentFolder, "count": <direct file count>,
+    "children": [nodes]}. Folders sort by name within each level;
+    "root_count" is the number of files with no folder.
+    """
+    folders = (
+        db.query(DocumentFolder).order_by(DocumentFolder.name.asc()).all()
+    )
+    counts: dict[int, int] = {}
+    for folder_id, n in (
+        db.query(Document.folder_id, sa_func.count(Document.id))
+        .filter(Document.folder_id.is_not(None))
+        .group_by(Document.folder_id)
+        .all()
+    ):
+        counts[folder_id] = n
+    root_count = (
+        db.query(sa_func.count(Document.id))
+        .filter(Document.folder_id.is_(None))
+        .scalar()
+        or 0
+    )
+    nodes: dict[int, dict] = {
+        f.id: {"folder": f, "count": counts.get(f.id, 0), "children": []}
+        for f in folders
+    }
+    tree: list[dict] = []
+    for f in folders:
+        if f.parent_id is None:
+            tree.append(nodes[f.id])
+        elif f.parent_id in nodes:
+            nodes[f.parent_id]["children"].append(nodes[f.id])
+    return {"tree": tree, "root_count": root_count}
+
+
+def folder_options(db: Session) -> list[tuple[int, str]]:
+    """Flat (id, display name) list for <select> controls, in tree
+    order with indentation for nested folders."""
+    out: list[tuple[int, str]] = []
+
+    def walk(nodes, depth: int) -> None:
+        for node in nodes:
+            folder = node["folder"]
+            prefix = "　" * depth + ("└ " if depth else "")
+            out.append((folder.id, f"{prefix}{folder.name}"))
+            walk(node["children"], depth + 1)
+
+    walk(folder_tree(db)["tree"], 0)
+    return out

@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+
+{% block title %}{{ doc.name }} · 文档库 · {{ app_name }}{% endblock %}
+{% block page_title %}文档库{% endblock %}
+
+{% block content %}
+<section class="card">
+  <p><a href="/documents">← 返回文档库</a></p>
+  <h2 style="margin: 8px 0">{{ doc.name }}</h2>
+  {% if doc.width %}
+  <p><a href="/documents/files/{{ doc.id }}" target="_blank"><img src="/documents/files/{{ doc.id }}" alt="{{ doc.name }}" style="max-width: 100%; max-height: 480px; object-fit: contain"></a></p>
+  {% endif %}
+  <table class="table">
+    <tbody>
+      <tr><td>分类</td><td>{{ category_labels[doc.category.value] }}</td></tr>
+      <tr><td>分组</td><td>{{ doc.note or "—" }}</td></tr>
+      <tr><td>文件夹</td><td>{{ doc.folder.name if doc.folder else "未分类" }}</td></tr>
+      <tr><td>存储文件名</td><td><span class="mono">{{ doc.filename }}</span></td></tr>
+      <tr><td>大小</td><td>{{ (doc.size_bytes / 1024) | round(1) }} KB</td></tr>
+      <tr><td>尺寸</td><td>{% if doc.width %}{{ doc.width }}×{{ doc.height }}{% else %}—{% endif %}</td></tr>
+      <tr><td>SHA-256</td><td><span class="mono">{{ doc.sha256 or "—" }}</span></td></tr>
+      <tr><td>上传时间</td><td>{{ doc.uploaded_at | shanghai('%Y-%m-%d %H:%M') }}</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <div class="card-head"><span class="card-title">公开链接</span></div>
+  <p class="card-hint">转存后的图片地址，复制后可直接发给客户或贴到平台上；改名不会改变这个链接。</p>
+  <p><span class="mono" id="hosted-url" style="word-break: break-all">{{ hosted_url }}</span></p>
+  <p><button class="btn btn-primary copy-btn" type="button" data-copy="{{ hosted_url }}">复制链接</button>
+  <a class="btn" href="/api/documents/{{ doc.id }}/download">下载原文件</a>
+  {% if is_admin %}<button class="btn btn-danger" type="button" onclick="deleteDoc({{ doc.id }}, '{{ doc.name | e }}')">删除</button>{% endif %}</p>
+</section>
+
+<section class="card">
+  <div class="card-head"><span class="card-title">所在文件夹</span></div>
+  <div class="toolbar">
+    <select id="move-folder">
+      <option value="root" {% if doc.folder_id is none %}selected{% endif %}>未分类</option>
+      {% for fid, fname in folder_options %}
+      <option value="{{ fid }}" {% if doc.folder_id == fid %}selected{% endif %}>{{ fname }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="button" onclick="moveDoc()">移动到这个文件夹</button>
+    <span id="move-msg" class="card-hint"></span>
+  </div>
+</section>
+
+<script>
+function copyText(text, btn) {
+  function done() {
+    var original = btn.textContent;
+    btn.textContent = "已复制";
+    setTimeout(function () { btn.textContent = original; }, 1500);
+  }
+  function fallback() {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); done(); } catch (e) { /* ignore */ }
+    document.body.removeChild(ta);
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, function () { fallback(); });
+  } else {
+    fallback();
+  }
+}
+document.querySelectorAll(".copy-btn").forEach(function (btn) {
+  btn.addEventListener("click", function () { copyText(btn.dataset.copy || "", btn); });
+});
+async function moveDoc() {
+  const target = document.getElementById("move-folder").value;
+  const msg = document.getElementById("move-msg");
+  const resp = await fetch("/api/documents/{{ doc.id }}/move", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({folder_id: target === "root" ? null : parseInt(target, 10)})
+  });
+  if (resp.ok) { location.reload(); return; }
+  const body = await resp.json().catch(() => ({}));
+  msg.textContent = "移动失败：" + (body.detail || resp.status);
+}
+async function deleteDoc(id, name) {
+  if (!confirm("确定删除「" + name + "」吗？文件和记录都会删掉。")) return;
+  const resp = await fetch("/api/documents/" + id + "/delete", {method: "POST"});
+  if (resp.ok) { window.location.href = "/documents"; return; }
+  const body = await resp.json().catch(() => ({}));
+  alert("删除失败：" + (body.detail || resp.status));
+}
+</script>
+{% endblock %}

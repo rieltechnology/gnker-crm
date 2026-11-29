@@ -1,7 +1,7 @@
 """ORM models. Importing this package registers every model on Base."""
 
 from app.models.company import Company  # noqa: F401
-from app.models.document import Document  # noqa: F401
+from app.models.document import Document, DocumentCategory, DocumentFolder  # noqa: F401
 from app.models.documents import (  # noqa: F401
     DocSequence,
     ProformaInvoice,
@@ -59,6 +59,8 @@ __all__ = [
     "WhatsappTemplate",
     "WhatsappWebhookEvent",
     "Document",
+    "DocumentCategory",
+    "DocumentFolder",
     "ExternalLinkPlatform",
     "SourcingItem",
     "SourcingImage",

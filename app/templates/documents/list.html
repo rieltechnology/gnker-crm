@@ -6,6 +6,8 @@
 {% block content %}
 <section class="card">
   <form class="toolbar" method="get" action="/documents">
+    <input type="hidden" name="note" value="{{ note }}">
+    <input type="hidden" name="folder" value="{{ folder }}">
     <select name="category" onchange="this.form.submit()">
       {% for c in categories %}
       <option value="{{ c }}" {% if category == c %}selected{% endif %}>{{ category_labels[c] }}</option>
@@ -19,13 +21,42 @@
   </form>
   {% if note_groups %}
   <p class="chips">
-    <a class="chip {% if not note %}active{% endif %}" href="/documents?category={{ category }}&amp;q={{ q }}">全部组</a>
+    <a class="chip {% if not note %}active{% endif %}" href="/documents?category={{ category }}&amp;q={{ q }}&amp;folder={{ folder }}">全部组</a>
     {% for g in note_groups %}
-    <a class="chip {% if note == g %}active{% endif %}" href="/documents?category={{ category }}&amp;q={{ q }}&amp;note={{ g }}">{{ g }}</a>
+    <a class="chip {% if note == g %}active{% endif %}" href="/documents?category={{ category }}&amp;q={{ q }}&amp;note={{ g }}&amp;folder={{ folder }}">{{ g }}</a>
     {% endfor %}
   </p>
   {% endif %}
-  <p class="card-hint">文档、报价单、产品图片的集中上传、分类和下载。图片点缩略图在线预览，点下载取原文件；删除仅管理员可做。</p>
+  <p class="card-hint">文档、报价单、产品图片的集中上传、分类和下载。图片点缩略图在线预览，点下载取原文件；删除仅管理员可做。每张图的“链接”是转存后的公开地址，复制后可直接发给客户或贴到平台上。</p>
+</section>
+
+<section class="card">
+  <div class="card-head"><span class="card-title">文件夹</span></div>
+  <ul class="folder-tree">
+    <li><a class="{% if folder == '' %}active{% endif %}" href="/documents?category={{ category }}&amp;q={{ q }}&amp;note={{ note }}">📁 全部</a> <span class="card-hint">({{ grand_total }})</span></li>
+    <li><a class="{% if folder == 'root' %}active{% endif %}" href="/documents?category={{ category }}&amp;q={{ q }}&amp;note={{ note }}&amp;folder=root">📁 未分类</a> <span class="card-hint">({{ root_count }})</span></li>
+    {% for node in folder_tree recursive %}
+    <li>
+      <a class="{% if folder == node.folder.id|string %}active{% endif %}" href="/documents?category={{ category }}&amp;q={{ q }}&amp;note={{ note }}&amp;folder={{ node.folder.id }}">📁 {{ node.folder.name }}</a>
+      <span class="card-hint">({{ node.count }})</span>
+      <button class="btn-ghost" type="button" onclick="renameFolder({{ node.folder.id }}, '{{ node.folder.name | e }}')">改名</button>
+      {% if is_admin %}<button class="btn-ghost" type="button" onclick="deleteFolder({{ node.folder.id }}, '{{ node.folder.name | e }}')">删除</button>{% endif %}
+      {% if node.children %}<ul>{{ loop(node.children) }}</ul>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  <form id="folder-form" class="toolbar" style="margin-top: 12px">
+    <input type="text" name="name" placeholder="新建文件夹名" maxlength="100" required>
+    <select name="parent_id">
+      <option value="">顶级文件夹</option>
+      {% for fid, fname in folder_options %}
+      <option value="{{ fid }}">{{ fname }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn btn-primary" type="submit">新建文件夹</button>
+    <span id="folder-msg" class="card-hint"></span>
+  </form>
+  <p class="card-hint">文件夹只用来归类，不动磁盘上的文件。删文件夹只在空文件夹时才行（先把里面的文件移走）。</p>
 </section>
 
 <section class="card">
@@ -38,6 +69,12 @@
         {% endfor %}
       </select>
       <input type="text" name="note" placeholder="备注（产品组，如 K500）" maxlength="500">
+      <select name="folder_id">
+        <option value="">未分类</option>
+        {% for fid, fname in folder_options %}
+        <option value="{{ fid }}" {% if folder == fid|string %}selected{% endif %}>{{ fname }}</option>
+        {% endfor %}
+      </select>
       <button class="btn btn-primary" type="submit">上传</button>
       <span id="upload-msg" class="card-hint"></span>
     </div>
@@ -47,15 +84,36 @@
 
 <section class="card">
   {% if documents %}
+  <div class="toolbar" style="margin-bottom: 8px">
+    <span class="card-hint">批量移动：勾选文件后选目标文件夹</span>
+    <select id="bulk-folder">
+      <option value="root">未分类</option>
+      {% for fid, fname in folder_options %}
+      <option value="{{ fid }}">{{ fname }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="button" onclick="bulkMove()">移动选中</button>
+    <span id="bulk-msg" class="card-hint"></span>
+  </div>
   <table class="table">
-    <thead><tr><th>预览</th><th>文件</th><th>分类</th><th>分组</th><th>大小</th><th>尺寸</th><th>SHA-256</th><th>上传时间</th><th></th></tr></thead>
+    <thead><tr><th></th><th>预览</th><th>文件</th><th>分类</th><th>分组</th><th>文件夹</th><th>链接</th><th>大小</th><th>尺寸</th><th>SHA-256</th><th>上传时间</th><th></th></tr></thead>
     <tbody>
       {% for d in documents %}
       <tr>
+        <td><input type="checkbox" class="bulk-check" value="{{ d.id }}"></td>
         <td>{% if d.width %}<a href="/documents/files/{{ d.id }}" target="_blank"><img src="/documents/files/{{ d.id }}" alt="{{ d.name }}" loading="lazy" style="max-width:72px;max-height:72px;object-fit:contain"></a>{% else %}—{% endif %}</td>
-        <td><strong>{{ d.name }}</strong><br><span class="mono">{{ d.filename }}</span></td>
+        <td><strong><a href="/documents/{{ d.id }}">{{ d.name }}</a></strong><br><span class="mono">{{ d.filename }}</span></td>
         <td>{{ category_labels[d.category.value] }}</td>
         <td>{{ d.note or "—" }}</td>
+        <td>
+          <select onchange="moveDoc({{ d.id }}, this.value)">
+            <option value="root" {% if d.folder_id is none %}selected{% endif %}>未分类</option>
+            {% for fid, fname in folder_options %}
+            <option value="{{ fid }}" {% if d.folder_id == fid %}selected{% endif %}>{{ fname }}</option>
+            {% endfor %}
+          </select>
+        </td>
+        <td><span class="mono url-cell" title="{{ hosted_url(d) }}">{{ hosted_url(d) }}</span><br><button class="btn-ghost copy-btn" type="button" data-copy="{{ hosted_url(d) }}">复制链接</button></td>
         <td>{{ (d.size_bytes / 1024) | round(1) }} KB</td>
         <td>{% if d.width %}{{ d.width }}×{{ d.height }}{% else %}—{% endif %}</td>
         <td><span class="mono">{{ d.sha256[:12] if d.sha256 else "—" }}</span></td>
@@ -74,9 +132,91 @@
 </section>
 
 <script>
+function copyText(text, btn) {
+  function done() {
+    var original = btn.textContent;
+    btn.textContent = "已复制";
+    setTimeout(function () { btn.textContent = original; }, 1500);
+  }
+  function fallback() {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); done(); } catch (e) { /* ignore */ }
+    document.body.removeChild(ta);
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, function () { fallback(); });
+  } else {
+    fallback();
+  }
+}
+document.querySelectorAll(".copy-btn").forEach(function (btn) {
+  btn.addEventListener("click", function () { copyText(btn.dataset.copy || "", btn); });
+});
 async function deleteDoc(id, name) {
   if (!confirm("确定删除「" + name + "」吗？文件和记录都会删掉。")) return;
   const resp = await fetch("/api/documents/" + id + "/delete", {method: "POST"});
+  if (resp.ok) { location.reload(); return; }
+  const body = await resp.json().catch(() => ({}));
+  alert("删除失败：" + (body.detail || resp.status));
+}
+async function moveDoc(id, folderId) {
+  const resp = await fetch("/api/documents/" + id + "/move", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({folder_id: folderId === "root" ? null : parseInt(folderId, 10)})
+  });
+  if (resp.ok) { location.reload(); return; }
+  const body = await resp.json().catch(() => ({}));
+  alert("移动失败：" + (body.detail || resp.status));
+}
+async function bulkMove() {
+  const ids = Array.from(document.querySelectorAll(".bulk-check:checked")).map(function (c) { return parseInt(c.value, 10); });
+  const msg = document.getElementById("bulk-msg");
+  if (!ids.length) { msg.textContent = "请先勾选文件。"; return; }
+  const target = document.getElementById("bulk-folder").value;
+  const resp = await fetch("/api/documents/move", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({doc_ids: ids, folder_id: target === "root" ? null : parseInt(target, 10)})
+  });
+  if (resp.ok) { location.reload(); return; }
+  const body = await resp.json().catch(() => ({}));
+  msg.textContent = "移动失败：" + (body.detail || resp.status);
+}
+document.getElementById("folder-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const msg = document.getElementById("folder-msg");
+  const form = new FormData(ev.target);
+  const name = (form.get("name") || "").toString().trim();
+  const parentRaw = (form.get("parent_id") || "").toString();
+  msg.textContent = "创建中…";
+  const resp = await fetch("/api/documents/folders", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({name: name, parent_id: parentRaw ? parseInt(parentRaw, 10) : null})
+  });
+  if (resp.ok) { location.reload(); return; }
+  const body = await resp.json().catch(() => ({}));
+  msg.textContent = "创建失败：" + (body.detail || resp.status);
+});
+async function renameFolder(id, currentName) {
+  const name = prompt("文件夹新名字：", currentName);
+  if (name === null || name.trim() === "" || name.trim() === currentName) return;
+  const resp = await fetch("/api/documents/folders/" + id + "/rename", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({name: name.trim()})
+  });
+  if (resp.ok) { location.reload(); return; }
+  const body = await resp.json().catch(() => ({}));
+  alert("改名失败：" + (body.detail || resp.status));
+}
+async function deleteFolder(id, name) {
+  if (!confirm("确定删除文件夹「" + name + "」吗？只有空文件夹能删，里面的文件要先移走。")) return;
+  const resp = await fetch("/api/documents/folders/" + id + "/delete", {method: "POST"});
   if (resp.ok) { location.reload(); return; }
   const body = await resp.json().catch(() => ({}));
   alert("删除失败：" + (body.detail || resp.status));

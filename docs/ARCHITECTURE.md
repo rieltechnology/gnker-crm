@@ -39,11 +39,18 @@ Browser ──► FastAPI (app/main.py)
   variables, never in the database dump or the repository.
 - **Documents** (built 2026-11-29) — files under the uploads directory
   (git-ignored), metadata in the `documents` table (plus `legacy_id` /
-  `sha256` / `width` / `height` for the migrated old library). Library
+  `sha256` / `width` / `height` for the migrated old library, plus
+  `folder_id` into `document_folders` for user-created folders). Library
   page `/documents` with category tabs, note-group chips, search,
   upload (≤ 8 MB, executable suffixes refused, admin-only delete),
   inline preview (`/documents/files/<id>`) and download; old
   crm-hooks links redirect via `/mail/api/docs/file/<legacy_id>`.
+  Folders are DB rows only (nested, create/rename/delete-when-empty,
+  per-file and bulk move); the 12 product groups were auto-filed by
+  the folder migration. Every file shows its public hosted URL
+  (`UPLOADS_BASE_URL + /uploads/<stored path>`, built from the stored
+  path, never the display name) with a copy button; a detail page
+  (`/documents/<id>`) shows the same link plus a folder move control.
   One-off import: `scripts/migrate_docs_library.py`.
 - **Reminders** (phase 4) — scheduled jobs (cron-style) that scan quotes
   near expiry and stale opportunities and create tasks / notifications.
