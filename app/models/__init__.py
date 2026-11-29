@@ -1,5 +1,13 @@
 """ORM models. Importing this package registers every model on Base."""
 
+from app.models.acquisition import (  # noqa: F401
+    AcquisitionLead,
+    LeadStatus,
+    OutreachSend,
+    OutreachSequence,
+    OutreachTemplate,
+    SequenceStatus,
+)
 from app.models.company import Company  # noqa: F401
 from app.models.document import Document, DocumentCategory, DocumentFolder  # noqa: F401
 from app.models.documents import (  # noqa: F401
@@ -40,6 +48,12 @@ __all__ = [
     "Company",
     "Person",
     "Opportunity",
+    "AcquisitionLead",
+    "LeadStatus",
+    "OutreachTemplate",
+    "OutreachSequence",
+    "OutreachSend",
+    "SequenceStatus",
     "Quote",
     "QuoteLineItem",
     "ProformaInvoice",

@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+
+{% block title %}海外获客 · {{ app_name }}{% endblock %}
+{% block page_title %}海外获客{% endblock %}
+
+{% block content %}
+<section class="kpi-row">
+  <div class="card kpi">
+    <div class="kpi-label">线索总数</div>
+    <div class="kpi-value">{{ stats.total_leads }}</div>
+    <div class="kpi-sub">已确认进 CRM 的公司 {{ stats.opportunities }} 家</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">已发邮件</div>
+    <div class="kpi-value">{{ stats.sent_steps }}</div>
+    <div class="kpi-sub">覆盖 {{ stats.sent_sequences }} 个序列</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">已回复</div>
+    <div class="kpi-value">{{ stats.replied }}</div>
+    <div class="kpi-sub">回复率 {{ stats.reply_rate }}%</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-label">转化到报价</div>
+    <div class="kpi-value">{{ stats.quotes }}</div>
+    <div class="kpi-sub">线索 → 商机 {{ stats.opportunities }} → 报价 {{ stats.quotes }}</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>序列状态</h2>
+    <span class="card-hint">开发信从 {{ from_email }} 发出；买家一回复，序列自动停止，后续请从 sales@gnker.com 跟进</span>
+  </div>
+  <p>
+    进行中 {{ stats.seq_by_status.get("active", 0) }} ·
+    已暂停 {{ stats.seq_by_status.get("paused", 0) }} ·
+    已回复 {{ stats.seq_by_status.get("replied", 0) }} ·
+    已完成 {{ stats.seq_by_status.get("completed", 0) }}
+  </p>
+  <p>
+    按来源：
+    {% for source, count in stats.by_source.items() %}{{ source }} {{ count }}{% if not loop.last %} · {% endif %}{% endfor %}
+    {% if not stats.by_source %}—{% endif %}
+  </p>
+  <p>
+    按状态：
+    {% for status, count in stats.by_status.items() %}{{ lead_labels.get(status, status) }} {{ count }}{% if not loop.last %} · {% endif %}{% endfor %}
+  </p>
+  <form method="post" action="/acquisition/detect-replies" style="display:inline">
+    <button class="btn btn-sm" type="submit">立即检测回复</button>
+  </form>
+  <a class="btn btn-sm btn-primary" href="/acquisition/import">+ 导入线索</a>
+</section>
+
+{% if stats.recent_replies %}
+<section class="card">
+  <div class="card-head"><h2>最近回复的线索</h2></div>
+  <table class="table">
+    <thead><tr><th>公司</th><th>国家</th><th>联系邮箱</th><th>更新时间</th></tr></thead>
+    <tbody>
+      {% for lead in stats.recent_replies %}
+      <tr>
+        <td><strong>{{ lead.company_name }}</strong></td>
+        <td>{{ lead.country or "—" }}</td>
+        <td>{{ lead.contact_email or "—" }}</td>
+        <td>{{ lead.updated_at | shanghai('%Y-%m-%d %H:%M') if lead.updated_at else "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+<section class="card">
+  <div class="card-head"><h2>线索列表</h2><span class="card-hint">共 {{ pagination.total }} 条</span></div>
+  {% if pagination.items %}
+  <table class="table">
+    <thead><tr><th>公司</th><th>国家 / 城市</th><th>类型</th><th>来源</th><th>分数</th><th>状态</th><th>序列</th><th>联系邮箱</th><th>批次</th><th></th></tr></thead>
+    <tbody>
+      {% for lead in pagination.items %}
+      {% set seq = sequences.get(lead.id) %}
+      <tr>
+        <td><strong>{{ lead.company_name }}</strong>{% if lead.website %}<div class="sub">{{ lead.website }}</div>{% endif %}</td>
+        <td>{{ lead.country or "—" }}{% if lead.city %} / {{ lead.city }}{% endif %}</td>
+        <td>{{ lead.lead_type or "—" }}</td>
+        <td>{{ lead.source or "—" }}</td>
+        <td>{{ lead.lead_score }}</td>
+        <td>{{ lead_labels.get(lead.status, lead.status) }}</td>
+        <td>
+          {% if seq %}
+            {{ seq_labels.get(seq.status, seq.status) }} · 第 {{ seq.current_step }} 步
+            {% if seq.next_send_at %}<div class="sub">下次 {{ seq.next_send_at | shanghai('%Y-%m-%d %H:%M') }}</div>{% endif %}
+          {% else %}—{% endif %}
+        </td>
+        <td>{{ lead.contact_email or "—" }}</td>
+        <td>{{ lead.batch or "—" }}</td>
+        <td>
+          {% if seq and seq.status == "active" %}
+          <form method="post" action="/acquisition/{{ lead.id }}/pause" style="display:inline">
+            <button class="btn btn-sm" type="submit">暂停</button>
+          </form>
+          {% elif seq and seq.status == "paused" %}
+          <form method="post" action="/acquisition/{{ lead.id }}/resume" style="display:inline">
+            <button class="btn btn-sm" type="submit">继续</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% include "_pagination.html" %}
+  {% else %}
+  <p class="empty">还没有线索。<a href="/acquisition/import">导入第一批名单</a>后，序列会自动开始。</p>
+  {% endif %}
+</section>
+{% endblock %}

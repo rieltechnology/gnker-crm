@@ -26,6 +26,7 @@ from app.models import Message, WhatsappMessage
 from app.models.mail import MessageDirection
 from app.rendering import templates
 from app.routers import (
+    acquisition,
     agnes,
     auth,
     companies,
@@ -59,7 +60,8 @@ app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
 PUBLIC_PATHS = {"/login", "/setup", "/health", "/auth/google/callback",
                  "/api/sourcing/collect", "/api/collect/ping",
-                 "/api/inquiries", "/api/whatsapp/webhook"}
+                 "/api/inquiries", "/api/whatsapp/webhook",
+                 "/acquisition/unsubscribe"}
 PUBLIC_PREFIXES = ("/static",)
 
 
@@ -151,6 +153,7 @@ for module in (
     settings,
     mail,
     whatsapp,
+    acquisition,
     misc,
     workflows,
 ):

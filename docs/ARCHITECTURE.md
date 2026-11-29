@@ -54,6 +54,29 @@ Browser ──► FastAPI (app/main.py)
   One-off import: `scripts/migrate_docs_library.py`.
 - **Reminders** (phase 4) — scheduled jobs (cron-style) that scan quotes
   near expiry and stale opportunities and create tasks / notifications.
+- **Acquisition** (built 2026-11-29, phase 1 pilot) — outbound B2B lead
+  generation. `acquisition_leads` (imported prospects: company, country,
+  website, type, source tag, lead_score, status, contact email, import
+  batch, links to the CRM Company/Person/Opportunity created at
+  import-confirm time), `outreach_templates` (the 3-step English
+  sequence, seeded in code by `ensure_templates()`), `outreach_sequences`
+  (one per lead: status active/paused/replied/completed, current step,
+  next send time) and `outreach_sends` (one row per planned/actual step
+  send, linked to the sent mail row). Import page `/acquisition/import`
+  (paste JSON or upload CSV, preview + dedup against existing companies
+  and leads, confirm creates Company + Person + Opportunity in stage
+  询盘 and starts the sequence); dashboard `/acquisition` (totals, by
+  source/status, sent/replied/reply-rate, lead → opportunity → quote
+  conversion, recent replies). The worker sends one step per hour from
+  the dedicated outreach mailbox (`ACQUISITION_FROM_EMAIL`, default
+  sales@mail.gnker.com) via the existing `send_mail`; every mail carries
+  a compliance footer (HMAC-signed one-click unsubscribe at public
+  `/acquisition/unsubscribe` + physical address). Reply detection runs
+  in the worker after each mail sync: an inbound mail from a lead's
+  email (received after the sequence started) stops the sequence,
+  marks the lead replied, moves the opportunity to 已确认 and writes a
+  timeline note. The sequence never replies and never sends a 4th step;
+  follow-up is human, from sales@gnker.com.
 
 ## Data flow
 

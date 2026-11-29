@@ -118,6 +118,17 @@ class Settings:
     )
     agnes_model: str = _get("AGNES_MODEL", "agnes-3.0-flash")
 
+    # Acquisition (outbound cold-outreach sequences). The dedicated
+    # sending mailbox for development mail — a subdomain mailbox,
+    # deliberately separate from the main sales@ address so cold mail
+    # never burns the main domain's deliverability. Sequences send
+    # FROM this address only; replies to it are answered from the main
+    # sales@ mailbox by a human (user rule 2026-11-23), never by the
+    # sequence. Empty = sequences are disabled (the worker skips them).
+    acquisition_from_email: str = _get(
+        "ACQUISITION_FROM_EMAIL", "sales@mail.gnker.com"
+    )
+
     # Demo seed is off by default; see seed_demo.py.
     seed_demo: bool = _get("SEED_DEMO", "false").lower() in ("1", "true", "yes")
 

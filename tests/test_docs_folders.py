@@ -409,7 +409,7 @@ def test_migration_auto_files_by_note(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/folders-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["7a56330ea40d"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["9321fffbe795"]
     command.upgrade(cfg, "717014edd7a1")
     engine = create_engine(db_url)
     with engine.begin() as conn:

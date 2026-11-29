@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Unsubscribe · {{ app_name }}</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f4f6f9; color: #1e1b4b; margin: 0; }
+    .box { max-width: 520px; margin: 15vh auto 0; background: #fff; border: 1px solid #d8e0e8; border-radius: 12px; padding: 32px; text-align: center; }
+    h1 { font-size: 20px; margin: 0 0 12px; }
+    p { color: #6b7280; line-height: 1.6; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    {% if ok %}
+    <h1>You have been unsubscribed</h1>
+    <p>You will no longer receive outreach emails from {{ company_name }}. If this was a mistake, simply reply to any of our emails and we will add you back.</p>
+    {% else %}
+    <h1>This unsubscribe link is not valid</h1>
+    <p>The link may have expired or been copied incorrectly. To stop receiving our emails, please reply to any of them with UNSUBSCRIBE, or write to us directly.</p>
+    {% endif %}
+  </div>
+</body>
+</html>

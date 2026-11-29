@@ -43,6 +43,20 @@ def _whatsapp_refresh_due() -> bool:
     return time.monotonic() - _last_whatsapp_refresh_at >= 30 * 60
 
 
+# Last outreach-sequence run (monotonic seconds, process-local).
+# None means "never ran", so the first loop iteration sends any due
+# step immediately — a sequence confirmed minutes ago does not wait
+# out the full hour for its first step. Only a successful run moves
+# the timer; a failed run retries on the next mail cycle.
+_last_outreach_at: float | None = None
+
+
+def _outreach_due() -> bool:
+    if _last_outreach_at is None:
+        return True
+    return time.monotonic() - _last_outreach_at >= 60 * 60
+
+
 def sync_all_once() -> None:
     db = SessionLocal()
     try:
@@ -111,6 +125,27 @@ def sync_all_once() -> None:
         except Exception as e:
             # WhatsApp fallback must never break mail sync or workflows.
             print(f"[worker] whatsapp fallback failed: {e}", flush=True)
+            traceback.print_exc()
+        try:
+            from app.services import acquisition
+
+            # Reply detection runs every cycle (cheap: only active
+            # sequences are scanned), so a buyer's reply stops its
+            # sequence within minutes, before the next step can go out.
+            replied = acquisition.detect_replies(db)
+            if replied:
+                print(f"[worker] acquisition replies: {replied}", flush=True)
+            if _outreach_due():
+                stats = acquisition.run_outreach(db)
+                global _last_outreach_at
+                _last_outreach_at = time.monotonic()
+                if stats.get("sent") or stats.get("failed"):
+                    print(f"[worker] acquisition outreach: {stats}", flush=True)
+        except Exception as e:
+            # Outreach must never break mail sync or workflows; a
+            # failed run leaves the timer unmoved, so the next cycle
+            # retries.
+            print(f"[worker] acquisition failed: {e}", flush=True)
             traceback.print_exc()
     finally:
         db.close()

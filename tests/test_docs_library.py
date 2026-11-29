@@ -433,7 +433,7 @@ def test_script_cross_check_and_plan_helpers(script_mod):
 
 
 def test_migration_adds_library_columns(tmp_path, monkeypatch):
-    """The 7a56330ea40d migration: upgrade to head, single head, and a
+    """The 9321fffbe795 migration: upgrade to head, single head, and a
     downgrade/upgrade round trip on a throwaway SQLite file."""
     from alembic import command
     from alembic.config import Config
@@ -443,7 +443,7 @@ def test_migration_adds_library_columns(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/lib-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["7a56330ea40d"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["9321fffbe795"]
     command.upgrade(cfg, "head")
     inspector = inspect(create_engine(db_url))
     cols = {c["name"] for c in inspector.get_columns("documents")}

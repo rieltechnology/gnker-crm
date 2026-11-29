@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block title %}导入线索 · {{ app_name }}{% endblock %}
+{% block page_title %}导入线索{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>导入线索名单</h2><span class="card-hint">先预览去重，确认后才建公司 / 联系人 / 商机并启动开发信序列</span></div>
+  {% if error %}
+  <p class="status-pill status-danger">{{ error }}</p>
+  {% endif %}
+  <form method="post" action="/acquisition/import/preview" enctype="multipart/form-data">
+    <div class="field">
+      <label for="source">来源标签</label>
+      <select name="source" id="source">
+        <option value="distributor-research" {% if source == "distributor-research" or not source %}selected{% endif %}>distributor-research（分销商调研）</option>
+        <option value="customs-data" {% if source == "customs-data" %}selected{% endif %}>customs-data（海关数据）</option>
+        <option value="exhibition" {% if source == "exhibition" %}selected{% endif %}>exhibition（展会）</option>
+        <option value="linkedin" {% if source == "linkedin" %}selected{% endif %}>linkedin（LinkedIn）</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="payload">粘贴 JSON 或 CSV</label>
+      <textarea name="payload" id="payload" rows="12" placeholder='JSON 示例：[{"company_name": "Example Ltd", "country": "Germany", "website": "https://example.com", "lead_type": "distributor", "contact_name": "Anna", "contact_email": "anna@example.com", "lead_score": 80}]&#10;CSV 示例：表头 company_name,country,city,website,lead_type,source,lead_score,contact_name,contact_email,notes'>{{
+        payload or "" }}</textarea>
+      <p class="card-hint">字段：company_name（必填）、country、city、website、lead_type、source、lead_score、contact_name、contact_email、notes。表头也接受中文别名（公司、国家、城市、官网、类型、来源、分数、联系人、邮箱、备注）。</p>
+    </div>
+    <div class="field">
+      <label for="file">或上传 CSV 文件</label>
+      <input type="file" name="file" id="file" accept=".csv">
+    </div>
+    <button class="btn btn-primary" type="submit">预览去重</button>
+    <a class="btn" href="/acquisition">返回看板</a>
+  </form>
+</section>
+
+{% if preview is defined %}
+<section class="card">
+  <div class="card-head"><h2>预览结果</h2><span class="card-hint">可新建 {{ new_count }} 条；重复的不会建</span></div>
+  <table class="table">
+    <thead><tr><th>公司</th><th>国家</th><th>联系邮箱</th><th>分数</th><th>结论</th></tr></thead>
+    <tbody>
+      {% for p in preview %}
+      <tr>
+        <td><strong>{{ p.row.company_name }}</strong>{% if p.row.website %}<div class="sub">{{ p.row.website }}</div>{% endif %}</td>
+        <td>{{ p.row.country or "—" }}</td>
+        <td>{{ p.row.contact_email or "—" }}</td>
+        <td>{{ p.row.lead_score }}</td>
+        <td>
+          {% if p.status == "new" %}<span class="status-pill status-ok">新建</span>
+          {% elif p.status == "duplicate_company" %}<span class="status-pill status-warn">已在 CRM：{{ p.existing }}</span>
+          {% else %}<span class="status-pill status-warn">已导入过：{{ p.existing }}</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if new_count > 0 %}
+  <form method="post" action="/acquisition/import/confirm" enctype="multipart/form-data">
+    <input type="hidden" name="source" value="{{ source }}">
+    <textarea name="payload" hidden>{{ payload }}</textarea>
+    <button class="btn btn-primary" type="submit">确认导入 {{ new_count }} 条</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if result is defined %}
+<section class="card">
+  <div class="card-head"><h2>导入完成</h2></div>
+  <p>批次 <strong>{{ result.batch }}</strong>：新建 {{ result.created }} 条；
+    {% if result.skipped_company %}跳过 {{ result.skipped_company }} 条（已在 CRM）{% endif %}
+    {% if result.skipped_lead %}跳过 {{ result.skipped_lead }} 条（已导入过）{% endif %}
+  </p>
+  <p class="card-hint">有联系邮箱的线索已自动启动 3 步开发信序列（每小时由 worker 发送）。</p>
+  <a class="btn btn-primary" href="/acquisition">去看板查看</a>
+</section>
+{% endif %}
+{% endblock %}

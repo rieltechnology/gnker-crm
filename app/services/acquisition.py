@@ -1,0 +1,761 @@
+"""Acquisition service — lead import, outreach sequences, reply detection.
+
+The module feeds the existing pipeline; it never owns follow-up.
+Import creates Company + Person + Opportunity (stage 询盘) and starts
+a 3-step email sequence from the dedicated outreach mailbox
+(ACQUISITION_FROM_EMAIL, default sales@mail.gnker.com). The worker
+sends one step per schedule; once the buyer replies the sequence
+stops and the opportunity is handled by a human — the sequence never
+replies and never sends a 4th step.
+"""
+
+import csv
+import hashlib
+import hmac
+import io
+import json
+import re
+from datetime import datetime, timedelta
+from urllib.parse import urlparse
+
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.models import (
+    AcquisitionLead,
+    Company,
+    LeadStatus,
+    MailAccount,
+    Message,
+    Note,
+    Opportunity,
+    OutreachSend,
+    OutreachSequence,
+    OutreachTemplate,
+    Person,
+    Quote,
+    SequenceStatus,
+)
+from app.models.mail import MessageDirection
+from app.models.opportunity import OpportunityStage
+from app.models.note import NoteType
+from app.services.mail_send import send_mail
+
+MAX_SEQUENCE_STEP = 3
+
+
+# ---------------------------------------------------------------------
+# Outreach templates (English, professional B2B tone).
+# Placeholders: {{company_name}}, {{contact_name}}.
+# No prices — quotations are per-order and live in the quote itself.
+# The compliance footer (unsubscribe link + physical address) is
+# appended at send time, never stored in the template body.
+# ---------------------------------------------------------------------
+TEMPLATE_DEFINITIONS = [
+    {
+        "key": "step1",
+        "step": 1,
+        "delay_days": 0,
+        "subject": "Wireless presentation remotes & all-in-one PCs — OEM/ODM supply from GNKER",
+        "body": """Hi {{contact_name}},
+
+I'm William from GNKER (RIEL TECHNOLOGY CO., LIMITED), a Shenzhen-based manufacturer and exporter of workplace electronics.
+
+We design and manufacture wireless presentation remotes — including our K400, K500, K801 and RF039 series — and 22–30" all-in-one PCs, all available for OEM/ODM customization with your branding, packaging and specifications.
+
+If you are looking for a reliable supply partner for presentation remotes or all-in-one PCs, I would be glad to send samples and a quotation. What volumes are you typically buying, and which models interest you most?
+
+Best regards,
+William
+GNKER — RIEL TECHNOLOGY CO., LIMITED
+https://www.gnker.com""",
+    },
+    {
+        "key": "step2",
+        "step": 2,
+        "delay_days": 4,
+        "subject": "Re: Wireless presentation remotes — CE, FCC & RoHS certified, OEM-ready",
+        "body": """Hi {{contact_name}},
+
+Just following up on my note about our wireless presentation remotes and all-in-one PCs.
+
+A few points that matter to distributors we work with:
+- CE, FCC and RoHS certifications can be arranged per order
+- OEM/ODM customization — logo, packaging, firmware and specifications
+- Stable supply from our partner factories in Shenzhen, with export experience worldwide
+
+We already supply distributors and brands in several markets, and we would be glad to do the same for {{company_name}}. Samples are available — shall I send a few units for your team to evaluate?
+
+Best regards,
+William
+GNKER — RIEL TECHNOLOGY CO., LIMITED""",
+    },
+    {
+        "key": "step3",
+        "step": 3,
+        "delay_days": 7,
+        "subject": "Closing the loop — GNKER presentation remotes",
+        "body": """Hi {{contact_name}},
+
+This is my last note on this — I don't want to fill your inbox.
+
+If presentation remotes or all-in-one PCs are on your sourcing list now or later in the year, reply to this email any time and I will send samples and a quotation right away. If the timing isn't right, no need to reply — I'll close this for now.
+
+Thank you for your time.
+
+Best regards,
+William
+GNKER — RIEL TECHNOLOGY CO., LIMITED""",
+    },
+]
+
+
+def ensure_templates(db: Session) -> list[OutreachTemplate]:
+    """Create the 3 shipped templates when missing (idempotent).
+
+    Existing rows are left untouched, so an edited subject/body is
+    never overwritten by a re-run.
+    """
+    existing = {t.key: t for t in db.query(OutreachTemplate).all()}
+    changed = False
+    for d in TEMPLATE_DEFINITIONS:
+        if d["key"] not in existing:
+            db.add(
+                OutreachTemplate(
+                    key=d["key"],
+                    step=d["step"],
+                    subject=d["subject"],
+                    body=d["body"],
+                    delay_days=d["delay_days"],
+                    is_active=True,
+                )
+            )
+            changed = True
+    if changed:
+        db.commit()
+    return db.query(OutreachTemplate).order_by(OutreachTemplate.step).all()
+
+
+# ---------------------------------------------------------------------
+# Import: parse / preview (dedup) / confirm
+# ---------------------------------------------------------------------
+
+IMPORT_FIELDS = (
+    "company_name",
+    "country",
+    "city",
+    "website",
+    "lead_type",
+    "source",
+    "lead_score",
+    "contact_name",
+    "contact_email",
+    "notes",
+)
+
+# Header aliases accepted in CSV/JSON (Chinese + English variants).
+FIELD_ALIASES = {
+    "company_name": {"company_name", "company", "公司", "公司名", "name"},
+    "country": {"country", "国家"},
+    "city": {"city", "城市"},
+    "website": {"website", "官网", "网址"},
+    "lead_type": {"lead_type", "type", "类型"},
+    "source": {"source", "来源"},
+    "lead_score": {"lead_score", "score", "分数"},
+    "contact_name": {"contact_name", "contact", "联系人"},
+    "contact_email": {"contact_email", "email", "邮箱"},
+    "notes": {"notes", "note", "备注"},
+}
+
+
+def _norm_name(name: str) -> str:
+    return re.sub(r"\s+", " ", (name or "").strip().lower())
+
+
+def _norm_email(email: str) -> str:
+    return (email or "").strip().lower()
+
+
+def _domain_of(value: str) -> str:
+    value = (value or "").strip()
+    if not value:
+        return ""
+    if "://" not in value:
+        value = "https://" + value
+    host = urlparse(value).hostname or ""
+    return host[4:] if host.startswith("www.") else host
+
+
+def _norm_row(raw: dict) -> dict:
+    """Map one raw row (any alias) onto the canonical field names."""
+    by_alias = {}
+    for key, value in raw.items():
+        by_alias[str(key).strip().lower()] = value
+    row = {}
+    for field in IMPORT_FIELDS:
+        value = ""
+        for alias in FIELD_ALIASES[field]:
+            if alias.lower() in by_alias:
+                value = by_alias[alias.lower()]
+                break
+        row[field] = value
+    row["company_name"] = (row["company_name"] or "").strip()
+    row["website"] = (row["website"] or "").strip()
+    row["contact_email"] = _norm_email(row["contact_email"])
+    row["contact_name"] = (row["contact_name"] or "").strip()
+    row["country"] = (row["country"] or "").strip()
+    row["city"] = (row["city"] or "").strip()
+    row["lead_type"] = (row["lead_type"] or "").strip()
+    row["source"] = (row["source"] or "").strip()
+    row["notes"] = (row["notes"] or "").strip()
+    try:
+        row["lead_score"] = int(str(row["lead_score"]).strip() or 0)
+    except (TypeError, ValueError):
+        row["lead_score"] = 0
+    return row
+
+
+def parse_import_text(text: str) -> list[dict]:
+    """Parse pasted JSON (a list of objects) or CSV text into rows.
+
+    Raises ValueError with a human-readable message on bad input.
+    Rows without a company name are dropped (they cannot be imported).
+    """
+    text = (text or "").strip()
+    if not text:
+        return []
+    if text.startswith("["):
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"JSON 解析失败：第 {e.lineno} 行，{e.msg}")
+        if not isinstance(data, list):
+            raise ValueError("JSON 必须是一个对象数组（[...]）。")
+        rows = [_norm_row(r) if isinstance(r, dict) else {} for r in data]
+    else:
+        try:
+            reader = csv.DictReader(io.StringIO(text))
+            if reader.fieldnames is None:
+                raise ValueError("CSV 没有表头行。")
+            rows = [_norm_row(dict(r)) for r in reader]
+        except csv.Error as e:
+            raise ValueError(f"CSV 解析失败：{e}")
+    return [r for r in rows if r.get("company_name")]
+
+
+def _find_existing_company(db: Session, row: dict) -> Company | None:
+    """Dedup against the CRM's companies: exact name (case-insensitive)
+    or identical website domain. Returns the match, or None."""
+    name = _norm_name(row["company_name"])
+    if name:
+        company = (
+            db.query(Company)
+            .filter(Company.name.ilike(row["company_name"]))
+            .first()
+        )
+        if company is not None:
+            return company
+    domain = _domain_of(row["website"])
+    if domain:
+        for company in db.query(Company).all():
+            if _domain_of(company.website) and _domain_of(company.website) == domain:
+                return company
+    return None
+
+
+def _find_existing_lead(db: Session, row: dict) -> AcquisitionLead | None:
+    """Dedup against already-imported leads: same name or same website
+    domain. Email alone is not a dedup key (one company may have
+    several contacts)."""
+    name = _norm_name(row["company_name"])
+    if name:
+        lead = (
+            db.query(AcquisitionLead)
+            .filter(AcquisitionLead.company_name.ilike(row["company_name"]))
+            .first()
+        )
+        if lead is not None:
+            return lead
+    domain = _domain_of(row["website"])
+    if domain:
+        for lead in db.query(AcquisitionLead).all():
+            if _domain_of(lead.website) and _domain_of(lead.website) == domain:
+                return lead
+    return None
+
+
+def preview_import(db: Session, rows: list[dict]) -> list[dict]:
+    """Annotate each parsed row with its dedup verdict.
+
+    status: "new" | "duplicate_company" | "duplicate_lead".
+    """
+    preview = []
+    seen_names: set[str] = set()
+    seen_domains: set[str] = set()
+    for row in rows:
+        name = _norm_name(row["company_name"])
+        domain = _domain_of(row["website"])
+        status = "new"
+        existing = None
+        if name in seen_names or (domain and domain in seen_domains):
+            status = "duplicate_lead"
+            existing = row["company_name"]
+        else:
+            company = _find_existing_company(db, row)
+            if company is not None:
+                status = "duplicate_company"
+                existing = company.name
+            elif _find_existing_lead(db, row) is not None:
+                status = "duplicate_lead"
+                existing = row["company_name"]
+        seen_names.add(name)
+        if domain:
+            seen_domains.add(domain)
+        preview.append({"row": row, "status": status, "existing": existing})
+    return preview
+
+
+def new_batch_id(db: Session) -> str:
+    """Batch id for this import run: YYYY-MM-DD-NN, NN per-day counter."""
+    today = datetime.utcnow().strftime("%Y-%m-%d")
+    # Count distinct batches today, not rows — one import run = one id.
+    batches = {
+        r[0]
+        for r in db.query(AcquisitionLead.batch)
+        .filter(AcquisitionLead.batch.like(f"{today}-%"))
+        .all()
+    }
+    return f"{today}-{len(batches) + 1:02d}"
+
+
+def confirm_import(
+    db: Session, rows: list[dict], batch: str, source_default: str = ""
+) -> dict:
+    """Create leads + CRM records for the non-duplicate rows.
+
+    Idempotent: re-running the same rows skips whatever already exists
+    (dedup is re-checked per row), so a double-submit creates nothing
+    twice. Returns counts.
+    """
+    created = skipped_company = skipped_lead = 0
+    for row in rows:
+        if _find_existing_company(db, row) is not None:
+            skipped_company += 1
+            continue
+        if _find_existing_lead(db, row) is not None:
+            skipped_lead += 1
+            continue
+        source = row["source"] or source_default or "distributor-research"
+        lead = AcquisitionLead(
+            company_name=row["company_name"],
+            country=row["country"],
+            city=row["city"],
+            website=row["website"],
+            lead_type=row["lead_type"],
+            source=source,
+            lead_score=row["lead_score"],
+            status=LeadStatus.NEW,
+            contact_name=row["contact_name"],
+            contact_email=row["contact_email"],
+            notes=row["notes"],
+            batch=batch,
+        )
+        db.add(lead)
+        db.flush()  # lead.id for the opportunity note
+        company = Company(
+            name=row["company_name"],
+            website=row["website"],
+            country=row["country"],
+            type=row["lead_type"],
+            source=source,
+            notes=f"获客批次 {batch}，线索 #{lead.id}" + (
+                f"；{row['notes']}" if row["notes"] else ""
+            ),
+        )
+        db.add(company)
+        db.flush()
+        lead.company_id = company.id
+        person = None
+        if row["contact_email"] or row["contact_name"]:
+            person = Person(
+                company_id=company.id,
+                name=row["contact_name"] or row["contact_email"],
+                email=row["contact_email"],
+            )
+            db.add(person)
+            db.flush()
+            lead.person_id = person.id
+        opportunity = Opportunity(
+            company_id=company.id,
+            person_id=person.id if person is not None else None,
+            title=f"开发信：{row['company_name']}",
+            stage=OpportunityStage.INQUIRY,
+            notes=f"获客批次 {batch}；来源 {source}；线索 #{lead.id}",
+        )
+        db.add(opportunity)
+        db.flush()
+        lead.opportunity_id = opportunity.id
+        db.add(lead)
+        created += 1
+        if lead.contact_email:
+            start_sequence(db, lead)
+    db.commit()
+    return {
+        "created": created,
+        "skipped_company": skipped_company,
+        "skipped_lead": skipped_lead,
+        "batch": batch,
+    }
+
+
+# ---------------------------------------------------------------------
+# Sequences
+# ---------------------------------------------------------------------
+
+def start_sequence(db: Session, lead: AcquisitionLead, now: datetime | None = None) -> OutreachSequence | None:
+    """Start the 3-step sequence for a lead with a contact email.
+
+    Returns None when there is no email to send to, or a sequence
+    already exists (never two sequences per lead).
+    """
+    if not lead.contact_email:
+        return None
+    existing = (
+        db.query(OutreachSequence)
+        .filter(OutreachSequence.lead_id == lead.id)
+        .first()
+    )
+    if existing is not None:
+        return existing
+    now = now or datetime.utcnow()
+    seq = OutreachSequence(
+        lead_id=lead.id,
+        status=SequenceStatus.ACTIVE,
+        current_step=1,
+        next_send_at=now,
+        started_at=now,
+    )
+    db.add(seq)
+    # Commit here (not just flush): the sequence must be durable even
+    # when start_sequence is called standalone, and a pending write
+    # transaction would lock the SQLite file for any other session
+    # (e.g. the route that pauses it) until this one closes.
+    db.commit()
+    db.refresh(seq)
+    return seq
+
+
+def render_template(template: OutreachTemplate, lead: AcquisitionLead) -> tuple[str, str]:
+    """Render subject + body, substituting the lead's placeholders."""
+    contact = lead.contact_name.strip() or "there"
+    subject = template.subject.replace("{{company_name}}", lead.company_name).replace(
+        "{{contact_name}}", contact
+    )
+    body = template.body.replace("{{company_name}}", lead.company_name).replace(
+        "{{contact_name}}", contact
+    )
+    return subject, body
+
+
+def unsubscribe_token(lead_id: int) -> str:
+    """HMAC token for the one-click unsubscribe link of one lead."""
+    raw = hmac.new(
+        settings.secret_key.encode(),
+        f"acq-unsub:{lead_id}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    return raw[:32]
+
+
+def verify_unsubscribe_token(lead_id: int, sig: str) -> bool:
+    if not sig:
+        return False
+    return hmac.compare_digest(unsubscribe_token(lead_id), sig)
+
+
+def unsubscribe_url(lead: AcquisitionLead) -> str | None:
+    """Absolute one-click unsubscribe URL, or None when the public
+    CRM origin is not configured (the footer then falls back to a
+    reply-UNSUBSCRIBE instruction)."""
+    base = (settings.uploads_base_url or "").rstrip("/")
+    if not base:
+        return None
+    return (
+        f"{base}/acquisition/unsubscribe"
+        f"?lead_id={lead.id}&sig={unsubscribe_token(lead.id)}"
+    )
+
+
+def compliance_footer(lead: AcquisitionLead) -> str:
+    """GDPR/CAN-SPAM footer: unsubscribe + sender identity + physical
+    address. Appended to every outreach mail at send time."""
+    lines = [
+        "",
+        "---",
+        "You are receiving this email because your company distributes "
+        "presentation and office electronics.",
+    ]
+    url = unsubscribe_url(lead)
+    if url:
+        lines.append(f"If you would rather not hear from us, unsubscribe here: {url}")
+    else:
+        lines.append(
+            "If you would rather not hear from us, simply reply with UNSUBSCRIBE."
+        )
+    identity = settings.company_name
+    if settings.company_address:
+        identity += f" | {settings.company_address}"
+    identity += f" | {settings.company_email}"
+    if settings.company_website:
+        identity += f" | {settings.company_website}"
+    lines.append(identity)
+    return "\n".join(lines)
+
+
+def run_outreach(
+    db: Session, now: datetime | None = None, send_fn=None
+) -> dict:
+    """Send every due sequence step (worker, hourly).
+
+    `send_fn` defaults to mail_send.send_mail; tests pass a fake.
+    Returns counts: sent / failed / skipped (no email) / no_account.
+    A failure on one lead never blocks the others, and a failed step
+    keeps its (past) next_send_at so the next hourly run retries it.
+    """
+    now = now or datetime.utcnow()
+    send_fn = send_fn or send_mail
+    ensure_templates(db)
+    stats = {"sent": 0, "failed": 0, "skipped_no_email": 0, "no_account": 0}
+    from_email = (settings.acquisition_from_email or "").strip()
+    if not from_email:
+        return stats
+    account = (
+        db.query(MailAccount).filter(MailAccount.email == from_email).first()
+    )
+    if account is None or not account.can_send:
+        stats["no_account"] = 1
+        return stats
+    due = (
+        db.query(OutreachSequence)
+        .filter(
+            OutreachSequence.status == SequenceStatus.ACTIVE,
+            OutreachSequence.next_send_at.isnot(None),
+            OutreachSequence.next_send_at <= now,
+        )
+        .all()
+    )
+    for seq in due:
+        lead = seq.lead
+        if lead is None or not lead.contact_email:
+            seq.status = SequenceStatus.PAUSED
+            db.add(seq)
+            db.commit()
+            stats["skipped_no_email"] += 1
+            continue
+        template = (
+            db.query(OutreachTemplate)
+            .filter(
+                OutreachTemplate.step == seq.current_step,
+                OutreachTemplate.is_active == True,  # noqa: E712
+            )
+            .first()
+        )
+        if template is None:
+            # No template for this step (disabled or past the last one):
+            # the sequence is done — it never sends a 4th step.
+            seq.status = SequenceStatus.COMPLETED
+            seq.completed_at = now
+            db.add(seq)
+            db.commit()
+            continue
+        send_row = (
+            db.query(OutreachSend)
+            .filter(
+                OutreachSend.sequence_id == seq.id,
+                OutreachSend.step == seq.current_step,
+            )
+            .first()
+        )
+        if send_row is None:
+            send_row = OutreachSend(
+                sequence_id=seq.id,
+                step=seq.current_step,
+                planned_at=seq.next_send_at,
+                status="pending",
+            )
+            db.add(send_row)
+            db.flush()
+        subject, body = render_template(template, lead)
+        body = body + compliance_footer(lead)
+        try:
+            sent_msg = send_fn(db, account, [lead.contact_email], [], subject, body)
+            send_row.status = "sent"
+            send_row.sent_at = now
+            send_row.message_id = getattr(sent_msg, "id", None)
+            send_row.error = ""
+            if lead.status == LeadStatus.NEW:
+                lead.status = LeadStatus.CONTACTED
+            db.add(lead)
+            next_step = seq.current_step + 1
+            next_template = (
+                db.query(OutreachTemplate)
+                .filter(
+                    OutreachTemplate.step == next_step,
+                    OutreachTemplate.is_active == True,  # noqa: E712
+                )
+                .first()
+            )
+            if next_template is None:
+                seq.status = SequenceStatus.COMPLETED
+                seq.completed_at = now
+                seq.next_send_at = None
+            else:
+                seq.current_step = next_step
+                seq.next_send_at = now + timedelta(days=next_template.delay_days)
+            db.add(seq)
+            db.commit()
+            stats["sent"] += 1
+        except Exception as e:  # noqa: BLE001 — one bad send must not kill the run
+            send_row.status = "failed"
+            send_row.error = str(e)[:500]
+            db.add(send_row)
+            db.commit()
+            stats["failed"] += 1
+    return stats
+
+
+# ---------------------------------------------------------------------
+# Reply detection
+# ---------------------------------------------------------------------
+
+def detect_replies(db: Session, now: datetime | None = None) -> list[int]:
+    """Mark leads whose buyer replied, and stop their sequences.
+
+    Scans INCOMING mail (any account — a buyer may answer the
+    outreach mailbox or the main mailbox) for a sender matching an
+    active sequence's lead email, restricted to mail received after
+    the sequence started. On a match: sequence -> replied, lead ->
+    replied, the linked opportunity (still 询盘) -> 已确认, and a
+    timeline note "买家已回复开发信". Never sends anything.
+    Idempotent: only active sequences are considered, so a re-run
+    after the first match is a no-op.
+    """
+    now = now or datetime.utcnow()
+    marked: list[int] = []
+    active = (
+        db.query(OutreachSequence)
+        .filter(OutreachSequence.status == SequenceStatus.ACTIVE)
+        .all()
+    )
+    for seq in active:
+        lead = seq.lead
+        if lead is None or not lead.contact_email:
+            continue
+        started = seq.started_at or seq.created_at
+        reply = (
+            db.query(Message)
+            .filter(
+                Message.direction == MessageDirection.INCOMING,
+                Message.sender.ilike(lead.contact_email),
+            )
+            .order_by(Message.received_at.desc())
+            .first()
+        )
+        if reply is None:
+            continue
+        received = reply.received_at or reply.created_at
+        if started is not None and received is not None and received < started:
+            continue
+        seq.status = SequenceStatus.REPLIED
+        seq.replied_at = now
+        seq.next_send_at = None
+        db.add(seq)
+        lead.status = LeadStatus.REPLIED
+        db.add(lead)
+        if lead.opportunity_id:
+            opp = (
+                db.query(Opportunity)
+                .filter(Opportunity.id == lead.opportunity_id)
+                .first()
+            )
+            if opp is not None and opp.stage == OpportunityStage.INQUIRY:
+                opp.stage = OpportunityStage.CONFIRMED
+                db.add(opp)
+        if lead.company_id:
+            db.add(
+                Note(
+                    company_id=lead.company_id,
+                    person_id=lead.person_id,
+                    opportunity_id=lead.opportunity_id,
+                    type=NoteType.EMAIL,
+                    content=(
+                        f"买家已回复开发信（{reply.subject or '无主题'}），"
+                        "序列已自动停止，后续请从 sales@gnker.com 跟进。"
+                    ),
+                    recorded_at=now,
+                )
+            )
+        db.commit()
+        marked.append(lead.id)
+    return marked
+
+
+# ---------------------------------------------------------------------
+# Dashboard
+# ---------------------------------------------------------------------
+
+def dashboard_stats(db: Session) -> dict:
+    """All numbers the /acquisition dashboard needs, read live."""
+    leads = db.query(AcquisitionLead).all()
+    by_status: dict[str, int] = {s: 0 for s in LeadStatus.ALL}
+    by_source: dict[str, int] = {}
+    for lead in leads:
+        by_status[lead.status] = by_status.get(lead.status, 0) + 1
+        by_source[lead.source or "未标注"] = by_source.get(lead.source or "未标注", 0) + 1
+    sequences = db.query(OutreachSequence).all()
+    seq_by_status: dict[str, int] = {s: 0 for s in SequenceStatus.ALL}
+    for seq in sequences:
+        seq_by_status[seq.status] = seq_by_status.get(seq.status, 0) + 1
+    sent_sequence_ids = {
+        r[0]
+        for r in db.query(OutreachSend.sequence_id)
+        .filter(OutreachSend.status == "sent")
+        .distinct()
+        .all()
+    }
+    sent_steps = (
+        db.query(OutreachSend).filter(OutreachSend.status == "sent").count()
+    )
+    replied = seq_by_status.get(SequenceStatus.REPLIED, 0)
+    reply_rate = (
+        round(100.0 * replied / len(sent_sequence_ids), 1)
+        if sent_sequence_ids
+        else 0.0
+    )
+    opp_ids = [lead.opportunity_id for lead in leads if lead.opportunity_id]
+    quotes = (
+        db.query(Quote).filter(Quote.opportunity_id.in_(opp_ids)).count()
+        if opp_ids
+        else 0
+    )
+    recent_replies = (
+        db.query(AcquisitionLead)
+        .filter(AcquisitionLead.status == LeadStatus.REPLIED)
+        .order_by(AcquisitionLead.updated_at.desc())
+        .limit(10)
+        .all()
+    )
+    return {
+        "total_leads": len(leads),
+        "by_status": by_status,
+        "by_source": by_source,
+        "sequences": len(sequences),
+        "seq_by_status": seq_by_status,
+        "sent_steps": sent_steps,
+        "sent_sequences": len(sent_sequence_ids),
+        "replied": replied,
+        "reply_rate": reply_rate,
+        "opportunities": len(opp_ids),
+        "quotes": quotes,
+        "recent_replies": recent_replies,
+    }

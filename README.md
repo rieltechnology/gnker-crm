@@ -57,6 +57,11 @@ own business.
   attachments (see roadmap).
 - **Documents** — a central library for documents, quotations and product
   images.
+- **Acquisition (海外获客， phase 1 pilot)** — import lead lists (JSON/CSV,
+  preview + dedup), create Company + Person + Opportunity （询盘） per lead,
+  and run a 3-step English outreach sequence from the dedicated outreach
+  mailbox; the worker sends one step per hour and stops a sequence the
+  moment its buyer replies. Dashboard at `/acquisition`.
 - **Platform export (phase 4)** — batch-generate marketplace upload files
   from sourcing items: Walmart (Excel), Amazon (tab-delimited .txt), Lazada
   (Excel), OZON (Excel). Templates are versioned JSON data files in
