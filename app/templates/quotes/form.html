@@ -27,6 +27,10 @@
         </select>
       </div>
       <div class="field">
+        <label>买方地址 Buyer Address</label>
+        <textarea name="buyer_address" placeholder="买方公司地址（可选，打印在报价单买方区块）">{{ quote.buyer_address if quote else '' }}</textarea>
+      </div>
+      <div class="field">
         <label>金额</label>
         <span class="money-wrap"><span class="money-cur">$</span><input type="number" step="0.01" min="0" name="amount" value="{{ quote.amount if quote and quote.amount is not none else '' }}"></span>
       </div>
@@ -116,7 +120,7 @@
       <div class="field full">
         <label>报价明细（选产品自动带入单价，也可手工加行）</label>
         <table class="table" id="lines-table">
-          <thead><tr><th>产品</th><th>描述</th><th>单位</th><th>数量</th><th>单价</th><th>HS Code</th><th>包装</th><th>定制详情</th><th>图片</th><th></th></tr></thead>
+          <thead><tr><th>产品</th><th>SKU</th><th>描述</th><th>单位</th><th>数量</th><th>单价</th><th>HS Code</th><th>包装</th><th>定制详情</th><th>图片</th><th></th></tr></thead>
           <tbody id="lines-body">
             {% for line in quote.lines if quote %}
             <tr class="line-row">
@@ -124,10 +128,11 @@
                 <select name="line_product_id" class="line-product">
                   <option value="">— 手工行（不选产品，手动填写）—</option>
                   {% for p in products %}
-                  <option value="{{ p.id }}" data-price="{{ p.default_price if p.default_price is not none else '' }}" data-name="{{ p.name }}" {% if line.product_id == p.id %}selected{% endif %}>{{ p.name }}（{{ p.sku }}）</option>
+                  <option value="{{ p.id }}" data-price="{{ p.default_price if p.default_price is not none else '' }}" data-name="{{ p.name }}" data-sku="{{ p.sku }}" {% if line.product_id == p.id %}selected{% endif %}>{{ p.name }}（{{ p.sku }}）</option>
                   {% endfor %}
                 </select>
               </td>
+              <td><input type="text" name="line_sku" style="width:90px" value="{{ line.sku }}"></td>
               <td><input type="text" name="line_description" value="{{ line.description }}"></td>
               <td><input type="text" name="line_unit" style="width:52px" value="{{ line.unit }}"></td>
               <td><input type="number" name="line_quantity" min="1" value="{{ line.quantity }}"></td>
@@ -141,7 +146,7 @@
             {% endfor %}
           </tbody>
         </table>
-        <span class="hint">选产品自动带出描述和单价（可再改）；不选产品就是手工行，全部手动填写。</span>
+        <span class="hint">选产品自动带出描述、SKU 和单价（可再改）；不选产品就是手工行，全部手动填写。</span>
         <div style="margin-top:8px"><button type="button" class="btn" id="line-add">+ 加一行</button></div>
         <span class="hint">有明细行时报价总额为各行合计；没有明细行时使用上面填的金额。</span>
       </div>
@@ -159,10 +164,11 @@
       <select name="line_product_id" class="line-product">
         <option value="">— 手工行（不选产品，手动填写）—</option>
         {% for p in products %}
-        <option value="{{ p.id }}" data-price="{{ p.default_price if p.default_price is not none else '' }}" data-name="{{ p.name }}">{{ p.name }}（{{ p.sku }}）</option>
+        <option value="{{ p.id }}" data-price="{{ p.default_price if p.default_price is not none else '' }}" data-name="{{ p.name }}" data-sku="{{ p.sku }}">{{ p.name }}（{{ p.sku }}）</option>
         {% endfor %}
       </select>
     </td>
+    <td><input type="text" name="line_sku" style="width:90px"></td>
     <td><input type="text" name="line_description"></td>
     <td><input type="text" name="line_unit" style="width:52px"></td>
     <td><input type="number" name="line_quantity" min="1" value="1"></td>
@@ -203,6 +209,7 @@
     if (!opt || !opt.value) return;
     var newName = opt.getAttribute("data-name") || "";
     var newPrice = opt.getAttribute("data-price") || "";
+    var newSku = opt.getAttribute("data-sku") || "";
     if (desc && (!desc.value || desc.value === (row.dataset.autoDesc || ""))) {
       desc.value = newName;
       row.dataset.autoDesc = newName;
@@ -211,6 +218,13 @@
       if (newPrice) {
         price.value = newPrice;
         row.dataset.autoPrice = newPrice;
+      }
+    }
+    var sku = row.querySelector('input[name="line_sku"]');
+    if (sku && (!sku.value || sku.value === (row.dataset.autoSku || ""))) {
+      if (newSku) {
+        sku.value = newSku;
+        row.dataset.autoSku = newSku;
       }
     }
   }
@@ -228,6 +242,17 @@
     }
     if (price && price.value && price.value === (opt.getAttribute("data-price") || "")) {
       row.dataset.autoPrice = price.value;
+    }
+    var sku = row.querySelector('input[name="line_sku"]');
+    var catSku = opt.getAttribute("data-sku") || "";
+    if (sku && sku.value && sku.value === catSku) {
+      row.dataset.autoSku = sku.value;
+    } else if (sku && !sku.value && catSku) {
+      // Rows saved before the SKU column existed: show the catalogue
+      // SKU (the PDF already falls back to it), marked auto-filled so
+      // a later product switch still replaces it.
+      sku.value = catSku;
+      row.dataset.autoSku = catSku;
     }
   });
   body.addEventListener("change", function (e) {

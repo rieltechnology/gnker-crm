@@ -10,8 +10,9 @@ Global rules under test: dates are ``DD MMM YYYY``; empty optional
 fields hide the whole row (no em-dash, no $0.00); the cost summary
 hides zero/empty adjustments; template A alone renders Bank Details
 (only when configured, with clearly-fake values in tests); template B
-never renders bank info; the e-seal is overlaid on the Issued By
-signature in both templates.
+never renders bank info; the e-seal is burned into a composite raster
+block (Issued By line + seal + quote-number watermark) in both
+templates, so the clean seal original is never embedded in the PDF.
 """
 
 import base64
@@ -441,7 +442,7 @@ def test_template_a_terms_five_clauses_dual_signature(client):
         "Inspection",
         "Order Confirmation",
         "Accepted By (Buyer)",  # A has the dual-column signature
-        "Issued By",
+        "Authorized Signature",  # signature block present ("Issued By" is rasterised into the seal block)
     ):
         assert expected in text, f"{expected!r} missing from template A"
 
@@ -449,10 +450,10 @@ def test_template_a_terms_five_clauses_dual_signature(client):
 def test_template_b_terms_four_clauses_single_signature(client):
     quote = _quote_api(client, "Q-B-TERMS-001", template="B")
     text = _pdf_text(_build_pdf(quote["id"], _real_settings()))
-    for expected in ("Customization", "Proofing", "Shipping", "Duties", "Issued By"):
+    for expected in ("Customization", "Proofing", "Shipping", "Duties", "Authorized Signature"):
         assert expected in text, f"{expected!r} missing from template B"
     assert "Packing & Inspection" not in text  # A-only clause
-    assert "Accepted By (Buyer)" not in text  # B has Issued By only
+    assert "Accepted By (Buyer)" not in text  # B has Issued By only (rasterised into the seal block)
 
 
 def test_terms_override_replaces_defaults(client):
@@ -518,6 +519,55 @@ def test_seal_overlay_embedded_in_both_templates(client):
     pdf_b = _build_pdf(quote_b["id"], _real_settings())
     assert pdf_b.count(b"/Subtype /Image") >= 2
     assert "Authorized Signature" in _pdf_text(pdf_b)
+
+
+def _pdf_image_sizes(data: bytes) -> list[tuple[int, int]]:
+    """(width, height) of every embedded image XObject in a PDF.
+
+    Image dictionaries are not compressed, so /Width and /Height read
+    straight off the raw bytes.
+    """
+    sizes = []
+    for m in re.finditer(rb"/Subtype\s*/Image", data):
+        # The /Width and /Height keys can sit on either side of
+        # /Subtype in the dictionary, so read the whole << ... >> dict.
+        start = data.rfind(b"<<", 0, m.start())
+        end = data.find(b">>", m.start())
+        if start < 0 or end < 0:
+            continue
+        window = data[start:end]
+        w = re.search(rb"/Width\s+(\d+)", window)
+        h = re.search(rb"/Height\s+(\d+)", window)
+        if w and h:
+            sizes.append((int(w.group(1)), int(h.group(1))))
+    return sizes
+
+
+def test_pdf_seal_is_composite_block_not_clean_original(client):
+    # The chop is burned into ONE raster block (Issued By line + seal +
+    # quote-number watermark). The clean seal original must never appear
+    # as its own image in the PDF. The overlap/watermark themselves are
+    # verified by rendering the PDF and looking at it.
+    import io
+
+    from PIL import Image as _PilImage
+
+    from app.services import quote_pdf as pdf_mod
+
+    seal_raw = base64.b64decode(pdf_mod._SEAL_B64_PATH.read_text(encoding="ascii"))
+    seal_size = _PilImage.open(io.BytesIO(seal_raw)).size
+    assert seal_size == (1200, 1200)
+    # 80 mm / 85 mm at 200 DPI, 30 mm tall.
+    for template, number, block in (
+        ("A", "Q-SEAL-COMP-A-001", (630, 236)),
+        ("B", "Q-SEAL-COMP-B-001", (669, 236)),
+    ):
+        quote = _quote_api(client, number, template=template)
+        pdf = _build_pdf(quote["id"], _real_settings())
+        sizes = _pdf_image_sizes(pdf)
+        assert seal_size not in sizes  # no clean seal original embedded
+        assert block in sizes  # the burned-in composite block
+        assert "Authorized Signature" in _pdf_text(pdf)
 
 
 def test_seal_missing_falls_back_to_clean_signature_line(client, monkeypatch):
@@ -682,9 +732,167 @@ def test_api_roundtrip_new_fields_and_form_selector(client):
         'name="setup_fee"',
         'name="remarks"',
         'name="terms_override"',
+        'name="buyer_address"',
         'name="show_images"',
+        'name="line_sku"',
         'name="line_hs_code"',
         'name="line_customization"',
         'name="line_image"',
     ):
         assert field in form.text, f"{field} missing from quote form"
+
+# ---- 4. Buyer address + manual-line SKU (2026-11-29) ----
+# Quotations show only the Hong Kong registered address (the seller
+# Shenzhen office line was removed); the buyer address is filled per
+# order and renders as the Address row of the buyer block, hidden when
+# empty. Manual lines can carry a handwritten SKU; product lines fall
+# back to the catalogue SKU.
+
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+
+
+def _quote_with_buyer(client, number, buyer_address=None, lines=None):
+    """A quote linked to an opportunity, with an optional buyer address."""
+    company = _company(client)
+    opp = client.post(
+        "/api/opportunities",
+        json={"company_id": company["id"], "title": "Order", "amount": 100, "currency": "USD"},
+    )
+    assert opp.status_code == 201, opp.text
+    payload = {
+        "opportunity_id": opp.json()["id"],
+        "quote_number": number,
+        "currency": "USD",
+        "lines": lines or [{"description": "Widget", "quantity": 10, "unit_price": 100.00}],
+    }
+    if buyer_address is not None:
+        payload["buyer_address"] = buyer_address
+    resp = client.post("/api/quotes", json=payload)
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+_BUYER_ADDR = "100 Buyer Street, Suite 5, New York, NY 10001, USA"
+
+
+def test_pdf_buyer_address_row_shows_when_filled(client):
+    quote = _quote_with_buyer(client, "Q-BUYER-001", buyer_address=_BUYER_ADDR)
+    assert quote["buyer_address"] == _BUYER_ADDR
+    resp = client.get(f"/quotes/{quote['id']}/pdf")
+    assert resp.status_code == 200
+    text = _pdf_text(resp.content)
+    assert "Address" in text
+    assert "100 Buyer Street" in text
+    assert "Suite 5" in text
+    assert "Shenzhen Office:" not in text
+    assert not _CJK_RE.search(_pdf_drawn(resp.content))
+
+
+def test_pdf_buyer_address_row_hidden_when_empty(client):
+    quote = _quote_with_buyer(client, "Q-BUYER-002")
+    assert quote["buyer_address"] == ""
+    resp = client.get(f"/quotes/{quote['id']}/pdf")
+    assert resp.status_code == 200
+    assert "Address" not in _pdf_drawn(resp.content)
+
+
+def test_pdf_buyer_address_hk_only_with_real_settings(client):
+    quote = _quote_with_buyer(client, "Q-BUYER-003", buyer_address=_BUYER_ADDR)
+    pdf = _build_pdf(quote["id"], _real_settings(), buyer_address=_BUYER_ADDR)
+    text = _pdf_text(pdf)
+    assert "Ho King Commercial Centre" in text  # HK address stays
+    assert "Shenzhen Office:" not in text  # seller Shenzhen line is gone
+    assert "深圳" not in text
+    assert "Address" in text
+    assert "100 Buyer Street" in text
+    assert not _CJK_RE.search(_pdf_drawn(pdf))
+
+
+def test_pdf_manual_line_sku_prints_and_product_sku_falls_back(client):
+    company = _company(client)
+    opp = client.post(
+        "/api/opportunities",
+        json={"company_id": company["id"], "title": "Order", "amount": 100, "currency": "USD"},
+    )
+    assert opp.status_code == 201, opp.text
+    product = client.post(
+        "/api/products",
+        json={"name": "Demo Widget", "sku": "DEMO-WIDGET", "default_price": 25.00},
+    )
+    assert product.status_code == 201, product.text
+    quote = client.post(
+        "/api/quotes",
+        json={
+            "opportunity_id": opp.json()["id"],
+            "quote_number": "Q-SKU-001",
+            "currency": "USD",
+            "lines": [
+                {"description": "Custom packaging", "quantity": 1, "unit_price": 5.00, "sku": "HAND-SKU-001"},
+                {"product_id": product.json()["id"], "quantity": 2, "unit_price": 25.00},
+            ],
+        },
+    )
+    assert quote.status_code == 201, quote.text
+    data = quote.json()
+    assert data["lines"][0]["sku"] == "HAND-SKU-001"
+    assert data["lines"][1]["sku"] == ""
+    resp = client.get(f"/quotes/{data['id']}/pdf")
+    assert resp.status_code == 200
+    # The 24 mm SKU column wraps long SKUs, but only after a hyphen —
+    # never mid-word. _pdf_drawn joins the drawn lines with spaces, so
+    # a hyphen break reads as "HAND-SKU- 001" / "DEMO- WIDGET".
+    drawn = _pdf_drawn(resp.content)
+    assert "HAND-SKU- 001" in drawn  # handwritten SKU on the manual line
+    assert "DEMO- WIDGET" in drawn  # product line falls back to catalogue SKU
+    assert "DEMO-WIDG" not in drawn  # never broken mid-word
+    assert "HAND-SKU-00" not in drawn
+
+
+def test_pdf_long_sku_breaks_only_at_hyphens(client):
+    company = _company(client)
+    opp = client.post(
+        "/api/opportunities",
+        json={"company_id": company["id"], "title": "Order", "amount": 100, "currency": "USD"},
+    )
+    assert opp.status_code == 201, opp.text
+    product_ids = {}
+    # Product names carry no SKU: the SKU must only appear in the SKU
+    # column, so a mid-word break anywhere else cannot fake a failure.
+    for sku, name in (
+        ("CORE-BUSINESS-22", "Widget A"),
+        ("PRIME-STUDIO-24", "Widget B"),
+        ("K400", "Widget C"),
+    ):
+        product = client.post(
+            "/api/products",
+            json={"name": name, "sku": sku, "default_price": 10.00},
+        )
+        assert product.status_code == 201, product.text
+        product_ids[sku] = product.json()["id"]
+    quote = client.post(
+        "/api/quotes",
+        json={
+            "opportunity_id": opp.json()["id"],
+            "quote_number": "Q-SKU-LONG-001",
+            "currency": "USD",
+            "lines": [
+                {"product_id": product_ids["CORE-BUSINESS-22"], "quantity": 1, "unit_price": 10.00},
+                {"product_id": product_ids["PRIME-STUDIO-24"], "quantity": 1, "unit_price": 10.00},
+                {"product_id": product_ids["K400"], "quantity": 1, "unit_price": 10.00},
+            ],
+        },
+    )
+    assert quote.status_code == 201, quote.text
+    resp = client.get(f"/quotes/{quote.json()['id']}/pdf")
+    assert resp.status_code == 200
+    drawn = _pdf_drawn(resp.content)
+    # No mid-word fragments anywhere.
+    assert "CORE-BUSIN" not in drawn
+    assert "BUSIN ESS" not in drawn
+    assert "PRIME-STUDI" not in drawn
+    # Clean hyphen breaks only (lines joined with spaces by _pdf_drawn).
+    assert "CORE- BUSINESS- 22" in drawn
+    assert "PRIME- STUDIO-24" in drawn
+    # A short SKU stays on one line.
+    assert "K400" in drawn
+    assert "K40 0" not in drawn

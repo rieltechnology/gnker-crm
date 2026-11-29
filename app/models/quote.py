@@ -51,6 +51,10 @@ class Quote(Base):
     # Per-order terms override (one clause per line); empty = template
     # default terms.
     terms_override: Mapped[str] = mapped_column(Text, default="")
+    # Buyer address, filled per order (companies carry no address
+    # field). Printed as the Address row of the PDF buyer block;
+    # empty = the row is hidden.
+    buyer_address: Mapped[str] = mapped_column(Text, default="")
     # Template A only: show the thumbnail column when images exist.
     show_images: Mapped[bool] = mapped_column(Boolean, default=False)
     # Packing summary (shown only when filled).
@@ -113,6 +117,10 @@ class QuoteLineItem(Base):
     # ---- Dual-template quotation (2026-11-29) ----
     unit: Mapped[str] = mapped_column(String(20), default="")
     hs_code: Mapped[str] = mapped_column(String(30), default="")
+    # SKU / model for this line, handwritten when the row is manual
+    # (no product picked). When empty, the PDF falls back to the
+    # linked product's SKU; the stored value stays the handwritten one.
+    sku: Mapped[str] = mapped_column(String(100), default="")
     # Per-carton packing info, e.g. "20 pcs/ctn, 12 kg/ctn".
     packing: Mapped[str] = mapped_column(String(500), default="")
     # Product image: local file path, uploads-relative path, or URL.

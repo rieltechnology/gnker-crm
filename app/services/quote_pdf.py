@@ -31,13 +31,14 @@ Global rules (both templates):
   are never logged, never written to any file by this module, and local
   tests must use clearly-fake placeholder values.
 * The company e-seal (transparent PNG, stored base64 in the repo like
-  the logo) is overlaid above the signature line on the ``Issued By``
-  side in both templates once configured; when the file is missing the
-  PDF renders a clean signature line only, never a blank placeholder
-  box. The seal path is config-driven (COMPANY_SEAL_PATH env var, the
-  bundled .b64 file is the default) so it can be swapped without code
-  changes. The seal belongs to the issuer — it is never put on the
-  buyer side.
+  the logo) is burned into ONE raster block with the ``Issued By`` line
+  and a quote-number watermark in both templates once configured; the
+  clean seal original is never embedded in the PDF, and when the file
+  is missing the PDF renders a clean signature line only, never a blank
+  placeholder box. The seal path is config-driven (COMPANY_SEAL_PATH
+  env var, the bundled .b64 file is the default) so it can be swapped
+  without code changes. The seal belongs to the issuer — it is never
+  put on the buyer side.
 * Product images come from the product / line items only (``line.image``:
   local path, uploads-relative path, data URI or URL). Images are never
   fabricated; a line with no image gets a minimal grey placeholder box,
@@ -63,6 +64,8 @@ import urllib.request
 from io import BytesIO
 from pathlib import Path
 from xml.sax.saxutils import escape as _esc
+
+from PIL import Image as PilImage, ImageDraw, ImageFont
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -268,6 +271,108 @@ def _load_seal(settings=None) -> bytes | None:
     return _seal_bytes
 
 
+# Bold TTFs for the composite seal block, in preference order. DejaVu
+# Sans Bold is closest to Helvetica Bold; the server image installs
+# fonts-dejavu-core for it, and wqy-microhei (the CJK font the PDF
+# already uses) is the fallback when no Latin bold font is present.
+_SEAL_TEXT_FONT_CANDIDATES = [
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+    "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+    "/usr/share/fonts/wqy-microhei/wqy-microhei.ttc",
+    "/usr/share/fonts/truetype/wqy-microhei/wqy-microhei.ttc",
+]
+
+
+def _seal_text_font(size_px):
+    """A bold TTF at the requested pixel size for the seal block."""
+    for path in _SEAL_TEXT_FONT_CANDIDATES:
+        try:
+            return ImageFont.truetype(path, size_px, index=0)
+        except Exception:
+            continue
+    for pattern in ("/usr/share/fonts/**/DejaVuSans-Bold.ttf", "/usr/share/fonts/**/NotoSans-Bold.ttf"):
+        for path in glob.glob(pattern, recursive=True):
+            try:
+                return ImageFont.truetype(path, size_px)
+            except Exception:
+                continue
+    logger.warning("No bold TTF found for the seal block; using PIL default font.")
+    return ImageFont.load_default()
+
+
+def _sealed_issued_by_png(quote_number, seal_bytes, company_name, col_width_mm, line_rgb=(27, 54, 93), dpi=200):
+    """Burn the Issued By line + e-seal + quote-number watermark into ONE raster image.
+
+    White canvas, ``col_width_mm`` wide and ~30 mm tall (28 mm seal +
+    margin) at ~200 DPI. The company-name line is drawn first, then the
+    transparent seal is pasted centred over it with the seal's centre on
+    the text, and finally the quote number is watermarked diagonally
+    across the seal area in light grey at low opacity.
+
+    Only this composite is embedded in the PDF: the clean seal original
+    never appears as its own image, and a screenshot cropped around the
+    chop carries the company name and the quote number with it. This
+    deters casual screenshot reuse and PDF-tool extraction of a clean
+    chop; it is not absolute protection — a screenshot still shows the
+    chop, just never a clean, reusable one.
+    """
+    scale = dpi / 25.4  # px per mm
+    width_px = round(col_width_mm * scale)
+    height_px = round(30 * scale)
+    seal_px = round(28 * scale)
+    img = PilImage.new("RGB", (width_px, height_px), "white")
+    draw = ImageDraw.Draw(img)
+
+    # 1. Company-name line, bold ~10 pt; shrink it (never below 7 pt)
+    # if it is wider than the block.
+    text = f"Issued By: {company_name}"
+    min_px = round(7 * dpi / 72)
+    font_px = round(10 * dpi / 72)
+    font = _seal_text_font(font_px)
+    while font_px > min_px and draw.textlength(text, font=font) > width_px:
+        font_px = max(min_px, font_px - 1)
+        font = _seal_text_font(font_px)
+    bbox = draw.textbbox((0, 0), text, font=font)
+    text_h = bbox[3] - bbox[1]
+    seal_top = (height_px - seal_px) // 2
+    seal_cy = seal_top + seal_px // 2
+    text_y = seal_cy - text_h // 2 - bbox[1]
+    draw.text((0, text_y), text, font=font, fill=(0, 0, 0))
+
+    # 2. The seal, centred over the text.
+    seal = PilImage.open(BytesIO(seal_bytes)).convert("RGBA")
+    seal = seal.resize((seal_px, seal_px), PilImage.LANCZOS)
+    img.paste(seal, ((width_px - seal_px) // 2, seal_top), seal)
+
+    # 3. Quote-number watermark, diagonal across the seal area.
+    wm = PilImage.new("RGBA", (width_px, height_px), (0, 0, 0, 0))
+    wm_draw = ImageDraw.Draw(wm)
+    wm_font = _seal_text_font(round(15 * dpi / 72))
+    wm_text = quote_number or ""
+    if wm_text:
+        wm_bbox = wm_draw.textbbox((0, 0), wm_text, font=wm_font)
+        wm_w = wm_bbox[2] - wm_bbox[0]
+        wm_h = wm_bbox[3] - wm_bbox[1]
+        wm_draw.text(
+            ((width_px - wm_w) // 2 - wm_bbox[0], seal_cy - wm_h // 2 - wm_bbox[1]),
+            wm_text,
+            font=wm_font,
+            fill=(110, 110, 110, 90),
+        )
+        wm = wm.rotate(-20, resample=PilImage.BICUBIC, center=(width_px // 2, seal_cy))
+        img.paste(wm, (0, 0), wm)
+
+    # 4. The signature line under the seal, as before.
+    line_y = height_px - round(2 * scale)
+    draw.line([(0, line_y), (width_px, line_y)], fill=line_rgb, width=1)
+
+    buf = BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
 def _fmt_money(amount, currency: str) -> str:
     """Money as shown on the PDF: thousands separators + 2 decimals.
 
@@ -410,31 +515,6 @@ class _SignatureLine(Flowable):
         self.canv.setStrokeColor(self._color)
         self.canv.setLineWidth(0.5)
         self.canv.line(0, self._line_y, self.width, self._line_y)
-
-
-class _SealSignature(Flowable):
-    """The e-seal overlaid above the signature line, like a chop stamped
-    over the line: the seal image sits centred, its bottom edge 2 mm
-    below the line so it overlaps the line slightly."""
-
-    def __init__(self, seal_bytes: bytes, color, seal_mm: float = 28):
-        super().__init__()
-        self._reader = ImageReader(BytesIO(seal_bytes))
-        self._color = color
-        self._seal = seal_mm * mm
-        self._height = (seal_mm + 2) * mm
-        self._line_y = 2 * mm
-
-    def wrap(self, aW, aH):
-        return (aW, self._height)
-
-    def draw(self):
-        c = self.canv
-        x = (self.width - self._seal) / 2
-        c.drawImage(self._reader, x, 0, self._seal, self._seal, mask="auto")
-        c.setStrokeColor(self._color)
-        c.setLineWidth(0.5)
-        c.line(0, self._line_y, self.width, self._line_y)
 
 
 def _thumb_flowable(data: bytes | None, size_mm: float = 13, fill=None):
@@ -705,8 +785,54 @@ def build_quote_pdf(
         return (getattr(product, "unit", "") or "").strip() if product else ""
 
     def _line_sku(line):
+        # Handwritten SKU wins; fall back to the linked product's SKU.
+        handwritten = (getattr(line, "sku", "") or "").strip()
+        if handwritten:
+            return handwritten
         product = getattr(line, "product", None)
         return (getattr(product, "sku", "") or "").strip() if product else ""
+
+    def _sku_cell(sku, col_width_pt):
+        """SKU cell for template A: never break a word in the middle.
+
+        The SKU column is only 24 mm wide, so a long model code has to
+        wrap. Measure with the real font: if it fits, print it as-is;
+        otherwise break only after hyphens (the hyphen stays at the end
+        of the line). If one hyphen segment is still too wide, shrink
+        that cell's font one step at a time, down to 7 pt.
+        splitLongWords=0 guarantees no mid-word break in any case.
+        """
+        text = (sku or "").strip()
+        if not text:
+            return Paragraph("", st_cell)
+        # Items table cell padding: LEFTPADDING 5 + RIGHTPADDING 5.
+        avail = col_width_pt - 10
+        parts = text.split("-")
+        chunks = [p + "-" for p in parts[:-1]] + [parts[-1]]
+        size = 9.5
+        while size > 7.0 and any(
+            pdfmetrics.stringWidth(c, font, size) > avail for c in chunks
+        ):
+            size = round(size - 0.5, 1)
+        lines: list[str] = []
+        cur = ""
+        for ch in chunks:
+            trial = cur + ch
+            if not cur or pdfmetrics.stringWidth(trial, font, size) <= avail:
+                cur = trial
+            else:
+                lines.append(cur)
+                cur = ch
+        if cur:
+            lines.append(cur)
+        style = ParagraphStyle(
+            "cell-sku",
+            parent=st_cell,
+            fontSize=size,
+            leading=max(10.0, size * 13.0 / 9.5),
+            splitLongWords=0,
+        )
+        return Paragraph("<br/>".join(_esc(l) for l in lines), style)
 
     def _line_image(line):
         return _resolve_image_bytes(getattr(line, "image", "") or "", settings)
@@ -743,6 +869,7 @@ def build_quote_pdf(
                 Paragraph("Amount", st_head_r),
             ]
         rows = [header]
+        sku_w = widths[2] if show_thumb else widths[1]
         if lines:
             for i, line in enumerate(lines, 1):
                 desc_cell = [Paragraph(_esc(line.description or ""), st_cell)]
@@ -757,7 +884,7 @@ def build_quote_pdf(
                 if show_thumb:
                     row.append(_thumb_flowable(thumb_data[i - 1], fill=T["light"]))
                 row += [
-                    Paragraph(_esc(_line_sku(line)), st_cell),
+                    _sku_cell(_line_sku(line), sku_w),
                     desc_cell,
                     Paragraph(_esc(_line_unit(line)), st_cell_c),
                     Paragraph(str(line.quantity), st_cell_r),
@@ -983,11 +1110,30 @@ def build_quote_pdf(
     sig_color = T["primary"]
 
     def _issued_cell():
-        content = [Paragraph(f"Issued By: {_esc(settings.company_name)}", st_body_b)]
         if seal_bytes is not None:
-            content.append(_SealSignature(seal_bytes, sig_color))
+            # The Issued By line + chop + quote-number watermark are
+            # burned into ONE raster image: the PDF never contains the
+            # clean seal original as its own image.
+            col_mm = 80 if template == "A" else 85
+            primary = T["primary"]
+            line_rgb = (
+                round(primary.red * 255),
+                round(primary.green * 255),
+                round(primary.blue * 255),
+            )
+            png = _sealed_issued_by_png(
+                quote.quote_number,
+                seal_bytes,
+                settings.company_name,
+                col_mm,
+                line_rgb=line_rgb,
+            )
+            content = [Image(BytesIO(png), width=col_mm * mm, height=30 * mm)]
         else:
-            content.append(_SignatureLine(sig_color))
+            content = [
+                Paragraph(f"Issued By: {_esc(settings.company_name)}", st_body_b),
+                _SignatureLine(sig_color),
+            ]
         content += [
             Paragraph("Authorized Signature &amp; Stamp", st_small),
             Spacer(1, 4 * mm),

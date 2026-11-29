@@ -235,6 +235,63 @@ def test_quote_form_with_lines(client):
     assert len(quote["lines"]) == 2
 
 
+def test_quote_form_saves_buyer_address_and_line_sku(client):
+    company = _company(client)
+    opp = _opportunity(client, company["id"])
+    product = client.post(
+        "/api/products",
+        json={"name": "Demo Widget", "sku": "W-2", "default_price": 10.00},
+    ).json()
+    resp = client.post(
+        "/quotes/new",
+        data={
+            "opportunity_id": str(opp["id"]),
+            "quote_number": "Q-FORM-SKU-001",
+            "currency": "USD",
+            "buyer_address": "100 Buyer Street, New York, NY 10001, USA",
+            "line_product_id": [str(product["id"]), ""],
+            "line_sku": ["W-2", "HAND-SKU-001"],
+            "line_description": ["", "Manual row"],
+            "line_quantity": ["5", "2"],
+            "line_unit_price": ["", "3.00"],
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303, resp.text
+    quote_id = resp.headers["location"].rsplit("/", 1)[-1]
+    quote = client.get(f"/api/quotes/{quote_id}").json()
+    assert quote["buyer_address"] == "100 Buyer Street, New York, NY 10001, USA"
+    assert quote["lines"][0]["sku"] == "W-2"
+    assert quote["lines"][1]["sku"] == "HAND-SKU-001"
+    # Edit via the form: change the buyer address and the manual SKU.
+    resp = client.post(
+        f"/quotes/{quote_id}/edit",
+        data={
+            "opportunity_id": str(opp["id"]),
+            "quote_number": "Q-FORM-SKU-001",
+            "currency": "USD",
+            "buyer_address": "200 Other Road, Boston, MA 02101, USA",
+            "line_product_id": [str(product["id"]), ""],
+            "line_sku": ["W-2", "HAND-SKU-002"],
+            "line_description": ["", "Manual row"],
+            "line_quantity": ["5", "2"],
+            "line_unit_price": ["", "3.00"],
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303, resp.text
+    quote = client.get(f"/api/quotes/{quote_id}").json()
+    assert quote["buyer_address"] == "200 Other Road, Boston, MA 02101, USA"
+    assert quote["lines"][1]["sku"] == "HAND-SKU-002"
+    # API partial update also accepts the new fields.
+    upd = client.put(
+        f"/api/quotes/{quote_id}",
+        json={"buyer_address": "300 Third Ave, Chicago, IL 60601, USA"},
+    )
+    assert upd.status_code == 200, upd.text
+    assert upd.json()["buyer_address"] == "300 Third Ave, Chicago, IL 60601, USA"
+
+
 def test_quote_without_opportunity(client):
     # Opportunity is optional since 2026-11-29: a quote opens fine with
     # no opportunity, the detail page shows "—" for 商机/客户, the PDF

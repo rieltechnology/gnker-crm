@@ -38,6 +38,7 @@ def _serialize(q: Quote) -> dict:
         "payment_terms": q.payment_terms,
         "file_url": q.file_url,
         "notes": q.notes,
+        "buyer_address": q.buyer_address,
         "template": (q.template or "A"),
         "lead_time": q.lead_time,
         "port_of_loading": q.port_of_loading,
@@ -64,6 +65,7 @@ def _serialize(q: Quote) -> dict:
                 "amount": float(line.amount) if line.amount is not None else None,
                 "unit": line.unit,
                 "hs_code": line.hs_code,
+                "sku": line.sku,
                 "packing": line.packing,
                 "image": line.image,
                 "customization": line.customization,
@@ -133,6 +135,7 @@ def _build_lines(db: Session, raw_lines: list[dict]) -> list[QuoteLineItem]:
                 amount=amount,
                 unit=unit,
                 hs_code=(raw.get("hs_code") or "").strip(),
+                sku=(raw.get("sku") or "").strip(),
                 packing=(raw.get("packing") or "").strip(),
                 image=(raw.get("image") or "").strip(),
                 customization=(raw.get("customization") or "").strip(),
@@ -164,6 +167,7 @@ def _quote_fields_from_payload(payload: dict) -> dict:
         "freight": parse_decimal(payload.get("freight")),
         "remarks": (payload.get("remarks") or "").strip(),
         "terms_override": (payload.get("terms_override") or "").strip(),
+        "buyer_address": (payload.get("buyer_address") or "").strip(),
         "show_images": show_images,
         "total_cartons": parse_int(payload.get("total_cartons")),
         "total_gw_kg": parse_decimal(payload.get("total_gw_kg")),
@@ -182,9 +186,10 @@ async def _parse_form_lines(request: Request, db: Session) -> list[QuoteLineItem
 
     form = await request.form()
     raw = []
-    for pid, desc, qty, price, unit, hs, packing, image, custom in zip_longest(
+    for pid, desc, sku, qty, price, unit, hs, packing, image, custom in zip_longest(
         form.getlist("line_product_id"),
         form.getlist("line_description"),
+        form.getlist("line_sku"),
         form.getlist("line_quantity"),
         form.getlist("line_unit_price"),
         form.getlist("line_unit"),
@@ -198,6 +203,7 @@ async def _parse_form_lines(request: Request, db: Session) -> list[QuoteLineItem
             {
                 "product_id": pid,
                 "description": desc,
+                "sku": sku,
                 "quantity": qty,
                 "unit_price": price,
                 "unit": unit,
@@ -291,6 +297,7 @@ async def create_page(
     total_cartons: str = Form(""),
     total_gw_kg: str = Form(""),
     total_volume_cbm: str = Form(""),
+    buyer_address: str = Form(""),
     db: Session = Depends(get_db),
 ):
     opp_id = parse_int(opportunity_id)
@@ -339,6 +346,7 @@ async def create_page(
             "total_cartons": total_cartons,
             "total_gw_kg": total_gw_kg,
             "total_volume_cbm": total_volume_cbm,
+            "buyer_address": buyer_address,
         }),
     )
     db.add(quote)
@@ -406,6 +414,7 @@ def pdf_page(quote_id: int, db: Session = Depends(get_db)):
         company_website=company_website,
         buyer_email=buyer_email,
         buyer_phone=buyer_phone,
+        buyer_address=quote.buyer_address or "",
     )
     return Response(
         content=pdf_bytes,
@@ -468,6 +477,7 @@ async def update_page(
     total_cartons: str = Form(""),
     total_gw_kg: str = Form(""),
     total_volume_cbm: str = Form(""),
+    buyer_address: str = Form(""),
     db: Session = Depends(get_db),
 ):
     quote = db.get(Quote, quote_id)
@@ -499,6 +509,7 @@ async def update_page(
         "total_cartons": total_cartons,
         "total_gw_kg": total_gw_kg,
         "total_volume_cbm": total_volume_cbm,
+        "buyer_address": buyer_address,
     }).items():
         setattr(quote, key, value)
     new_lines = await _parse_form_lines(request, db)
@@ -650,8 +661,8 @@ def api_update(quote_id: int, payload: dict, db: Session = Depends(get_db)):
     _new_fields = {
         "template", "lead_time", "port_of_loading", "destination_port",
         "shipping_method", "order_type", "setup_fee", "discount", "freight",
-        "remarks", "terms_override", "show_images", "total_cartons",
-        "total_gw_kg", "total_volume_cbm",
+        "remarks", "terms_override", "buyer_address", "show_images",
+        "total_cartons", "total_gw_kg", "total_volume_cbm",
     }
     if _new_fields & payload.keys():
         # Partial update: only overwrite the new fields the caller sent.
