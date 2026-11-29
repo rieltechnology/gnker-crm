@@ -25,6 +25,7 @@ from app.models import (
     WhatsappWebhookEvent,
 )
 from app.services import whatsapp_api
+from app.services.whatsapp_sync import parse_e164
 from app.services.crypto import encrypt_str
 
 TEST_SECRET = "test-app-secret"
@@ -1041,3 +1042,293 @@ def test_migration_upgrade_downgrade_upgrade(tmp_path, monkeypatch):
     tables = set(insp.get_table_names())
     assert "whatsapp_accounts" in tables
     assert "whatsapp_messages" in tables
+
+
+# ---- Outbound initiation ("new conversation") ----
+
+def test_parse_e164():
+    assert parse_e164("+86 138 0000 0000") == "8613800000000"
+    assert parse_e164("008613800000000") == "8613800000000"
+    assert parse_e164("13800000000") == "8613800000000"  # 11-digit mobile -> +86
+    assert parse_e164("+1 415 555 0132") == "14155550132"
+    assert parse_e164("+86-138-0000-0000") == "8613800000000"
+    assert parse_e164("abc") is None
+    assert parse_e164("12345") is None  # too short, no country code
+    assert parse_e164("01234567890") is None  # leading zero
+    assert parse_e164("") is None
+    assert parse_e164("+86 13800000000000000") is None  # too long
+
+
+def test_new_conversation_page_renders(client):
+    db = SessionLocal()
+    _make_account(db)
+    db.close()
+    resp = client.get("/whatsapp/new")
+    assert resp.status_code == 200
+    assert "新对话" in resp.text
+    assert "手机号" in resp.text
+
+
+def test_new_conversation_no_accounts(client):
+    resp = client.post("/whatsapp/new", data={"phone": "+86 13800000000"})
+    assert resp.status_code == 400
+    assert "还没有接入" in resp.text
+
+
+def test_new_conversation_invalid_phone(client):
+    db = SessionLocal()
+    _make_account(db)
+    db.close()
+    for bad in ("abc", "12345", "01234567890", ""):
+        resp = client.post("/whatsapp/new", data={"phone": bad})
+        assert resp.status_code == 400, bad
+        assert "号码格式不对" in resp.text
+
+
+def test_new_conversation_creates_and_opens(client):
+    db = SessionLocal()
+    _make_account(db)
+    db.close()
+    resp = client.post(
+        "/whatsapp/new",
+        data={"phone": "+86 13800000001"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303
+    assert resp.headers["location"] == "/whatsapp/1/8613800000001?new=1"
+    resp = client.get("/whatsapp/1/8613800000001?new=1")
+    assert resp.status_code == 200
+    assert "新对话已创建" in resp.text
+    assert "窗口已关闭" in resp.text
+    assert "这个对话还没有消息" in resp.text
+    # Free text is disabled outside the window; templates stay usable.
+    assert 'name="body"' in resp.text
+    assert resp.text.count("disabled") >= 1
+
+
+def test_new_conversation_existing_redirects(client):
+    db = SessionLocal()
+    _make_account(db)
+    db.close()
+    assert _post_webhook(client, _inbound_payload()).status_code == 200
+    resp = client.post(
+        "/whatsapp/new",
+        data={"phone": "13800000000"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303
+    assert resp.headers["location"] == "/whatsapp/1/8613800000000?existing=1"
+    resp = client.get("/whatsapp/1/8613800000000?existing=1")
+    assert "已有对话" in resp.text
+
+
+def test_new_conversation_matches_person(client):
+    db = SessionLocal()
+    _make_account(db)
+    company = Company(name="测试公司")
+    db.add(company)
+    db.flush()
+    db.add(Person(company_id=company.id, name="王五", phone="+86 13800000002"))
+    db.commit()
+    db.close()
+    resp = client.post(
+        "/whatsapp/new",
+        data={"phone": "+86 13800000002"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303
+    resp = client.get("/whatsapp/1/8613800000002?new=1")
+    assert resp.status_code == 200
+    assert "王五" in resp.text
+    assert "测试公司" in resp.text
+
+
+# ---- Marketing template consent ----
+
+def _make_template(db, name, category, status="APPROVED"):
+    db.add(
+        WhatsappTemplate(
+            account_id=1,
+            meta_template_id=f"tpl-{name}",
+            name=name,
+            language="en_US",
+            category=category,
+            status=status,
+            components_json=json.dumps(
+                [{"type": "BODY", "text": "Hello {{1}}"}], ensure_ascii=False
+            ),
+        )
+    )
+    db.commit()
+
+
+def test_marketing_template_needs_consent(client, monkeypatch):
+    _seed_inbound(client, minutes_ago=60 * 25)  # window closed
+    db = SessionLocal()
+    _make_template(db, "promo_sale", "MARKETING")
+    db.close()
+
+    def fake_send_template(*args, **kwargs):
+        return "wamid.tpl1"
+
+    monkeypatch.setattr(whatsapp_api, "send_template", fake_send_template)
+    # No consent -> refused, nothing sent.
+    resp = client.post(
+        "/whatsapp/1/8613800000000/send",
+        data={"kind": "template", "template_name": "promo_sale"},
+    )
+    assert resp.status_code == 400
+    assert "事先同意" in resp.text
+    # With consent -> sent.
+    resp = client.post(
+        "/whatsapp/1/8613800000000/send",
+        data={
+            "kind": "template",
+            "template_name": "promo_sale",
+            "param1": "王五",
+            "marketing_consent": "on",
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303
+    db = SessionLocal()
+    row = (
+        db.query(WhatsappMessage)
+        .filter(WhatsappMessage.msg_type == "template")
+        .first()
+    )
+    assert row is not None
+    assert row.status == "sent"
+    db.close()
+
+
+def test_utility_template_needs_no_consent(client, monkeypatch):
+    _seed_inbound(client, minutes_ago=60 * 25)
+    db = SessionLocal()
+    _make_template(db, "follow_up", "UTILITY")
+    db.close()
+
+    def fake_send_template(*args, **kwargs):
+        return "wamid.tpl2"
+
+    monkeypatch.setattr(whatsapp_api, "send_template", fake_send_template)
+    resp = client.post(
+        "/whatsapp/1/8613800000000/send",
+        data={"kind": "template", "template_name": "follow_up"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303
+
+
+# ---- wa.me handoff ("continue on the phone") ----
+
+def test_handoff_records_note_and_redirects_to_wame(client):
+    from urllib.parse import unquote, urlparse
+
+    _seed_inbound(client, minutes_ago=60)
+    resp = client.post(
+        "/whatsapp/1/8613800000000/handoff", follow_redirects=False
+    )
+    assert resp.status_code == 303
+    loc = resp.headers["location"]
+    assert loc.startswith("https://wa.me/8613800000000?text=")
+    assert (
+        unquote(urlparse(loc).query.split("text=", 1)[1])
+        == "您好，我是 GNKER，换这个号码继续跟您聊。"
+    )
+    db = SessionLocal()
+    row = (
+        db.query(WhatsappMessage)
+        .filter(WhatsappMessage.msg_type == "system")
+        .first()
+    )
+    assert row is not None
+    assert row.body_text == "已转手机继续聊"
+    assert row.is_read is True
+    assert row.status == "system"
+    # The system note is not an unread message: the only unread
+    # incoming row is the seeded one from the customer.
+    assert (
+        db.query(WhatsappMessage)
+        .filter(
+            WhatsappMessage.direction == MessageDirection.INCOMING,
+            WhatsappMessage.is_read == False,  # noqa: E712
+        )
+        .count()
+        == 1
+    )
+    db.close()
+    # The detail page shows the handoff pill + button + hint.
+    resp = client.get("/whatsapp/1/8613800000000")
+    assert resp.status_code == 200
+    assert "已转手机继续聊" in resp.text
+    assert "wa-sys" in resp.text
+    assert "在手机上继续聊" in resp.text
+    assert "188 手机" in resp.text
+
+
+def test_handoff_button_hidden_without_number(client):
+    db = SessionLocal()
+    _make_account(db)
+    db.close()
+    resp = client.get("/whatsapp/1/abc")
+    assert resp.status_code == 200
+    assert "在手机上继续聊" not in resp.text
+
+
+# ---- Chat UI: bubbles, ticks, emoji, day separators ----
+
+def test_chat_ui_bubbles_ticks_emoji(client):
+    db = SessionLocal()
+    account = _make_account(db)
+    base = datetime.utcnow() - timedelta(hours=2)
+    db.add(
+        WhatsappMessage(
+            account_id=account.id,
+            provider_id="wamid.in1",
+            direction=MessageDirection.INCOMING,
+            wa_id="8613800000000",
+            customer_name="张三",
+            body_text="你好 😊 请问 K400 有货吗",
+            msg_type="text",
+            status="received",
+            received_at=base,
+        )
+    )
+    for i, status in enumerate(("sent", "delivered", "read")):
+        db.add(
+            WhatsappMessage(
+                account_id=account.id,
+                provider_id=f"wamid.out{i}",
+                direction=MessageDirection.OUTGOING,
+                wa_id="8613800000000",
+                body_text=f"回复 {i}",
+                msg_type="text",
+                status=status,
+                created_at=base + timedelta(minutes=5 + i),
+            )
+        )
+    db.commit()
+    db.close()
+    resp = client.get("/whatsapp/1/8613800000000")
+    assert resp.status_code == 200
+    assert "wa-thread-wrap" in resp.text
+    assert "wa-day" in resp.text  # date separator
+    assert "😊" in resp.text  # emoji renders
+    assert "wa-in" in resp.text and "wa-out" in resp.text
+    assert resp.text.count('<span class="wa-tick') == 3  # sent + delivered + read
+    assert '<span class="wa-tick read"' in resp.text  # read = blue double tick
+    assert "emoji-panel" in resp.text and "emoji-btn" in resp.text
+    # Outgoing bubbles come after the incoming one (chronological).
+    assert resp.text.index("你好") < resp.text.index("回复 0")
+
+
+def test_window_closed_ui(client):
+    db = SessionLocal()
+    _make_account(db)
+    db.close()
+    resp = client.get("/whatsapp/1/8613800000000")
+    assert resp.status_code == 200
+    assert "窗口已关闭" in resp.text
+    assert "只能发已批准的模板消息" in resp.text
+    assert "模板消息" in resp.text

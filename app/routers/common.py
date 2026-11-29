@@ -57,14 +57,23 @@ def money(amount, currency: str = "USD") -> str:
     return f"{currency} {float(amount):,.2f}"
 
 
-def whatsapp_url(phone: str | None) -> str | None:
+def whatsapp_url(phone: str | None, text: str | None = None) -> str | None:
     """wa.me link for a phone number, or None when there is no number.
 
-    Only digits are kept ('+' / spaces / dashes are stripped). This only
-    builds a link — no message is ever sent from here.
+    Only digits are kept ('+' / spaces / dashes are stripped). When
+    `text` is given it is URL-encoded as the prefilled message
+    (?text=…). This only builds a link — no message is ever sent
+    from here.
     """
     digits = re.sub(r"\D", "", phone or "")
-    return f"https://wa.me/{digits}" if digits else None
+    if not digits:
+        return None
+    url = f"https://wa.me/{digits}"
+    if text:
+        from urllib.parse import quote
+
+        url += f"?text={quote(text)}"
+    return url
 
 
 def whatsapp_needs_country_code(phone: str | None) -> bool:

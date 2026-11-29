@@ -12,9 +12,11 @@ import hashlib
 import hmac
 import json
 import shutil
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -38,6 +40,7 @@ from app.services.whatsapp_sync import (
     download_media_for_message,
     get_credentials,
     list_conversations,
+    parse_e164,
     process_webhook_payload,
     refresh_account_status,
     save_credentials,
@@ -46,6 +49,11 @@ from app.services.whatsapp_sync import (
 )
 
 router = APIRouter(tags=["whatsapp"])
+
+# Prefilled text for the "continue on the phone" (wa.me) handoff. The
+# 180 number is the Cloud API number; the chat continues on the 188
+# phone, so the customer is told the number is changing.
+HANDOFF_TEXT = "您好，我是 GNKER，换这个号码继续跟您聊。"
 
 
 # ---- Webhook (public) ----
@@ -132,11 +140,20 @@ def _detail_context(
             WhatsappMessage.account_id == account.id,
             WhatsappMessage.wa_id == wa_id,
         )
-        .order_by(WhatsappMessage.received_at.desc().nulls_last(), WhatsappMessage.id.desc())
+        # Chronological for the chat UI: incoming rows carry the
+        # webhook timestamp (received_at), outgoing rows only have
+        # created_at — coalesce so both directions interleave by
+        # actual time. (The old received_at-desc + reverse put all
+        # outgoing messages at the top of the thread.)
+        .order_by(
+            func.coalesce(
+                WhatsappMessage.received_at, WhatsappMessage.created_at
+            ),
+            WhatsappMessage.id,
+        )
         .limit(100)
         .all()
     )
-    messages.reverse()
     person = None
     company = None
     for msg in reversed(messages):
@@ -144,6 +161,14 @@ def _detail_context(
             person = db.get(Person, msg.person_id)
             company = db.get(Company, msg.company_id) if msg.company_id else None
             break
+    if person is None:
+        # No messages yet (a just-created outbound conversation) or
+        # nothing linked: fall back to matching the number against
+        # the CRM's contacts so the header still shows who this is.
+        company_id, person_id = _match_for(db, wa_id)
+        if person_id:
+            person = db.get(Person, person_id)
+            company = db.get(Company, company_id) if company_id else None
     open_, until = window_status(db, account.id, wa_id)
     approved = (
         db.query(WhatsappTemplate)
@@ -169,6 +194,9 @@ def _detail_context(
         template_bodies={t.id: _template_body_text(t) for t in approved},
         people=people,
         wa_url=whatsapp_url(wa_id),
+        handoff_url=(
+            whatsapp_url(wa_id, HANDOFF_TEXT) if wa_id.isdigit() else None
+        ),
         error=error,
         ok=ok,
     )
@@ -222,6 +250,73 @@ def chat_list_page(
     )
 
 
+# ---- New outbound conversation ----
+
+@router.get("/whatsapp/new")
+def new_conversation_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    accounts = db.query(WhatsappAccount).order_by(WhatsappAccount.id.asc()).all()
+    return templates.TemplateResponse(
+        request,
+        "whatsapp/new.html",
+        page_ctx(request, "whatsapp", accounts=accounts, error=""),
+    )
+
+
+@router.post("/whatsapp/new")
+def new_conversation(
+    request: Request,
+    phone: str = Form(""),
+    account_id: int | None = Form(None),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    accounts = db.query(WhatsappAccount).order_by(WhatsappAccount.id.asc()).all()
+
+    def _error(message: str):
+        return templates.TemplateResponse(
+            request,
+            "whatsapp/new.html",
+            page_ctx(request, "whatsapp", accounts=accounts, error=message),
+            status_code=400,
+        )
+
+    if not accounts:
+        return _error("还没有接入任何 WhatsApp 号码，请先去号码设置加号码。")
+    account = db.get(WhatsappAccount, account_id) if account_id else None
+    if account is None:
+        account = accounts[0]
+    wa_id = parse_e164(phone)
+    if wa_id is None:
+        return _error(
+            "号码格式不对：请输入 +86 138… 或其他带国家码的国际号码"
+            "（11 位手机号默认 +86）。"
+        )
+    # Existing conversation for this number on this account? Open it.
+    existing = (
+        db.query(WhatsappMessage)
+        .filter(
+            WhatsappMessage.account_id == account.id,
+            WhatsappMessage.wa_id == wa_id,
+        )
+        .first()
+    )
+    if existing is not None:
+        return RedirectResponse(
+            url=f"/whatsapp/{account.id}/{wa_id}?existing=1", status_code=303
+        )
+    # No conversation yet: the detail page is the empty state — the
+    # agent's first message goes from there (template-only until the
+    # customer replies and opens the 24h window). The contact match
+    # is resolved lazily by the detail page.
+    return RedirectResponse(
+        url=f"/whatsapp/{account.id}/{wa_id}?new=1", status_code=303
+    )
+
+
 # ---- Conversation detail ----
 
 @router.get("/whatsapp/{account_id}/{wa_id}")
@@ -251,10 +346,15 @@ def chat_detail_page(
         db.add(msg)
     if unread:
         db.commit()
+    ok = ""
+    if request.query_params.get("new") == "1":
+        ok = "新对话已创建：客户还没回消息，24 小时窗口未开启，只能先发已批准的模板消息。"
+    elif request.query_params.get("existing") == "1":
+        ok = "该号码已有对话，已直接打开。"
     return templates.TemplateResponse(
         request,
         "whatsapp/detail.html",
-        _detail_context(request, db, account, wa_id),
+        _detail_context(request, db, account, wa_id, ok=ok),
     )
 
 
@@ -271,6 +371,7 @@ def send_message(
     param2: str = Form(""),
     param3: str = Form(""),
     param4: str = Form(""),
+    marketing_consent: str = Form(""),
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -303,6 +404,17 @@ def send_message(
         )
         if template is None or template.status != "APPROVED":
             return _error("请选择一个已批准（APPROVED）的模板。")
+        # Marketing templates additionally need the customer's prior
+        # consent (WhatsApp policy). There is no consent ledger yet —
+        # the sender confirms per send with the checkbox in the form;
+        # the server refuses the send without it.
+        if (template.category or "").upper() == "MARKETING" and marketing_consent not in (
+            "on",
+            "true",
+            "1",
+            "yes",
+        ):
+            return _error("营销类模板需要客户事先同意接收营销消息，请确认已获得同意后再发送。")
         try:
             wamid = whatsapp_api.send_template(
                 account.phone_number_id, token, wa_id,
@@ -394,6 +506,47 @@ def send_message(
     db.add(row)
     db.commit()
     return RedirectResponse(url=url, status_code=303)
+
+
+@router.post("/whatsapp/{account_id}/{wa_id}/handoff")
+def handoff_to_phone(
+    request: Request,
+    account_id: int,
+    wa_id: str,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """'在手机上继续聊' — record a system note in the conversation,
+    then leave for wa.me so the chat continues on the 188 phone.
+
+    The wa.me link addresses the CUSTOMER's number; the sender is
+    whichever WhatsApp account opens the link (the 188 phone), so
+    later messages no longer land in the workbench — the note is the
+    trace that the conversation moved.
+    """
+    account = db.get(WhatsappAccount, account_id)
+    if account is None or not wa_id.isdigit():
+        return RedirectResponse(url="/whatsapp", status_code=303)
+    company_id, person_id = _match_for(db, wa_id)
+    db.add(
+        WhatsappMessage(
+            account_id=account.id,
+            provider_id=None,
+            direction=MessageDirection.OUTGOING,
+            wa_id=wa_id,
+            body_text="已转手机继续聊",
+            msg_type="system",
+            status="system",
+            is_read=True,
+            company_id=company_id,
+            person_id=person_id,
+            received_at=datetime.utcnow(),
+        )
+    )
+    db.commit()
+    return RedirectResponse(
+        url=whatsapp_url(wa_id, HANDOFF_TEXT), status_code=303
+    )
 
 
 def _match_for(db: Session, wa_id: str) -> tuple[int | None, int | None]:

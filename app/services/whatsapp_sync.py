@@ -85,6 +85,36 @@ def normalize_phone(raw: str | None) -> str:
     return re.sub(r"\D", "", raw or "")
 
 
+def parse_e164(raw: str | None) -> str | None:
+    """User input -> E.164 digits (no '+'), or None when invalid.
+
+    Accepts '+86 138 0000 0000', '0086 138…', '138…' (an 11-digit
+    number starting with 1 is a Chinese mobile — +86 is assumed and
+    the UI says so), and any other '+'-prefixed international number.
+    Valid output is 7–15 digits, never starting with 0. Bare numbers
+    shorter than 11 digits without a country code are rejected — the
+    country cannot be guessed.
+    """
+    text = (raw or "").strip()
+    if not text:
+        return None
+    if text.startswith("+"):
+        digits = re.sub(r"\D", "", text[1:])
+    elif text.startswith("00"):
+        digits = re.sub(r"\D", "", text[2:])
+    else:
+        digits = re.sub(r"\D", "", text)
+        if len(digits) == 11 and digits.startswith("1"):
+            digits = "86" + digits
+    if not digits or not digits.isdigit():
+        return None
+    if digits.startswith("0"):
+        return None
+    if not 7 <= len(digits) <= 15:
+        return None
+    return digits
+
+
 def match_person_company(db: Session, wa_id: str) -> tuple[int | None, int | None]:
     """Match a wa_id to a Person by phone, then take its company.
 

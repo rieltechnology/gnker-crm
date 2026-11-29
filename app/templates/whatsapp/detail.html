@@ -5,13 +5,27 @@
 
 {% block head %}
 <style>
-  .wa-thread { display: flex; flex-direction: column; gap: 10px; padding: 6px 0; }
-  .wa-msg { max-width: 75%; padding: 10px 14px; border-radius: 14px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
-  .wa-in { align-self: flex-start; background: var(--surface-muted); }
-  .wa-out { align-self: flex-end; background: #dcfce7; }
-  .wa-meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
-  .wa-msg img { max-width: 320px; border-radius: 8px; display: block; margin-bottom: 6px; }
+  .wa-thread-wrap { background: #efeae2; border-radius: 12px; padding: 16px 12px; }
+  .wa-thread { display: flex; flex-direction: column; gap: 6px; }
+  .wa-day { align-self: center; background: #fff; color: #667781; font-size: 12px; padding: 5px 12px; border-radius: 8px; box-shadow: 0 1px 1px rgba(0,0,0,.08); margin: 8px 0; }
+  .wa-msg { max-width: 75%; padding: 8px 12px 6px; border-radius: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; box-shadow: 0 1px 1px rgba(0,0,0,.08); position: relative; }
+  .wa-in { align-self: flex-start; background: #fff; border-bottom-left-radius: 4px; }
+  .wa-out { align-self: flex-end; background: #d9fdd3; border-bottom-right-radius: 4px; }
   .wa-failed { background: #fef2f2; border: 1px solid #fecaca; }
+  .wa-time { float: right; font-size: 11px; color: #8696a0; margin: 8px 0 0 10px; white-space: nowrap; }
+  .wa-tick { color: #8696a0; font-size: 13px; letter-spacing: -2px; }
+  .wa-tick.read { color: #53bdeb; }
+  .wa-sys { align-self: center; background: #fdf3d7; color: #856404; font-size: 12px; padding: 6px 14px; border-radius: 16px; margin: 8px 0; text-align: center; max-width: 85%; }
+  .wa-msg img { max-width: 320px; border-radius: 8px; display: block; margin-bottom: 6px; }
+  .wa-composer { display: flex; gap: 8px; align-items: flex-end; }
+  .wa-composer textarea { flex: 1; }
+  .wa-emoji-btn { flex: none; font-size: 22px; line-height: 1; padding: 6px 8px; background: none; border: none; cursor: pointer; }
+  .wa-emoji-panel { display: none; flex-wrap: wrap; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px; margin-top: 8px; max-width: 420px; }
+  .wa-emoji-panel.open { display: flex; }
+  .wa-emoji-panel button { font-size: 22px; line-height: 1.4; padding: 4px 6px; background: none; border: none; border-radius: 6px; cursor: pointer; }
+  .wa-emoji-panel button:hover { background: var(--surface-muted); }
+  .wa-consent { display: none; background: #fef3c7; border: 1px solid #fcd34d; border-radius: 8px; padding: 10px 12px; margin: 8px 0; font-size: 14px; }
+  .wa-consent.show { display: block; }
 </style>
 {% endblock %}
 
@@ -38,6 +52,12 @@
     <span class="text-muted">只能发已批准的模板消息</span>
     {% endif %}
     <span class="spacer"></span>
+    {% if handoff_url %}
+    <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/handoff" style="display:inline">
+      <button class="btn" type="submit">📱 在手机上继续聊</button>
+    </form>
+    <span class="text-muted">点开后在 188 手机上继续聊，之后的消息不在工作台里。</span>
+    {% endif %}
     <a class="btn" href="/whatsapp">← 返回对话列表</a>
   </div>
   {% if not person %}
@@ -57,8 +77,17 @@
 
 <section class="card">
   {% if messages %}
-  <div class="wa-thread">
+  <div class="wa-thread-wrap"><div class="wa-thread">
+    {% set ns = namespace(day='') %}
     {% for m in messages %}
+    {% set d = (m.received_at or m.created_at) | shanghai('%Y-%m-%d') %}
+    {% if d != ns.day %}
+    {% set ns.day = d %}
+    <div class="wa-day">{{ (m.received_at or m.created_at) | shanghai('%Y年%m月%d日') }}</div>
+    {% endif %}
+    {% if m.msg_type == 'system' %}
+    <div class="wa-sys">📱 {{ m.body_text }} · {{ (m.received_at or m.created_at) | shanghai('%m-%d %H:%M') }}</div>
+    {% else %}
     <div class="wa-msg {% if m.direction.value == 'incoming' %}wa-in{% else %}wa-out{% if m.status == 'failed' %} wa-failed{% endif %}{% endif %}">
       {% if m.msg_type == 'image' and m.media_path %}
       <img src="/uploads/{{ m.media_path }}" alt="图片">
@@ -72,18 +101,14 @@
       {% endif %}
       {% if m.msg_type == 'template' %}<div class="text-muted">模板：{{ m.template_name }} ({{ m.template_language }})</div>{% endif %}
       {{ m.body_text }}
-      <div class="wa-meta">
-        {{ m.received_at | shanghai if m.received_at else (m.created_at | shanghai) }}
-        {% if m.direction.value == 'outgoing' %}
-        · {% if m.status == 'sent' %}已发送{% elif m.status == 'delivered' %}已送达{% elif m.status == 'read' %}已读{% elif m.status == 'failed' %}发送失败{% elif m.status == 'queued' %}待确认{% else %}{{ m.status }}{% endif %}
-        {% endif %}
-        {% if m.status_error %}<br><span style="color:#b91c1c">{{ m.status_error }}</span>{% endif %}
-      </div>
+      <span class="wa-time">{{ (m.received_at or m.created_at) | shanghai('%H:%M') }}{% if m.direction.value == 'outgoing' %} {% if m.status == 'sent' %}<span class="wa-tick" title="已发送">✓</span>{% elif m.status == 'delivered' %}<span class="wa-tick" title="已送达">✓✓</span>{% elif m.status == 'read' %}<span class="wa-tick read" title="已读">✓✓</span>{% elif m.status == 'failed' %}<span style="color:#b91c1c" title="发送失败">发送失败</span>{% elif m.status == 'queued' %}<span title="待确认">待确认</span>{% endif %}{% endif %}</span>
+      {% if m.status_error %}<br><span style="color:#b91c1c; font-size:12px">{{ m.status_error }}</span>{% endif %}
     </div>
+    {% endif %}
     {% endfor %}
-  </div>
+  </div></div>
   {% else %}
-  <p class="empty">这个对话还没有消息。</p>
+  <p class="empty">这个对话还没有消息。{% if not window_open %}窗口未开启：先发一条已批准的模板消息，客户回复后才能发自由文本。{% endif %}</p>
   {% endif %}
 </section>
 
@@ -93,7 +118,11 @@
     <input type="hidden" name="kind" value="text">
     <div class="field">
       <label>自由文本{% if not window_open %}（窗口已关闭，不可用）{% endif %}</label>
-      <textarea name="body" rows="3" style="width:100%" {% if not window_open %}disabled{% endif %} placeholder="在 24 小时窗口内回复客户…"></textarea>
+      <div class="wa-composer">
+        <button class="wa-emoji-btn" type="button" id="emoji-btn" title="表情" {% if not window_open %}disabled{% endif %}>😊</button>
+        <textarea name="body" id="msg-body" rows="3" style="width:100%" {% if not window_open %}disabled{% endif %} placeholder="{% if window_open %}在 24 小时窗口内回复客户…（可直接输入或粘贴 emoji）{% else %}窗口已关闭：超过 24 小时未收到客户消息，只能发送已批准的模板消息{% endif %}"></textarea>
+      </div>
+      <div class="wa-emoji-panel" id="emoji-panel">{% for e in ['😀','😁','😂','🤣','😊','😍','😘','😎','🤔','😅','😢','😭','😡','👍','👎','🙏','👏','👋','🤝','💪','🎉','🎊','❤️','💛','💚','💙','💜','🧡','🖤','🤍','✨','⭐','🔥','💯','✅','❌','❓','❗','💡','📦','🚚','💰','📅','🕐','👀','🙌','🤗','😉','😌','😴','🤯','🥳','😇','🤠'] %}<button type="button" data-emoji="{{ e }}">{{ e }}</button>{% endfor %}</div>
     </div>
     <p><button class="btn btn-primary" type="submit" {% if not window_open %}disabled{% endif %}>发送</button></p>
   </form>
@@ -105,12 +134,16 @@
       <select name="template_name" id="template-select" required>
         <option value="">选择模板…</option>
         {% for t in templates %}
-        <option value="{{ t.name }}" data-lang="{{ t.language }}">{{ t.name }} ({{ t.language }} · {{ t.category }})</option>
+        <option value="{{ t.name }}" data-lang="{{ t.language }}" data-category="{{ t.category }}">{{ t.name }} ({{ t.language }} · {{ t.category }})</option>
         {% endfor %}
       </select>
       <input type="hidden" name="template_language" id="template-lang" value="en_US">
     </div>
     <div class="text-muted" id="template-preview" style="white-space: pre-wrap; margin-bottom: 8px"></div>
+    <div class="wa-consent" id="marketing-consent">
+      ⚠️ 这是营销类模板，按 WhatsApp 规则需要客户事先同意接收营销消息。
+      <label style="display:block; margin-top:6px"><input type="checkbox" name="marketing_consent" value="on"> 已获得客户事先同意接收营销消息</label>
+    </div>
     <div class="form-grid">
       <div class="field"><label>参数 1 ({{"{{1}}"}})</label><input type="text" name="param1"></div>
       <div class="field"><label>参数 2 ({{"{{2}}"}})</label><input type="text" name="param2"></div>
@@ -129,8 +162,9 @@
   var sel = document.getElementById("template-select");
   var lang = document.getElementById("template-lang");
   var preview = document.getElementById("template-preview");
-  if (!sel) return;
-  sel.addEventListener("change", function () {
+  var consent = document.getElementById("marketing-consent");
+  function refreshTemplate() {
+    if (!sel) return;
     var opt = sel.options[sel.selectedIndex];
     lang.value = opt ? (opt.getAttribute("data-lang") || "en_US") : "en_US";
     var id = null;
@@ -138,7 +172,35 @@
     if (opt && opt.value === "{{ t.name }}") { id = {{ t.id }}; }
     {% endfor %}
     preview.textContent = id && bodies[id] ? bodies[id] : "";
-  });
+    var cat = opt ? (opt.getAttribute("data-category") || "") : "";
+    if (consent) consent.classList.toggle("show", cat.toUpperCase() === "MARKETING");
+  }
+  if (sel) sel.addEventListener("change", refreshTemplate);
+  var emojiBtn = document.getElementById("emoji-btn");
+  var panel = document.getElementById("emoji-panel");
+  var body = document.getElementById("msg-body");
+  if (emojiBtn && panel && body) {
+    emojiBtn.addEventListener("click", function (e) {
+      e.preventDefault();
+      panel.classList.toggle("open");
+    });
+    panel.addEventListener("click", function (e) {
+      var btn = e.target.closest("button[data-emoji]");
+      if (!btn) return;
+      var emoji = btn.getAttribute("data-emoji");
+      var start = body.selectionStart || 0;
+      var end = body.selectionEnd || 0;
+      body.value = body.value.slice(0, start) + emoji + body.value.slice(end);
+      var pos = start + emoji.length;
+      body.focus();
+      body.setSelectionRange(pos, pos);
+    });
+    document.addEventListener("click", function (e) {
+      if (!panel.classList.contains("open")) return;
+      if (e.target === emojiBtn || panel.contains(e.target)) return;
+      panel.classList.remove("open");
+    });
+  }
 })();
 </script>
 {% endblock %}

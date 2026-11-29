@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}新对话 · WhatsApp{% endblock %}
+{% block page_title %}新对话{% endblock %}
+
+{% block content %}
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+
+<section class="card form-card">
+  <div class="card-head"><h2>按号码发起对话</h2></div>
+  <p class="text-muted">输入客户的 WhatsApp 号码，先查 CRM 里有没有这个联系人、有没有已有对话：有就直接打开，没有就新建一个对话。</p>
+  <form method="post" action="/whatsapp/new">
+    <div class="field">
+      <label>手机号</label>
+      <input type="tel" name="phone" required placeholder="+86 138 0000 0000" style="width:100%" autocomplete="off">
+      <div class="text-muted">支持 +86 138…、0086…、138… 等国际格式；11 位手机号默认 +86；存为 E.164 格式。</div>
+    </div>
+    {% if accounts | length > 1 %}
+    <div class="field">
+      <label>用哪个号码发</label>
+      <select name="account_id">
+        {% for a in accounts %}
+        <option value="{{ a.id }}">{{ a.name }} ({{ a.phone_number }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% elif accounts %}
+    <p class="text-muted">将用 {{ accounts[0].name }}（{{ accounts[0].phone_number }}）发起。</p>
+    {% else %}
+    <p class="form-error">还没有接入任何 WhatsApp 号码，请先去<a href="/whatsapp/accounts">号码设置</a>加号码。</p>
+    {% endif %}
+    <p><button class="btn btn-primary" type="submit" {% if not accounts %}disabled{% endif %}>查找 / 新建对话</button>
+    <a class="btn" href="/whatsapp">返回对话列表</a></p>
+  </form>
+  <hr>
+  <p class="text-muted">新对话的第一条消息：客户还没回消息，24 小时窗口未开启，只能先发已批准的模板消息；客户回复后窗口开启，才能发自由文本。营销类模板还要客户事先同意。</p>
+</section>
+{% endblock %}
