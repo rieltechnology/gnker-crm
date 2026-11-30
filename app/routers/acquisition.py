@@ -265,6 +265,114 @@ async def import_confirm(
     )
 
 
+@router.post("/acquisition/import/customs/preview")
+async def customs_import_preview(
+    request: Request,
+    db: Session = Depends(get_db),
+    payload: str = Form(default=""),
+    file: UploadFile | None = None,
+):
+    """Preview a customs-name import: rows only ever land in the
+    candidate queue (pending) for AI screening + enrichment — never
+    as leads, never into a sequence."""
+    text = (payload or "").strip()
+    if file is not None and file.filename:
+        raw = await file.read()
+        text = raw.decode("utf-8-sig", errors="replace")
+    try:
+        rows = acq.parse_customs_payload(text)
+    except ValueError as e:
+        return templates.TemplateResponse(
+            request,
+            "acquisition/import.html",
+            page_ctx(
+                request, "acquisition", error=str(e), customs_payload=text
+            ),
+            status_code=400,
+        )
+    preview = acq.preview_customs_import(db, rows)
+    return templates.TemplateResponse(
+        request,
+        "acquisition/import.html",
+        page_ctx(
+            request,
+            "acquisition",
+            customs_preview=preview,
+            customs_payload=text,
+            customs_new_count=sum(1 for p in preview if p["status"] == "new"),
+        ),
+    )
+
+
+@router.post("/acquisition/import/customs/confirm")
+async def customs_import_confirm(
+    request: Request,
+    db: Session = Depends(get_db),
+    payload: str = Form(default=""),
+    file: UploadFile | None = None,
+):
+    text = (payload or "").strip()
+    if file is not None and file.filename:
+        raw = await file.read()
+        text = raw.decode("utf-8-sig", errors="replace")
+    try:
+        rows = acq.parse_customs_payload(text)
+    except ValueError as e:
+        return templates.TemplateResponse(
+            request,
+            "acquisition/import.html",
+            page_ctx(
+                request, "acquisition", error=str(e), customs_payload=text
+            ),
+            status_code=400,
+        )
+    result = acq.confirm_customs_import(db, rows)
+    return templates.TemplateResponse(
+        request,
+        "acquisition/import.html",
+        page_ctx(
+            request,
+            "acquisition",
+            customs_result=result,
+            customs_payload=text,
+        ),
+    )
+
+
+@router.post("/acquisition/candidates/{candidate_id}/enrich")
+def candidate_enrich(candidate_id: int, db: Session = Depends(get_db)):
+    """Enrich one pending, screened, high-fit candidate (human
+    action): crawl the site, verify with Hunter when configured,
+    record public LinkedIn links. The result is shown on the card
+    for the reviewer — nothing is auto-imported and no mail is
+    sent."""
+    from app.services import enrichment
+
+    candidate = (
+        db.query(AcquisitionCandidate)
+        .filter(AcquisitionCandidate.id == candidate_id)
+        .first()
+    )
+    notice = ""
+    if candidate is not None and candidate.status == CandidateStatus.PENDING:
+        outcome = enrichment.enrich_candidate(db, candidate)
+        reason = outcome.get("reason") or ""
+        if outcome.get("enriched"):
+            notice = "enriched"
+        elif reason == "not-screened":
+            notice = "enrich-not-screened"
+        elif reason == "not-high-fit":
+            notice = "enrich-not-high-fit"
+        elif reason == "no-email":
+            notice = "enrich-no-email"
+        else:
+            notice = "enrich-failed"
+    url = "/acquisition/candidates?status=pending"
+    if notice:
+        url += f"&notice={notice}"
+    return RedirectResponse(url=url, status_code=303)
+
+
 @router.post("/acquisition/{lead_id}/pause")
 def sequence_pause(lead_id: int, db: Session = Depends(get_db)):
     seq = (

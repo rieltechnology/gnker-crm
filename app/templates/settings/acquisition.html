@@ -120,6 +120,11 @@
       <label>每轮预审上限（0 = 不预审）</label>
       <input type="number" name="ai_max_per_run" value="{{ ai_max_per_run }}" min="0" max="20">
     </div>
+    <div class="field">
+      <label>每轮富化上限（0 = 不富化）</label>
+      <input type="number" name="enrich_max_per_run" value="{{ enrich_max_per_run }}" min="0" max="20">
+      <p class="text-muted">只给高分候选补邮箱。{% if not hunter_configured %}Hunter 未配置 key，富化不调 Hunter，只做爬官网 + 猜常用邮箱（都标“未验证”）。{% endif %}</p>
+    </div>
   </div>
 </section>
 

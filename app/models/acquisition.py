@@ -152,6 +152,28 @@ class AcquisitionCandidate(Base):
     ai_analysis: Mapped[str] = mapped_column(Text, default="")
     ai_pages_checked: Mapped[int | None] = mapped_column(Integer, nullable=True)
     ai_screened_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Customs enrichment (phase 2): email finding + verification
+    # for high-fit candidates only. enrich_status: "" (never
+    # enriched), "verified" (Hunter says the address is valid),
+    # "unverified" (found on the site, guessed by pattern, or
+    # found by Hunter but never verified), "accept_all" (Hunter
+    # says the domain accepts every address — flagged, never
+    # treated as verified), "failed" (ran, found nothing usable).
+    # enrich_source: "site" (crawled from the company's own
+    # pages), "hunter" (Hunter Email Finder), "pattern" (role
+    # address guess, e.g. info@), "ai" (the screening's
+    # ai_contact_email, Hunter-verified). An unverified address is
+    # shown to the reviewer only — it is never written into a
+    # Person (see mining.approve_candidate).
+    enrich_email: Mapped[str] = mapped_column(String(255), default="")
+    enrich_status: Mapped[str] = mapped_column(String(20), default="")
+    enrich_source: Mapped[str] = mapped_column(String(50), default="")
+    enrich_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True
+    )
+    # JSON blob: sources, Hunter score/status, public LinkedIn
+    # links found by search, errors.
+    enrich_notes: Mapped[str] = mapped_column(Text, default="")
 
     @property
     def ai_analysis_parsed(self) -> dict:
@@ -159,6 +181,16 @@ class AcquisitionCandidate(Base):
         unparsable) — used by the review page template."""
         try:
             data = json.loads(self.ai_analysis or "")
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    @property
+    def enrich_notes_parsed(self) -> dict:
+        """The stored enrichment notes as a dict ({} when absent or
+        unparsable) — used by the review page template."""
+        try:
+            data = json.loads(self.enrich_notes or "")
         except ValueError:
             return {}
         return data if isinstance(data, dict) else {}

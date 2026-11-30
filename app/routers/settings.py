@@ -210,6 +210,7 @@ def search_keys_page(
     managed_keys = (
         app_settings.SEARCH_SETTING_KEYS
         + app_settings.AI_SETTING_KEYS
+        + app_settings.ENRICHMENT_SETTING_KEYS
         + ("custom_ai_api_key",)
     )
     masked = {
@@ -275,6 +276,20 @@ _SEARCH_KEYS_GUIDE_SECTIONS = [
         ),
     },
     {
+        "title": "Hunter Key 注册（邮箱富化用）",
+        "body": (
+            "<p><strong>Hunter</strong> — 注册网站 "
+            '<a href="https://hunter.io" target="_blank" rel="noopener">hunter.io</a>'
+            "，登录后在后台 API Keys 里创建 key，粘贴到本页下方的"
+            "“邮箱富化（Hunter）”。"
+            "免费额度：<strong>每月 50 次</strong>（找邮箱 1 次/个，"
+            "验证 0.5 次/个），<strong>不用绑卡</strong>。</p>"
+            "<p>只给 AI 预审高分的候选补邮箱，一个月个位数到十几个，"
+            "50 次够用。不填也能富化（爬官网 + 猜常用邮箱），只是"
+            "结果都标“未验证”。</p>"
+        ),
+    },
+    {
         "title": "海外获客操作步骤",
         "body": (
             "<ol>"
@@ -314,6 +329,7 @@ def search_keys_save(
     tavily_api_key: str = Form(""),
     brave_api_key: str = Form(""),
     deepseek_api_key: str = Form(""),
+    hunter_api_key: str = Form(""),
     db: Session = Depends(get_db),
     _admin: User = Depends(get_admin_user),
 ):
@@ -323,6 +339,7 @@ def search_keys_save(
         ("tavily_api_key", tavily_api_key),
         ("brave_api_key", brave_api_key),
         ("deepseek_api_key", deepseek_api_key),
+        ("hunter_api_key", hunter_api_key),
     ):
         value = (value or "").strip()
         if value:
@@ -341,6 +358,7 @@ _KEPT_LABELS = {
     "mining_queries": "搜索词清单",
     "ai_engine": "预审引擎",
     "ai_max": "每轮预审上限",
+    "enrich_max": "每轮富化上限",
     "custom_ai_base_url": "自定义 AI 地址",
 }
 
@@ -457,7 +475,7 @@ def acquisition_settings_page(
 ):
     from app.config import settings as env_settings
     from app.services import acquisition as acq
-    from app.services import agnes, candidate_ai, candidate_mining, custom_ai, deepseek
+    from app.services import agnes, candidate_ai, candidate_mining, custom_ai, deepseek, enrichment, hunter
 
     acq.ensure_templates(db)
     # NOTE: the local name must not be `templates` — the module-level
@@ -497,6 +515,8 @@ def acquisition_settings_page(
             agnes_configured=agnes.is_configured(),
             deepseek_configured=deepseek.is_configured(),
             custom_configured=custom_ai.is_configured(db),
+            enrich_max_per_run=enrichment.effective_enrichment_max_per_run(db),
+            hunter_configured=hunter.is_configured(),
             guide_sections=_ACQUISITION_GUIDE_SECTIONS,
         ),
     )
@@ -529,7 +549,7 @@ async def acquisition_settings_save(
 
     from app.config import settings as env_settings
     from app.services import acquisition as acq
-    from app.services import candidate_ai, candidate_mining
+    from app.services import candidate_ai, candidate_mining, enrichment
 
     form = await request.form()
     kept: list[str] = []
@@ -655,6 +675,21 @@ async def acquisition_settings_save(
             kept.append("ai_max")
     else:
         app_settings.delete_setting(db, "candidate_ai_max_per_run")
+
+    # --- Enrichment (customs pipeline): per-run cap ---
+    enrich_max = _parse_int_or_none(form.get("enrich_max_per_run") or "")
+    if enrich_max is None and (form.get("enrich_max_per_run") or "").strip():
+        kept.append("enrich_max")
+    elif enrich_max is not None:
+        if 0 <= enrich_max <= 20:
+            _save_or_clear(
+                db, "candidate_enrichment_max_per_run", str(enrich_max),
+                str(env_settings.candidate_enrichment_max_per_run),
+            )
+        else:
+            kept.append("enrich_max")
+    else:
+        app_settings.delete_setting(db, "candidate_enrichment_max_per_run")
 
     url = "/settings/acquisition?saved=1"
     if kept:

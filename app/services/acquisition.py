@@ -22,7 +22,9 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import (
+    AcquisitionCandidate,
     AcquisitionLead,
+    CandidateStatus,
     Company,
     LeadStatus,
     MailAccount,
@@ -331,6 +333,172 @@ def preview_import(db: Session, rows: list[dict]) -> list[dict]:
             seen_domains.add(domain)
         preview.append({"row": row, "status": status, "existing": existing})
     return preview
+
+
+# ---------------------------------------------------------------------
+# Customs import: company names into the candidate queue ONLY
+# ---------------------------------------------------------------------
+#
+# Customs data (Volza trial etc.) yields company names, not
+# contacts: they go to /acquisition/candidates for AI screening
+# and enrichment, never straight to leads and never into a
+# sequence. Dedup covers the queue itself as well as the CRM
+# companies and imported leads.
+
+def parse_customs_text(text: str) -> list[dict]:
+    """Parse pasted customs company names: one per line,
+    "Company Name | Country | website" (country and website
+    optional, separated by |). Lines starting with # are
+    comments. Rows without a company name are dropped."""
+    rows = []
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        name = parts[0] if parts else ""
+        if not name:
+            continue
+        rows.append(
+            {
+                "company_name": name[:255],
+                "country": parts[1][:100] if len(parts) > 1 else "",
+                "city": "",
+                "website": parts[2][:255] if len(parts) > 2 else "",
+                "lead_type": "",
+                "source": "customs-data",
+                "lead_score": 0,
+                "contact_name": "",
+                "contact_email": "",
+                "notes": "",
+            }
+        )
+    return rows
+
+
+def parse_customs_payload(text: str) -> list[dict]:
+    """Parse a customs paste in whichever shape it arrives: JSON
+    (starts with [) or CSV with a header row (first line names a
+    company column) goes through the shared import parser; anything
+    else is read as one company per line (see parse_customs_text).
+    Raises ValueError with a human-readable message on bad input.
+    """
+    stripped = (text or "").strip()
+    if not stripped:
+        return []
+    if stripped.startswith("["):
+        return parse_import_text(text)
+    lines = [line for line in text.splitlines() if line.strip()]
+    if lines:
+        header = [f.strip().lower() for f in lines[0].split(",")]
+        if any(
+            f in header
+            for f in ("company_name", "company", "公司", "公司名")
+        ):
+            return parse_import_text(text)
+    return parse_customs_text(text)
+
+
+def _find_existing_candidate(db: Session, row: dict) -> AcquisitionCandidate | None:
+    """Dedup against the candidate queue: same normalized company
+    name or same website domain. Returns the match, or None."""
+    name = _norm_name(row["company_name"])
+    if name:
+        for candidate in db.query(AcquisitionCandidate).all():
+            if _norm_name(candidate.company_name) == name:
+                return candidate
+    domain = _domain_of(row["website"])
+    if domain:
+        for candidate in db.query(AcquisitionCandidate).all():
+            if _domain_of(candidate.website) and _domain_of(candidate.website) == domain:
+                return candidate
+    return None
+
+
+def preview_customs_import(db: Session, rows: list[dict]) -> list[dict]:
+    """Annotate each customs row with its dedup verdict.
+
+    status: "new" | "duplicate_candidate" | "duplicate_company" |
+    "duplicate_lead". "new" means the row would land in the
+    candidate queue (pending) — never a lead.
+    """
+    preview = []
+    seen_names: set[str] = set()
+    seen_domains: set[str] = set()
+    for row in rows:
+        name = _norm_name(row["company_name"])
+        domain = _domain_of(row["website"])
+        status = "new"
+        existing = None
+        if name in seen_names or (domain and domain in seen_domains):
+            status = "duplicate_candidate"
+            existing = row["company_name"]
+        else:
+            candidate = _find_existing_candidate(db, row)
+            if candidate is not None:
+                status = "duplicate_candidate"
+                existing = candidate.company_name
+            else:
+                company = _find_existing_company(db, row)
+                if company is not None:
+                    status = "duplicate_company"
+                    existing = company.name
+                elif _find_existing_lead(db, row) is not None:
+                    status = "duplicate_lead"
+                    existing = row["company_name"]
+        seen_names.add(name)
+        if domain:
+            seen_domains.add(domain)
+        preview.append({"row": row, "status": status, "existing": existing})
+    return preview
+
+
+def confirm_customs_import(
+    db: Session, rows: list[dict], source: str = "customs-data"
+) -> dict:
+    """Create PENDING candidates for the non-duplicate customs rows.
+
+    Idempotent: re-running the same rows skips whatever already
+    exists (dedup is re-checked per row), so a double-submit
+    creates nothing twice. Nothing here becomes a lead, a company,
+    or a sequence — the queue is reviewed by a human first.
+    Returns counts.
+    """
+    created = skipped_candidate = skipped_company = skipped_lead = 0
+    now = datetime.utcnow()
+    for row in rows:
+        if _find_existing_candidate(db, row) is not None:
+            skipped_candidate += 1
+            continue
+        if _find_existing_company(db, row) is not None:
+            skipped_company += 1
+            continue
+        if _find_existing_lead(db, row) is not None:
+            skipped_lead += 1
+            continue
+        domain = _domain_of(row["website"])
+        candidate = AcquisitionCandidate(
+            company_name=row["company_name"],
+            website=f"https://{domain}" if domain else "",
+            country=row["country"],
+            city=row["city"],
+            source_query="海关数据导入",
+            snippet="",
+            score=0,
+            status=CandidateStatus.PENDING,
+            discovered_at=now,
+            notes="来源：海关数据"
+            + (f"；{row['notes']}" if row["notes"] else ""),
+        )
+        db.add(candidate)
+        created += 1
+    db.commit()
+    return {
+        "created": created,
+        "skipped_candidate": skipped_candidate,
+        "skipped_company": skipped_company,
+        "skipped_lead": skipped_lead,
+    }
 
 
 def new_batch_id(db: Session) -> str:

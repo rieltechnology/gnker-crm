@@ -47,6 +47,16 @@
   <div class="alert alert-info">已重跑并更新了这家的 AI 分析。</div>
   {% elif notice == "rescreen-failed" %}
   <div class="alert">重跑失败，已保留原来的 AI 分析。可能是对方网站暂时打不开，或 AI 调用失败，稍后再试一次。</div>
+  {% elif notice == "enriched" %}
+  <div class="alert alert-info">已富化：邮箱和 LinkedIn 取证见下方卡片。</div>
+  {% elif notice == "enrich-not-screened" %}
+  <div class="alert">这家还没做 AI 预审：先点重跑做预审，高分的才能富化。</div>
+  {% elif notice == "enrich-not-high-fit" %}
+  <div class="alert">这家 AI 分数不够高：只给高分候选（AI 认为是分销商或 AI 分数 ≥ 80）补邮箱。</div>
+  {% elif notice == "enrich-no-email" %}
+  <div class="alert">富化跑完了，但没找到可用邮箱：官网没留邮箱、Hunter 也没找到，已记为“未找到”。</div>
+  {% elif notice == "enrich-failed" %}
+  <div class="alert">富化失败，已保留原来的富化结果（如果有）。可能是对方网站暂时打不开，稍后再试一次。</div>
   {% endif %}
 </section>
 
@@ -84,6 +94,23 @@
     {% endif %}
     <p class="cand-snippet">{{ c.snippet or "—" }}</p>
     {% if c.notes %}<p class="cand-notes">{{ c.notes }}</p>{% endif %}
+    {% if c.enrich_status %}
+    <div class="cand-verdict">
+      <span class="cand-chip {% if c.enrich_status == 'verified' %}cand-chip-ai-likely{% elif c.enrich_status == 'accept_all' %}cand-chip-ai-unclear{% elif c.enrich_status == 'failed' %}cand-chip-ai-notfit{% endif %}">富化：{% if c.enrich_status == 'verified' %}已验证{% elif c.enrich_status == 'unverified' %}未验证{% elif c.enrich_status == 'accept_all' %}accept-all（未确认）{% elif c.enrich_status == 'failed' %}未找到邮箱{% else %}{{ c.enrich_status }}{% endif %}</span>
+      {% if c.enrich_email %}<span class="cand-reason">{{ c.enrich_email }}（{{ "官网爬取" if c.enrich_source == "site" else ("Hunter 查找" if c.enrich_source == "hunter" else ("常用格式推测" if c.enrich_source == "pattern" else ("AI 预审邮箱" if c.enrich_source == "ai" else c.enrich_source))) }}）</span>{% endif %}
+      {% if c.enrich_status == 'unverified' %}<span class="cand-reason">未验证的邮箱只展示，不会自动填进联系人。</span>{% endif %}
+      {% if c.enrich_status == 'accept_all' %}<span class="cand-reason">该域名接受所有地址，无法确认这个邮箱真实存在，批准时不会自动带入。</span>{% endif %}
+    </div>
+    {% set enrich_notes = c.enrich_notes_parsed %}
+    {% if enrich_notes.get("linkedin_links") %}
+    <div class="cand-detail-block">
+      <h4>LinkedIn 公开取证（需人工核对身份）</h4>
+      {% for link in enrich_notes["linkedin_links"] %}
+      <p class="cand-evidence">{% if link.get("title") %}{{ link.get("title") }}：{% endif %}<a href="{{ link.get('url') }}" target="_blank" rel="noopener">{{ link.get("url") }}</a></p>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% endif %}
     <div class="cand-meta">
       <span class="cand-meta-item"><span class="cand-meta-label">来源查询</span>{{ c.source_query or "—" }}</span>
       <span class="cand-meta-item"><span class="cand-meta-label">发现时间</span>{{ c.discovered_at | shanghai('%Y-%m-%d %H:%M') if c.discovered_at else "—" }}</span>
@@ -157,6 +184,15 @@
         <input type="hidden" name="engine" value="custom">
         <button class="btn btn-sm" type="submit" title="用自定义 AI（OpenAI 兼容）重新调研这家">自定义 AI 重跑</button>
       </form>
+      {% if c.ai_screened_at and (c.ai_fit == 'likely_distributor' or (c.ai_score or 0) >= 80) %}
+      <form method="post" action="/acquisition/candidates/{{ c.id }}/enrich">
+        <button class="btn btn-sm" type="submit" title="爬官网找邮箱，Hunter 验过才算已验证；只给高分候选补邮箱">富化</button>
+      </form>
+      {% elif not c.ai_screened_at %}
+      <span class="cand-note">先做 AI 预审，高分的才能富化。</span>
+      {% else %}
+      <span class="cand-note">仅高分候选可富化。</span>
+      {% endif %}
     </div>
     {% endif %}
   </article>

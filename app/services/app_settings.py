@@ -43,6 +43,15 @@ CUSTOM_AI_SETTING_KEYS = (
     "custom_ai_model",
 )
 
+# Enrichment keys, managed on the same settings page: Hunter is
+# the email-finding + verification provider for the customs
+# enrichment pipeline (free 50 credits/month). hunter_api_key is
+# read by app/services/hunter.py (DB setting first, .env
+# HUNTER_API_KEY as fallback).
+ENRICHMENT_SETTING_KEYS = (
+    "hunter_api_key",
+)
+
 # Acquisition settings, managed on /settings/acquisition. These are
 # plain values (no secrets — the sender mailbox is visible), so the
 # page shows the effective value and an empty input clears the
@@ -56,6 +65,7 @@ ACQUISITION_SETTING_KEYS = (
     "candidate_ai_screening_enabled",
     "candidate_ai_engine",
     "candidate_ai_max_per_run",
+    "candidate_enrichment_max_per_run",
 )
 
 SEARCH_KEY_LABELS = {

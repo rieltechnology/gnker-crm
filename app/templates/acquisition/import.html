@@ -34,6 +34,66 @@
   </form>
 </section>
 
+<section class="card">
+  <div class="card-head"><h2>导入海关名单（只进候选队列）</h2><span class="card-hint">海关数据只有公司名，没有联系人——先进待审队列做 AI 预审和邮箱富化，绝不直接变成线索、绝不自动发邮件</span></div>
+  <form method="post" action="/acquisition/import/customs/preview" enctype="multipart/form-data">
+    <div class="field">
+      <label for="customs_payload">粘贴公司名，每行一家</label>
+      <textarea name="payload" id="customs_payload" rows="8" placeholder="Acme Office Supplies Ltd | Germany | https://acme-office.example&#10;Beta Distributors BV | Netherlands&#10;Gamma Trading Co">{{ customs_payload or "" }}</textarea>
+      <p class="card-hint">格式：公司名 | 国家 | 网址（国家和网址可不填，用 | 分隔；# 开头的行是注释）。也可以粘贴带表头的 CSV（表头：company_name,country,website）或 JSON 数组，或上传 CSV 文件。</p>
+    </div>
+    <div class="field">
+      <label for="customs_file">或上传 CSV 文件</label>
+      <input type="file" name="file" id="customs_file" accept=".csv">
+    </div>
+    <button class="btn btn-primary" type="submit">预览去重</button>
+    <a class="btn" href="/acquisition/candidates">去候选队列</a>
+  </form>
+</section>
+
+{% if customs_preview is defined %}
+<section class="card">
+  <div class="card-head"><h2>预览结果</h2><span class="card-hint">可进候选队列 {{ customs_new_count }} 家；重复的不会建</span></div>
+  <table class="table">
+    <thead><tr><th>公司</th><th>国家</th><th>网址</th><th>结论</th></tr></thead>
+    <tbody>
+      {% for p in customs_preview %}
+      <tr>
+        <td><strong>{{ p.row.company_name }}</strong></td>
+        <td>{{ p.row.country or "—" }}</td>
+        <td>{{ p.row.website or "—" }}</td>
+        <td>
+          {% if p.status == "new" %}<span class="status-pill status-ok">进候选队列</span>
+          {% elif p.status == "duplicate_candidate" %}<span class="status-pill status-warn">已在候选队列：{{ p.existing }}</span>
+          {% elif p.status == "duplicate_company" %}<span class="status-pill status-warn">已在 CRM：{{ p.existing }}</span>
+          {% else %}<span class="status-pill status-warn">已导入过：{{ p.existing }}</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if customs_new_count > 0 %}
+  <form method="post" action="/acquisition/import/customs/confirm" enctype="multipart/form-data">
+    <textarea name="payload" hidden>{{ customs_payload }}</textarea>
+    <button class="btn btn-primary" type="submit">确认进候选队列 {{ customs_new_count }} 家</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if customs_result is defined %}
+<section class="card">
+  <div class="card-head"><h2>导入完成</h2></div>
+  <p>进候选队列 {{ customs_result.created }} 家；
+    {% if customs_result.skipped_candidate %}跳过 {{ customs_result.skipped_candidate }} 家（已在候选队列）{% endif %}
+    {% if customs_result.skipped_company %}跳过 {{ customs_result.skipped_company }} 家（已在 CRM）{% endif %}
+    {% if customs_result.skipped_lead %}跳过 {{ customs_result.skipped_lead }} 家（已导入过）{% endif %}
+  </p>
+  <p class="card-hint">这些公司现在是“待审核”状态：先跑 AI 预审，高分的再点“富化”补邮箱，批准后才进线索和开发信序列。</p>
+  <a class="btn btn-primary" href="/acquisition/candidates">去候选队列审核</a>
+</section>
+{% endif %}
+
 {% if preview is defined %}
 <section class="card">
   <div class="card-head"><h2>预览结果</h2><span class="card-hint">可新建 {{ new_count }} 条；重复的不会建</span></div>

@@ -1048,13 +1048,27 @@ def approve_candidate(
             "batch": "",
             "already": True,
         }
-    # AI deep research may have found a contact email: carry it into
-    # the import (light sanity check only — deliverability is never
-    # verified here). Garbage stays out; the lead then waits for a
-    # human, as before.
-    ai_email = (candidate.ai_contact_email or "").strip().lower()
-    if "@" not in ai_email or "." not in ai_email.split("@", 1)[1]:
-        ai_email = ""
+    # Contact email priority for the import: a Hunter-verified
+    # enriched email first, then the AI screening's contact email.
+    # An unverified enriched email is shown to the reviewer only —
+    # it is never written into a Person, so the lead waits for a
+    # human to find the contact, as before. (Light sanity check
+    # only — deliverability is never verified here.)
+    enrich_email = (candidate.enrich_email or "").strip().lower()
+    email_source = ""
+    if (
+        candidate.enrich_status == "verified"
+        and "@" in enrich_email
+        and "." in enrich_email.split("@", 1)[1]
+    ):
+        contact_email = enrich_email
+        email_source = "enriched-verified"
+    else:
+        ai_email = (candidate.ai_contact_email or "").strip().lower()
+        if "@" not in ai_email or "." not in ai_email.split("@", 1)[1]:
+            ai_email = ""
+        contact_email = ai_email
+        email_source = "ai" if ai_email else ""
     row = {
         "company_name": candidate.company_name,
         "country": candidate.country,
@@ -1064,7 +1078,7 @@ def approve_candidate(
         "source": "search-mining",
         "lead_score": candidate.score,
         "contact_name": "",
-        "contact_email": ai_email,
+        "contact_email": contact_email,
         "notes": candidate.snippet or "",
     }
     batch = new_batch_id(db)
@@ -1073,8 +1087,10 @@ def approve_candidate(
         candidate.status = CandidateStatus.IMPORTED
         candidate.reviewed_at = now
         suffix = f"已导入为线索（批次 {batch}）。"
-        if ai_email:
-            suffix += f"联系邮箱 {ai_email} 已带入。"
+        if email_source == "enriched-verified":
+            suffix += f"富化邮箱（Hunter 已验证）{contact_email} 已带入。"
+        elif contact_email:
+            suffix += f"联系邮箱 {contact_email} 已带入。"
         candidate.notes = f"{candidate.notes}\n{suffix}" if candidate.notes else suffix
     else:
         candidate.status = CandidateStatus.REJECTED

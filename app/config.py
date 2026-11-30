@@ -162,6 +162,14 @@ class Settings:
     )
     deepseek_model: str = _get("DEEPSEEK_MODEL", "deepseek-chat")
 
+    # Hunter (hunter.io, free 50 credits/month, no card) — email
+    # finding + verification for the customs enrichment pipeline.
+    # The key lives in the workbench settings (hunter_api_key,
+    # DB-first) with this env var as fallback. Empty = enrichment
+    # runs without Hunter (site crawl + pattern guesses, marked
+    # unverified).
+    hunter_api_key: str = _get("HUNTER_API_KEY", "")
+
     # Custom AI (generic OpenAI-compatible entry) — a third
     # screening engine the admin configures on
     # /settings/search-keys (key + base URL + model, DB-first with
@@ -245,6 +253,13 @@ class Settings:
     ).lower() in ("1", "true", "yes")
     candidate_ai_max_per_run: int = int(
         _get("CANDIDATE_AI_MAX_PER_RUN", "5") or "5"
+    )
+    # Customs enrichment per-run cap (default 5, same as the AI
+    # screening cap): how many high-fit candidates one enrichment
+    # batch may process. Enrichment is human-triggered only — this
+    # cap bounds the batch helper, not a schedule.
+    candidate_enrichment_max_per_run: int = int(
+        _get("CANDIDATE_ENRICHMENT_MAX_PER_RUN", "5") or "5"
     )
     # Default engine for candidate deep research: "agnes" (free,
     # built-in), "deepseek" (paid, for precision tests) or "custom"

@@ -854,7 +854,7 @@ def test_worker_due_check_respects_enabled_flag(monkeypatch):
 
 def test_migration_creates_candidates_table(tmp_path, monkeypatch):
     """Upgrade to head, single head, and a downgrade/upgrade round trip
-    on a throwaway SQLite file. Head is now dbbf58ed2646 (sourcing AI copy)."""
+    on a throwaway SQLite file. Head is now abcd486cbf97 (candidate enrichment)."""
     from pathlib import Path
 
     from alembic import command
@@ -865,7 +865,7 @@ def test_migration_creates_candidates_table(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/cand-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["dbbf58ed2646"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["abcd486cbf97"]
     command.upgrade(cfg, "head")
     inspector = inspect(create_engine(db_url))
     assert "acquisition_candidates" in inspector.get_table_names()
