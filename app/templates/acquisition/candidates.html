@@ -4,103 +4,163 @@
 {% block page_title %}待审候选{% endblock %}
 
 {% block content %}
-<section class="card">
+<section class="card cand-filter">
   <div class="card-head">
     <h2>搜索挖到的候选公司</h2>
     <span class="card-hint">每天定时搜索（免费渠道）挖到的新公司，先人工过目再决定；通过才进线索，不会自动导入、不会自动发邮件</span>
   </div>
-  <p>
-    待审核 {{ counts.get("pending", 0) }} ·
-    已通过 {{ counts.get("approved", 0) }} ·
-    已导入 {{ counts.get("imported", 0) }} ·
-    已丢弃 {{ counts.get("rejected", 0) }}
-  </p>
-  <p>
-    <a class="btn btn-sm {% if status == 'pending' %}btn-primary{% endif %}" href="/acquisition/candidates?status=pending{% if ai_filter %}&ai={{ ai_filter }}{% endif %}">待审核</a>
-    <a class="btn btn-sm {% if status == 'imported' %}btn-primary{% endif %}" href="/acquisition/candidates?status=imported{% if ai_filter %}&ai={{ ai_filter }}{% endif %}">已导入</a>
-    <a class="btn btn-sm {% if status == 'rejected' %}btn-primary{% endif %}" href="/acquisition/candidates?status=rejected{% if ai_filter %}&ai={{ ai_filter }}{% endif %}">已丢弃</a>
-    <a class="btn btn-sm {% if status == 'all' %}btn-primary{% endif %}" href="/acquisition/candidates?status=all{% if ai_filter %}&ai={{ ai_filter }}{% endif %}">全部</a>
-    <a class="btn btn-sm" href="/acquisition">返回看板</a>
-  </p>
-  <p>
-    <a class="btn btn-sm {% if not ai_filter %}btn-primary{% endif %}" href="/acquisition/candidates?status={{ status }}">全部候选</a>
-    <a class="btn btn-sm {% if ai_filter == 'likely' %}btn-primary{% endif %}" href="/acquisition/candidates?status={{ status }}&ai=likely">只看 AI 认为是分销商的</a>
-  </p>
-  <p class="card-hint">AI 深度调研：每家新候选都会多抓几页官网（首页 + 产品/关于/联系等，最多 5 页），再由 Agnes 一次读完给结论。列表默认按 AI 分数从高到低排。注意：Agnes 只看抓到的页面文字判断，不能核邮箱能不能收到信，也不能确认实时库存，纯 JS 渲染的站抓到的文字会很少——通过前仍请点开网站看一眼。</p>
+  <div class="cand-stats">
+    <a class="cand-stat" href="/acquisition/candidates?status=pending{% if ai_filter %}&ai={{ ai_filter }}{% endif %}">
+      <span class="cand-stat-num">{{ counts.get("pending", 0) }}</span>
+      <span class="cand-stat-label">待审核</span>
+    </a>
+    <a class="cand-stat" href="/acquisition/candidates?status=approved{% if ai_filter %}&ai={{ ai_filter }}{% endif %}">
+      <span class="cand-stat-num">{{ counts.get("approved", 0) }}</span>
+      <span class="cand-stat-label">已通过</span>
+    </a>
+    <a class="cand-stat" href="/acquisition/candidates?status=imported{% if ai_filter %}&ai={{ ai_filter }}{% endif %}">
+      <span class="cand-stat-num">{{ counts.get("imported", 0) }}</span>
+      <span class="cand-stat-label">已导入</span>
+    </a>
+    <a class="cand-stat" href="/acquisition/candidates?status=rejected{% if ai_filter %}&ai={{ ai_filter }}{% endif %}">
+      <span class="cand-stat-num">{{ counts.get("rejected", 0) }}</span>
+      <span class="cand-stat-label">已丢弃</span>
+    </a>
+  </div>
+  <div class="cand-toolbar">
+    <div class="cand-filter-group">
+      <span class="cand-filter-label">状态</span>
+      <a class="btn btn-sm {% if status == 'pending' %}btn-primary{% endif %}" href="/acquisition/candidates?status=pending{% if ai_filter %}&ai={{ ai_filter }}{% endif %}">待审核</a>
+      <a class="btn btn-sm {% if status == 'imported' %}btn-primary{% endif %}" href="/acquisition/candidates?status=imported{% if ai_filter %}&ai={{ ai_filter }}{% endif %}">已导入</a>
+      <a class="btn btn-sm {% if status == 'rejected' %}btn-primary{% endif %}" href="/acquisition/candidates?status=rejected{% if ai_filter %}&ai={{ ai_filter }}{% endif %}">已丢弃</a>
+      <a class="btn btn-sm {% if status == 'all' %}btn-primary{% endif %}" href="/acquisition/candidates?status=all{% if ai_filter %}&ai={{ ai_filter }}{% endif %}">全部</a>
+      <a class="btn btn-sm" href="/acquisition">返回看板</a>
+    </div>
+    <div class="cand-filter-group">
+      <span class="cand-filter-label">AI 筛选</span>
+      <a class="btn btn-sm {% if not ai_filter %}btn-primary{% endif %}" href="/acquisition/candidates?status={{ status }}">全部候选</a>
+      <a class="btn btn-sm {% if ai_filter == 'likely' %}btn-primary{% endif %}" href="/acquisition/candidates?status={{ status }}&ai=likely">只看 AI 认为是分销商的</a>
+    </div>
+  </div>
+  <p class="cand-note">AI 深度调研：每家新候选都会多抓几页官网（首页 + 产品/关于/联系等，最多 5 页），再由 AI 一次读完给结论。列表默认按 AI 分数从高到低排。注意：AI 只看抓到的页面文字判断，不能核邮箱能不能收到信，也不能确认实时库存，纯 JS 渲染的站抓到的文字会很少——通过前仍请点开网站看一眼。</p>
   {% if notice == "rescreened" %}
-  <p><strong>已重跑并更新了这家的 AI 分析。</strong></p>
+  <div class="alert alert-info">已重跑并更新了这家的 AI 分析。</div>
   {% elif notice == "rescreen-failed" %}
-  <p><strong>重跑失败，已保留原来的 AI 分析。</strong>可能是对方网站暂时打不开，或 AI 调用失败，稍后再试一次。</p>
+  <div class="alert">重跑失败，已保留原来的 AI 分析。可能是对方网站暂时打不开，或 AI 调用失败，稍后再试一次。</div>
   {% endif %}
 </section>
 
-<section class="card">
-  <div class="card-head"><h2>候选列表</h2><span class="card-hint">共 {{ pagination.total }} 条</span></div>
+<section class="cand-list">
+  <div class="cand-list-head">
+    <h2>候选列表</h2>
+    <span class="cand-list-count">共 {{ pagination.total }} 条</span>
+  </div>
   {% if pagination.items %}
-  <table class="table">
-    <thead><tr><th>公司</th><th>国家</th><th>关键词分数</th><th>AI 深度分析</th><th>摘要</th><th>来源查询</th><th>发现时间</th><th>状态</th><th></th></tr></thead>
-    <tbody>
-      {% for c in pagination.items %}
-      <tr>
-        <td><strong>{{ c.company_name }}</strong>{% if c.website %}<div class="sub"><a href="{{ c.website }}" target="_blank" rel="noopener">{{ c.website }}</a></div>{% endif %}</td>
-        <td>{{ c.country or "—" }}{% if c.city %} / {{ c.city }}{% endif %}</td>
-        <td>{{ c.score }}</td>
-        <td>
-          {% if c.ai_screened_at %}
-            {% set analysis = c.ai_analysis_parsed %}
-            <strong>{{ c.ai_score if c.ai_score is not none else "—" }} 分</strong> · {{ ai_labels.get(c.ai_fit, c.ai_fit) }}{% if c.ai_engine %} · {{ "DeepSeek" if c.ai_engine == "deepseek" else "Agnes" }}{% endif %}
-            {% if c.ai_reason %}<div>{{ c.ai_reason }}</div>{% endif %}
-            {% if analysis.get("products_found") %}
-            <div><strong>产品：</strong>
-              {% for p in analysis["products_found"] %}{{ p.get("model") or "" }}{% if p.get("price") %}（{{ p.get("price") }}）{% endif %}{% if p.get("stock") %} · {{ p.get("stock") }}{% endif %}{% if not loop.last %}；{% endif %}{% endfor %}
-            </div>
-            {% endif %}
-            {% if analysis.get("b2b_signals") %}
-            <div><strong>B2B 信号：</strong>{{ analysis["b2b_signals"] | join("、") }}</div>
-            {% endif %}
-            {% if c.ai_contact_email %}<div><strong>AI 挖到的邮箱：</strong>{{ c.ai_contact_email }}</div>{% endif %}
-            {% if analysis.get("evidence") %}
-            <div><strong>证据：</strong>
-              {% for e in analysis["evidence"] %}
-              <div class="sub">{% if e.get("url") %}<a href="{{ e.get('url') }}" target="_blank" rel="noopener">{{ e.get("url") }}</a>：{% endif %}“{{ e.get("quote") or "" }}”</div>
-              {% endfor %}
-            </div>
-            {% endif %}
-            {% if analysis.get("risks") %}
-            <div><strong>风险：</strong>{{ analysis["risks"] | join("；") }}</div>
-            {% endif %}
-            <details><summary>完整分析</summary><pre>{{ c.ai_analysis }}</pre></details>
-            <div class="sub">已查 {{ c.ai_pages_checked or 0 }} 页 · {{ c.ai_screened_at | shanghai('%Y-%m-%d %H:%M') }}</div>
-          {% else %}
-            <span class="sub">未预审</span>
-          {% endif %}
-        </td>
-        <td>{{ c.snippet or "—" }}{% if c.notes %}<div class="sub">{{ c.notes }}</div>{% endif %}</td>
-        <td>{{ c.source_query or "—" }}</td>
-        <td>{{ c.discovered_at | shanghai('%Y-%m-%d %H:%M') if c.discovered_at else "—" }}</td>
-        <td>{{ candidate_labels.get(c.status, c.status) }}</td>
-        <td>
-          {% if c.status == "pending" %}
-          <form method="post" action="/acquisition/candidates/{{ c.id }}/approve" style="display:inline">
-            <button class="btn btn-sm btn-primary" type="submit">通过</button>
-          </form>
-          <form method="post" action="/acquisition/candidates/{{ c.id }}/reject" style="display:inline">
-            <button class="btn btn-sm" type="submit">丢弃</button>
-          </form>
-          <form method="post" action="/acquisition/candidates/{{ c.id }}/rescreen" style="display:inline">
-            <input type="hidden" name="engine" value="agnes">
-            <button class="btn btn-sm" type="submit" title="用 Agnes 重新调研这家">Agnes 重跑</button>
-          </form>
-          <form method="post" action="/acquisition/candidates/{{ c.id }}/rescreen" style="display:inline">
-            <input type="hidden" name="engine" value="deepseek">
-            <button class="btn btn-sm" type="submit" title="用 DeepSeek（付费）重新调研这家，对比精度">DeepSeek 重跑</button>
-          </form>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  {% for c in pagination.items %}
+  <article class="card cand-card">
+    <div class="cand-top">
+      <div class="cand-id">
+        <h3 class="cand-name">{{ c.company_name }}</h3>
+        {% if c.website %}<a class="cand-url" href="{{ c.website }}" target="_blank" rel="noopener">{{ c.website }}</a>{% endif %}
+        <span class="cand-loc">{{ c.country or "—" }}{% if c.city %} / {{ c.city }}{% endif %}</span>
+      </div>
+      <div class="cand-scores">
+        <span class="cand-chip" title="关键词分数">关键词 {{ c.score }} 分</span>
+        {% if c.ai_screened_at %}
+        <span class="cand-chip {% if c.ai_fit == 'likely_distributor' %}cand-chip-ai-likely{% elif c.ai_fit == 'unclear' %}cand-chip-ai-unclear{% elif c.ai_fit == 'not_fit' %}cand-chip-ai-notfit{% endif %}">AI {{ c.ai_score if c.ai_score is not none else "—" }} 分 · {{ ai_labels.get(c.ai_fit, c.ai_fit) }}</span>
+        {% else %}
+        <span class="cand-chip">AI 未预审</span>
+        {% endif %}
+        <span class="status-pill {% if c.status == 'pending' %}status-warn{% elif c.status == 'approved' %}status-ok{% elif c.status == 'imported' %}status-info{% else %}status-muted{% endif %}">{{ candidate_labels.get(c.status, c.status) }}</span>
+      </div>
+    </div>
+    {% if c.ai_screened_at %}
+    <div class="cand-verdict">
+      <span class="cand-engine">{{ "DeepSeek" if c.ai_engine == "deepseek" else ("自定义 AI" if c.ai_engine == "custom" else "Agnes") }}</span>
+      {% if c.ai_reason %}<span class="cand-reason">{{ c.ai_reason }}</span>{% endif %}
+    </div>
+    {% else %}
+    <div class="cand-verdict cand-verdict-none">尚未做 AI 深度调研，可点下方重跑按钮先调研再决定。</div>
+    {% endif %}
+    <p class="cand-snippet">{{ c.snippet or "—" }}</p>
+    {% if c.notes %}<p class="cand-notes">{{ c.notes }}</p>{% endif %}
+    <div class="cand-meta">
+      <span class="cand-meta-item"><span class="cand-meta-label">来源查询</span>{{ c.source_query or "—" }}</span>
+      <span class="cand-meta-item"><span class="cand-meta-label">发现时间</span>{{ c.discovered_at | shanghai('%Y-%m-%d %H:%M') if c.discovered_at else "—" }}</span>
+      {% if c.ai_screened_at %}
+      <span class="cand-meta-item"><span class="cand-meta-label">AI 调研</span>已查 {{ c.ai_pages_checked or 0 }} 页 · {{ c.ai_screened_at | shanghai('%Y-%m-%d %H:%M') }}</span>
+      {% endif %}
+    </div>
+    {% if c.ai_screened_at %}
+    {% set analysis = c.ai_analysis_parsed %}
+    <details class="cand-details">
+      <summary>AI 深度分析详情</summary>
+      <div class="cand-detail-body">
+        {% if analysis.get("products_found") %}
+        <div class="cand-detail-block">
+          <h4>产品</h4>
+          <p>
+            {% for p in analysis["products_found"] %}{{ p.get("model") or "" }}{% if p.get("price") %}（{{ p.get("price") }}）{% endif %}{% if p.get("stock") %} · {{ p.get("stock") }}{% endif %}{% if not loop.last %}；{% endif %}{% endfor %}
+          </p>
+        </div>
+        {% endif %}
+        {% if analysis.get("b2b_signals") %}
+        <div class="cand-detail-block">
+          <h4>B2B 信号</h4>
+          <p>{{ analysis["b2b_signals"] | join("、") }}</p>
+        </div>
+        {% endif %}
+        {% if c.ai_contact_email %}
+        <div class="cand-detail-block">
+          <h4>AI 挖到的邮箱</h4>
+          <p>{{ c.ai_contact_email }}</p>
+        </div>
+        {% endif %}
+        {% if analysis.get("evidence") %}
+        <div class="cand-detail-block">
+          <h4>证据</h4>
+          {% for e in analysis["evidence"] %}
+          <p class="cand-evidence">{% if e.get("url") %}<a href="{{ e.get('url') }}" target="_blank" rel="noopener">{{ e.get("url") }}</a>：{% endif %}“{{ e.get("quote") or "" }}”</p>
+          {% endfor %}
+        </div>
+        {% endif %}
+        {% if analysis.get("risks") %}
+        <div class="cand-detail-block">
+          <h4>风险</h4>
+          <p>{{ analysis["risks"] | join("；") }}</p>
+        </div>
+        {% endif %}
+        <div class="cand-detail-block">
+          <h4>完整分析</h4>
+          <pre>{{ c.ai_analysis }}</pre>
+        </div>
+      </div>
+    </details>
+    {% endif %}
+    {% if c.status == "pending" %}
+    <div class="cand-actions">
+      <form method="post" action="/acquisition/candidates/{{ c.id }}/approve">
+        <button class="btn btn-sm btn-primary" type="submit">通过</button>
+      </form>
+      <form method="post" action="/acquisition/candidates/{{ c.id }}/reject">
+        <button class="btn btn-sm" type="submit">丢弃</button>
+      </form>
+      <form method="post" action="/acquisition/candidates/{{ c.id }}/rescreen">
+        <input type="hidden" name="engine" value="agnes">
+        <button class="btn btn-sm" type="submit" title="用 Agnes 重新调研这家">Agnes 重跑</button>
+      </form>
+      <form method="post" action="/acquisition/candidates/{{ c.id }}/rescreen">
+        <input type="hidden" name="engine" value="deepseek">
+        <button class="btn btn-sm" type="submit" title="用 DeepSeek（付费）重新调研这家，对比精度">DeepSeek 重跑</button>
+      </form>
+      <form method="post" action="/acquisition/candidates/{{ c.id }}/rescreen">
+        <input type="hidden" name="engine" value="custom">
+        <button class="btn btn-sm" type="submit" title="用自定义 AI（OpenAI 兼容）重新调研这家">自定义 AI 重跑</button>
+      </form>
+    </div>
+    {% endif %}
+  </article>
+  {% endfor %}
   {% include "_pagination.html" %}
   {% else %}
   <p class="empty">这里还没有候选。定时搜索每天跑一次（默认 6 条查询），挖到的新公司会出现在这里等你审核。</p>
