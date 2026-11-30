@@ -346,6 +346,14 @@ a { color: inherit; text-decoration: none; }
   display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px;
   align-items: start;
 }
+/* The left column may hold several cards: keep them stacked in one
+   wrapper so the grid never auto-places a card into the 300px guide
+   column (that squeezed the card and pushed its content past the
+   viewport edge). min-width: 0 lets the column shrink instead of
+   forcing the grid wider than its container. */
+.form-with-guide > .form-col {
+  display: flex; flex-direction: column; gap: 16px; min-width: 0;
+}
 .form-with-guide .form-card { max-width: none; }
 .guide-panel {
   background: var(--surface); border: 1px solid var(--border);
