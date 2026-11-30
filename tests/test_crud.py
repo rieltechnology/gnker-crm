@@ -156,6 +156,40 @@ def test_link_platform_registry_crud_and_filters(client):
     assert client.get(f"/api/links/{platform['id']}").status_code == 404
 
 
+def test_links_page_header_counts_stay_global_when_filtered(client):
+    import re
+
+    def _create(name, status):
+        resp = client.post(
+            "/api/links",
+            json={"name": name, "url": f"https://example.com/{name}",
+                  "status": status, "value": "中"},
+        )
+        assert resp.status_code == 201, resp.text
+
+    _create("Live One", "已上线")
+    _create("Pending One", "待审核")
+    _create("Pending Two", "待审核")
+    page = client.get("/links?status=已上线")
+    assert page.status_code == 200
+    # Only the live platform's card renders…
+    assert "Live One" in page.text
+    assert "Pending One" not in page.text
+    assert "Pending Two" not in page.text
+    # …but the header stat cards still show the global counts.
+    def _stat(label):
+        m = re.search(
+            r'class="cand-stat-num">(\d+)</span>\s*<span class="cand-stat-label">'
+            + re.escape(label) + r"</span>",
+            page.text,
+        )
+        assert m, label
+        return int(m.group(1))
+
+    assert _stat("已上线") == 1
+    assert _stat("待审核") == 2
+
+
 def test_dashboard_summary_reflects_real_data(client):
     company = _company(client)
     _opportunity(client, company["id"])

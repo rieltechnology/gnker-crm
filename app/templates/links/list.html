@@ -4,7 +4,38 @@
 {% block page_title %}外链平台{% endblock %}
 
 {% block content %}
-<section class="card">
+{% set live_count = counts["已上线"] %}
+{% set pending_count = counts["待审核"] %}
+{% set queued_count = counts["排队中"] %}
+{% set toregister_count = counts["待注册"] %}
+{% set skipped_count = counts["已跳过"] %}
+<section class="card cand-filter">
+  <div class="card-head">
+    <h2>外链平台</h2>
+    <span class="card-hint">已登记的目录和外链渠道；点状态卡片按状态筛选，点网址打开对方网站核对</span>
+  </div>
+  <div class="cand-stats link-stats-5">
+    <a class="cand-stat{% if status == '已上线' %} active{% endif %}" href="/links?status={{ '已上线' | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}">
+      <span class="cand-stat-num">{{ live_count }}</span>
+      <span class="cand-stat-label">已上线</span>
+    </a>
+    <a class="cand-stat{% if status == '待审核' %} active{% endif %}" href="/links?status={{ '待审核' | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}">
+      <span class="cand-stat-num">{{ pending_count }}</span>
+      <span class="cand-stat-label">待审核</span>
+    </a>
+    <a class="cand-stat{% if status == '排队中' %} active{% endif %}" href="/links?status={{ '排队中' | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}">
+      <span class="cand-stat-num">{{ queued_count }}</span>
+      <span class="cand-stat-label">排队中</span>
+    </a>
+    <a class="cand-stat{% if status == '待注册' %} active{% endif %}" href="/links?status={{ '待注册' | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}">
+      <span class="cand-stat-num">{{ toregister_count }}</span>
+      <span class="cand-stat-label">待注册</span>
+    </a>
+    <a class="cand-stat{% if status == '已跳过' %} active{% endif %}" href="/links?status={{ '已跳过' | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}">
+      <span class="cand-stat-num">{{ skipped_count }}</span>
+      <span class="cand-stat-label">已跳过</span>
+    </a>
+  </div>
   <form class="toolbar" method="get" action="/links">
     <input type="text" name="q" value="{{ q }}" placeholder="搜索平台名 / 网址…">
     <select name="status">
@@ -25,28 +56,40 @@
   </form>
 </section>
 
-<section class="card">
+<section class="cand-list">
+  <div class="cand-list-head">
+    <h2>平台列表</h2>
+    <span class="cand-list-count">共 {{ platforms | length }} 家</span>
+  </div>
   {% if platforms %}
-  <table class="table">
-    <thead><tr><th>平台</th><th>网址</th><th>状态</th><th>价值</th><th>备注</th><th></th></tr></thead>
-    <tbody>
-      {% for p in platforms %}
-      <tr>
-        <td><strong>{{ p.name }}</strong></td>
-        <td>{% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">{{ p.url }}</a>{% else %}—{% endif %}</td>
-        <td>
-          {% if p.status.value == "已上线" %}<span class="badge badge-ok">{{ p.status.value }}</span>
-          {% elif p.status.value == "已跳过" %}<span class="badge">{{ p.status.value }}</span>
-          {% elif p.status.value == "待注册" %}<span class="badge badge-warn">{{ p.status.value }}</span>
-          {% else %}<span class="badge badge-accent">{{ p.status.value }}</span>{% endif %}
-        </td>
-        <td>{{ p.value.value }}</td>
-        <td>{{ p.notes or "—" }}</td>
-        <td><a class="btn-ghost" href="/links/{{ p.id }}/edit">编辑</a></td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  {% for p in platforms %}
+  <article class="card cand-card">
+    <div class="cand-top">
+      <div class="cand-id">
+        <h3 class="cand-name">{{ p.name }}</h3>
+        {% if p.url %}<a class="cand-url" href="{{ p.url }}" target="_blank" rel="noopener">{{ p.url }}</a>{% else %}<span class="cand-loc">未填网址</span>{% endif %}
+      </div>
+      <div class="cand-scores">
+        <span class="cand-chip">价值：{{ p.value.value }}</span>
+        {% if p.status.value == "已上线" %}<span class="badge badge-ok">{{ p.status.value }}</span>
+        {% elif p.status.value == "已跳过" %}<span class="badge">{{ p.status.value }}</span>
+        {% elif p.status.value == "待注册" %}<span class="badge badge-warn">{{ p.status.value }}</span>
+        {% else %}<span class="badge badge-accent">{{ p.status.value }}</span>{% endif %}
+      </div>
+    </div>
+    {% if p.notes %}
+    <details class="cand-details">
+      <summary>备注</summary>
+      <div class="cand-detail-body">
+        <p class="cand-notes">{{ p.notes }}</p>
+      </div>
+    </details>
+    {% endif %}
+    <div class="cand-actions">
+      <a class="btn btn-sm" href="/links/{{ p.id }}/edit">编辑</a>
+    </div>
+  </article>
+  {% endfor %}
   {% else %}
   <p class="empty">还没有外链平台。点右上角“新建平台”开始登记目录和外链渠道。</p>
   {% endif %}

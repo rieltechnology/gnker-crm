@@ -801,3 +801,17 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
   .cand-scores { justify-content: flex-start; }
   .cand-card { padding: 16px; }
 }
+
+/* ---- Links page: card list (mirrors the candidates card list) ----
+   Header reuses .cand-stats / .cand-stat; the list reuses .cand-list,
+   .cand-card, .cand-top, .cand-id, .cand-name, .cand-url, .cand-scores,
+   .cand-details and .cand-actions. Only two links-specific rules here:
+   a 5-column stat grid (5 statuses, not 4) and the active stat state. */
+.link-stats-5 { grid-template-columns: repeat(5, 1fr); }
+.cand-stat.active {
+  border-color: var(--accent); background: var(--accent-soft);
+}
+
+@media (max-width: 900px) {
+  .link-stats-5 { grid-template-columns: repeat(2, 1fr); }
+}

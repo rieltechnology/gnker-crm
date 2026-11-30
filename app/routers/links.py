@@ -60,6 +60,14 @@ def list_page(
     db: Session = Depends(get_db),
 ):
     platforms = _apply_filters(db, q, status, value).all()
+    # Header stat cards show global counts, not the filtered list's counts,
+    # so filtering by one status never zeroes the other cards.
+    counts = {
+        s.value: db.query(ExternalLinkPlatform)
+        .filter(ExternalLinkPlatform.status == s)
+        .count()
+        for s in STATUSES
+    }
     return templates.TemplateResponse(
         request,
         "links/list.html",
@@ -67,6 +75,7 @@ def list_page(
             request,
             "links",
             platforms=platforms,
+            counts=counts,
             statuses=STATUSES,
             values=VALUES,
             q=q or "",
