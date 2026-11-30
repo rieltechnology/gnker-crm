@@ -26,7 +26,9 @@ from app.services import candidate_mining as mining
 from app.services.candidate_mining import (
     BraveProvider,
     DuckDuckGoProvider,
+    GoogleProvider,
     ProviderError,
+    SerperProvider,
 )
 
 
@@ -278,6 +280,191 @@ def test_get_provider_prefers_brave_when_key_set(monkeypatch):
     provider = mining.get_provider()
     assert isinstance(provider, BraveProvider)
     assert provider.api_key == "some-key"
+
+
+GOOGLE_PAYLOAD = {
+    "items": [
+        {
+            "title": "Google Distributor Ltd",
+            "link": "https://google-dist.example.com",
+            "snippet": "Wholesale distributor of presentation remotes.",
+        },
+        {
+            "title": "No Link Result",
+            "snippet": "This one has no link and must be skipped.",
+        },
+    ]
+}
+
+
+def test_google_provider_maps_items(monkeypatch):
+    def fake_get(url, params=None, headers=None, timeout=None):
+        assert "www.googleapis.com/customsearch/v1" in url
+        assert params["key"] == "test-google-key"
+        assert params["cx"] == "test-cx"
+        assert params["q"] == "wireless presenter distributor"
+        assert params["num"] == 10
+        return SimpleNamespace(status_code=200, json=lambda: GOOGLE_PAYLOAD)
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    results = GoogleProvider("test-google-key", "test-cx").search(
+        "wireless presenter distributor"
+    )
+    assert len(results) == 1
+    assert results[0]["title"] == "Google Distributor Ltd"
+    assert results[0]["href"] == "https://google-dist.example.com"
+    assert results[0]["url"] == "https://google-dist.example.com"
+    assert results[0]["snippet"] == "Wholesale distributor of presentation remotes."
+
+
+def test_google_provider_empty_items_returns_empty(monkeypatch):
+    monkeypatch.setattr(
+        httpx,
+        "get",
+        lambda *a, **k: SimpleNamespace(status_code=200, json=lambda: {"items": []}),
+    )
+    assert GoogleProvider("k", "cx").search("x") == []
+    monkeypatch.setattr(
+        httpx,
+        "get",
+        lambda *a, **k: SimpleNamespace(status_code=200, json=lambda: {}),
+    )
+    assert GoogleProvider("k", "cx").search("x") == []
+
+
+def test_google_provider_non_200_raises(monkeypatch):
+    monkeypatch.setattr(
+        httpx, "get", lambda *a, **k: SimpleNamespace(status_code=403, json=lambda: {})
+    )
+    with pytest.raises(ProviderError, match="403"):
+        GoogleProvider("bad-key", "cx").search("x")
+
+
+def test_google_provider_http_error_raises(monkeypatch):
+    def boom(*a, **k):
+        raise httpx.ConnectError("connection refused", request=None)
+
+    monkeypatch.setattr(httpx, "get", boom)
+    with pytest.raises(ProviderError):
+        GoogleProvider("k", "cx").search("x")
+
+
+def test_get_provider_priority_google_brave_ddg(monkeypatch):
+    # Brave beats Google, Google beats DuckDuckGo. (Google used to
+    # beat Brave; the order changed when Serper became the default
+    # and Google's API died — Google is kept only as a branch, see
+    # GoogleProvider.)
+    monkeypatch.setattr(settings, "serper_api_key", "")
+    monkeypatch.setattr(settings, "google_search_api_key", "g-key")
+    monkeypatch.setattr(settings, "google_search_cx", "g-cx")
+    monkeypatch.setattr(settings, "brave_api_key", "b-key")
+    provider = mining.get_provider()
+    assert isinstance(provider, BraveProvider)
+    assert provider.api_key == "b-key"
+    # Missing Brave key falls back to Google (key + cx).
+    monkeypatch.setattr(settings, "brave_api_key", "")
+    provider = mining.get_provider()
+    assert isinstance(provider, GoogleProvider)
+    assert provider.api_key == "g-key"
+    assert provider.cx == "g-cx"
+    # Missing cx falls back to DuckDuckGo.
+    monkeypatch.setattr(settings, "google_search_cx", "")
+    assert isinstance(mining.get_provider(), DuckDuckGoProvider)
+    # Missing key falls back to DuckDuckGo as well.
+    monkeypatch.setattr(settings, "google_search_cx", "g-cx")
+    monkeypatch.setattr(settings, "google_search_api_key", "")
+    assert isinstance(mining.get_provider(), DuckDuckGoProvider)
+
+
+SERPER_PAYLOAD = {
+    "organic": [
+        {
+            "title": "Serper Distributor Ltd",
+            "link": "https://serper-dist.example.com",
+            "snippet": "Wholesale distributor of presentation remotes.",
+            "position": 1,
+        },
+        {
+            "title": "No Link Result",
+            "snippet": "This one has no link and must be skipped.",
+        },
+    ]
+}
+
+
+def test_serper_provider_maps_organic(monkeypatch):
+    def fake_post(url, json=None, headers=None, timeout=None):
+        assert "google.serper.dev/search" in url
+        assert headers["X-API-KEY"] == "test-serper-key"
+        assert json["q"] == "wireless presenter distributor"
+        assert json["num"] == 10
+        return SimpleNamespace(status_code=200, json=lambda: SERPER_PAYLOAD)
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    results = SerperProvider("test-serper-key").search(
+        "wireless presenter distributor"
+    )
+    assert len(results) == 1
+    assert results[0]["title"] == "Serper Distributor Ltd"
+    assert results[0]["href"] == "https://serper-dist.example.com"
+    assert results[0]["url"] == "https://serper-dist.example.com"
+    assert results[0]["snippet"] == "Wholesale distributor of presentation remotes."
+
+
+def test_serper_provider_empty_organic_returns_empty(monkeypatch):
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *a, **k: SimpleNamespace(
+            status_code=200, json=lambda: {"organic": []}
+        ),
+    )
+    assert SerperProvider("k").search("x") == []
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda *a, **k: SimpleNamespace(status_code=200, json=lambda: {}),
+    )
+    assert SerperProvider("k").search("x") == []
+
+
+def test_serper_provider_non_200_raises(monkeypatch):
+    monkeypatch.setattr(
+        httpx, "post", lambda *a, **k: SimpleNamespace(status_code=403, json=lambda: {})
+    )
+    with pytest.raises(ProviderError, match="403"):
+        SerperProvider("bad-key").search("x")
+
+
+def test_serper_provider_http_error_raises(monkeypatch):
+    def boom(*a, **k):
+        raise httpx.ConnectError("connection refused", request=None)
+
+    monkeypatch.setattr(httpx, "post", boom)
+    with pytest.raises(ProviderError):
+        SerperProvider("k").search("x")
+
+
+def test_get_provider_priority_serper_brave_google_ddg(monkeypatch):
+    # Serper beats Brave, Brave beats Google, Google beats DuckDuckGo.
+    monkeypatch.setattr(settings, "serper_api_key", "s-key")
+    monkeypatch.setattr(settings, "brave_api_key", "b-key")
+    monkeypatch.setattr(settings, "google_search_api_key", "g-key")
+    monkeypatch.setattr(settings, "google_search_cx", "g-cx")
+    provider = mining.get_provider()
+    assert isinstance(provider, SerperProvider)
+    assert provider.api_key == "s-key"
+    # Missing Serper key falls back to Brave.
+    monkeypatch.setattr(settings, "serper_api_key", "")
+    provider = mining.get_provider()
+    assert isinstance(provider, BraveProvider)
+    # Missing Brave key falls back to Google (key + cx).
+    monkeypatch.setattr(settings, "brave_api_key", "")
+    provider = mining.get_provider()
+    assert isinstance(provider, GoogleProvider)
+    # Missing Google cx falls back to DuckDuckGo.
+    monkeypatch.setattr(settings, "google_search_cx", "")
+    assert isinstance(mining.get_provider(), DuckDuckGoProvider)
 
 
 # ---------------------------------------------------------------------

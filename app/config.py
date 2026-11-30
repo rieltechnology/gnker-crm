@@ -142,13 +142,33 @@ class Settings:
 
     # Candidate mining (phase 2, free route): the worker runs a
     # scheduled web search for new distributor/retailer candidates.
-    # Free providers only — DuckDuckGo HTML by default (no key),
-    # Brave Search API when BRAVE_API_KEY is set (free tier
-    # 2000 queries/month). Candidates always land in a review queue;
+    # Free providers only — Serper by default (2500 free queries,
+    # no card required), Brave Search API when BRAVE_API_KEY is set
+    # ($5/1000 requests, $5 monthly credit, card required since the
+    # old free tier was retired in 2026), Google Programmable Search
+    # kept only as a fallback branch (DEAD: new projects get 403
+    # PERMISSION_DENIED on the Custom Search JSON API, which is
+    # discontinued 2027-01-01, and new engines cannot search the
+    # entire web since 2026-01-20), DuckDuckGo HTML as last resort
+    # (currently unusable: HTTP 202 to plain requests, 403 to the
+    # headless browser). Candidates always land in a review queue;
     # nothing is auto-imported and no mail is ever sent from mining.
-    # The search itself is the fragile part (search engines rate-limit
-    # bots); a failed run only logs and is retried the next day.
+    # The search itself is the fragile part (search engines
+    # rate-limit bots); a failed run only logs and is retried the
+    # next day.
+    serper_api_key: str = _get("SERPER_API_KEY", "")
     brave_api_key: str = _get("BRAVE_API_KEY", "")
+    # Google Programmable Search (Custom Search JSON API) — DEAD,
+    # kept only as a fallback branch: new projects get 403
+    # PERMISSION_DENIED ("This project does not have the access to
+    # Custom Search JSON API"), the API is discontinued 2027-01-01,
+    # and new engines cannot search the entire web (retired
+    # 2026-01-20, max 50 designated domains). Do not select it for
+    # production use; the keys live only in the deployment .env —
+    # never in the repo. Either one missing falls back to
+    # DuckDuckGo.
+    google_search_api_key: str = _get("GOOGLE_SEARCH_API_KEY", "")
+    google_search_cx: str = _get("GOOGLE_SEARCH_CX", "")
     candidate_mining_enabled: bool = _get(
         "CANDIDATE_MINING_ENABLED", "true"
     ).lower() in ("1", "true", "yes")

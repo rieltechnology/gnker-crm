@@ -4,10 +4,23 @@ The phase-1 acquisition module can only import lists a human prepared;
 it cannot discover buyers by itself. This module adds discovery, on
 the free route only:
 
-- Default provider: DuckDuckGo HTML (https://html.duckduckgo.com/html/,
-  plain GET with a browser UA, no key, no account).
-- Optional provider: Brave Search API when BRAVE_API_KEY is set
-  (free tier 2000 queries/month).
+- Default provider: Serper (serper.dev, POST
+  https://google.serper.dev/search with an X-API-KEY header,
+  2500 free queries on signup, no card required). Needs
+  SERPER_API_KEY.
+- Fallback provider: Brave Search API when BRAVE_API_KEY is set
+  ($5/1000 requests, $5 free credit/month, card required — the old
+  2000-queries/month free tier was retired in 2026).
+- Google Programmable Search (Custom Search JSON API) is DEAD and
+  kept only as a fallback branch: new projects get 403
+  PERMISSION_DENIED, the API is discontinued 2027-01-01, and new
+  engines cannot search the entire web since 2026-01-20 (max 50
+  designated domains). Do not select it for production use.
+- Last resort: DuckDuckGo HTML (https://html.duckduckgo.com/html/,
+  plain GET with a browser UA, no key, no account) — currently
+  UNUSABLE: it returns HTTP 202 to plain requests and HTTP 403 to
+  the headless Chromium on the server, so it is kept only as a
+  fallback and produces no candidates until DuckDuckGo unblocks us.
 
 Every company found lands in a review queue (`acquisition_candidates`,
 status pending). NOTHING is auto-imported and NO mail is ever sent
@@ -344,8 +357,10 @@ class DuckDuckGoProvider:
 class BraveProvider:
     """Brave Search API (used only when BRAVE_API_KEY is set).
 
-    Free tier is 2000 queries/month; the key lives only in the
-    deployment .env, never in the repo.
+    $5/1000 requests with $5 free credit/month; a card is required
+    at signup (the old 2000-queries/month free tier was retired in
+    2026). The key lives only in the deployment .env, never in the
+    repo.
     """
 
     def __init__(self, api_key: str):
@@ -388,11 +403,141 @@ class BraveProvider:
         return out
 
 
+GOOGLE_SEARCH_URL = "https://www.googleapis.com/customsearch/v1"
+
+
+class GoogleProvider:
+    """Google Programmable Search (Custom Search JSON API).
+
+    DEAD — kept only as a fallback branch, never select it for
+    production use: new projects get 403 PERMISSION_DENIED ("This
+    project does not have the access to Custom Search JSON API"),
+    the API is discontinued 2027-01-01, and new engines cannot
+    search the entire web since 2026-01-20 (max 50 designated
+    domains). The key and cx live only in the deployment .env,
+    never in the repo.
+    """
+
+    def __init__(self, api_key: str, cx: str):
+        self.api_key = api_key
+        self.cx = cx
+
+    def search(self, query: str) -> list[dict]:
+        try:
+            resp = httpx.get(
+                GOOGLE_SEARCH_URL,
+                params={
+                    "key": self.api_key,
+                    "cx": self.cx,
+                    "q": query,
+                    "num": 10,
+                },
+                timeout=30.0,
+            )
+        except httpx.HTTPError as e:
+            raise ProviderError(f"Google 搜索请求失败：{e}") from e
+        if resp.status_code != 200:
+            raise ProviderError(f"Google 搜索返回 HTTP {resp.status_code}")
+        try:
+            data = resp.json()
+        except ValueError as e:
+            raise ProviderError("Google 搜索返回的不是 JSON") from e
+        items = data.get("items") or []
+        out = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            url = (item.get("link") or "").strip()
+            if not url:
+                continue
+            out.append(
+                {
+                    "title": (item.get("title") or "").strip(),
+                    # "href" is the Google field name (link); "url"
+                    # is the pipeline's canonical key — both carry
+                    # the same value so results flow into mining.
+                    "href": url,
+                    "url": url,
+                    "snippet": (item.get("snippet") or "").strip(),
+                }
+            )
+        return out
+
+
+SERPER_SEARCH_URL = "https://google.serper.dev/search"
+
+
+class SerperProvider:
+    """Serper (serper.dev) — Google results as JSON, no scraping.
+
+    The current default free source: 2500 free queries on signup,
+    no card required (one-time allowance; after that, prepaid
+    credit packs from $50/50,000). One query returning up to 10
+    results costs 1 credit. Needs an API key (SERPER_API_KEY);
+    the key lives only in the deployment .env, never in the repo.
+    """
+
+    def __init__(self, api_key: str):
+        self.api_key = api_key
+
+    def search(self, query: str) -> list[dict]:
+        try:
+            resp = httpx.post(
+                SERPER_SEARCH_URL,
+                json={"q": query, "num": 10},
+                headers={
+                    "X-API-KEY": self.api_key,
+                    "Content-Type": "application/json",
+                },
+                timeout=30.0,
+            )
+        except httpx.HTTPError as e:
+            raise ProviderError(f"Serper 请求失败：{e}") from e
+        if resp.status_code != 200:
+            raise ProviderError(f"Serper 返回 HTTP {resp.status_code}")
+        try:
+            data = resp.json()
+        except ValueError as e:
+            raise ProviderError("Serper 返回的不是 JSON") from e
+        items = data.get("organic") or []
+        out = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            url = (item.get("link") or "").strip()
+            if not url:
+                continue
+            out.append(
+                {
+                    "title": (item.get("title") or "").strip(),
+                    # "href" is the Serper field name (link); "url"
+                    # is the pipeline's canonical key — both carry
+                    # the same value so results flow into mining.
+                    "href": url,
+                    "url": url,
+                    "snippet": (item.get("snippet") or "").strip(),
+                }
+            )
+        return out
+
+
 def get_provider():
-    """Brave when a key is configured, otherwise DuckDuckGo HTML."""
-    key = (settings.brave_api_key or "").strip()
-    if key:
-        return BraveProvider(key)
+    """Serper when a key is configured, else Brave when a key is
+    configured, else Google when key + cx are both configured
+    (kept only as a branch — the Google API is dead, see
+    GoogleProvider), else DuckDuckGo HTML. A missing key never
+    selects Serper/Brave; a missing cx never selects Google (both
+    fall back)."""
+    serper_key = (settings.serper_api_key or "").strip()
+    if serper_key:
+        return SerperProvider(serper_key)
+    brave_key = (settings.brave_api_key or "").strip()
+    if brave_key:
+        return BraveProvider(brave_key)
+    google_key = (settings.google_search_api_key or "").strip()
+    google_cx = (settings.google_search_cx or "").strip()
+    if google_key and google_cx:
+        return GoogleProvider(google_key, google_cx)
     return DuckDuckGoProvider()
 
 
@@ -464,7 +609,8 @@ def mine_candidates(
 ) -> dict:
     """Run one mining pass: N queries, store only new candidates.
 
-    `provider` defaults to get_provider() (Brave with a key, else
+    `provider` defaults to get_provider() (Serper with a key,
+    else Brave with a key, else Google with key + cx, else
     DuckDuckGo). `queries` defaults to the next rotation slice.
     `sleep_fn` defaults to time.sleep (tests pass a no-op). Never
     raises: a failed query is recorded in stats["errors"] and the run
