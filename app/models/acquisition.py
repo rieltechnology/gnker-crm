@@ -15,6 +15,8 @@ bit the WhatsApp unread badge on Postgres).
 
 from datetime import datetime
 
+import json
+
 from sqlalchemy import (
     Boolean,
     DateTime,
@@ -58,6 +60,108 @@ class SequenceStatus:
     COMPLETED = "completed"
 
     ALL = (ACTIVE, PAUSED, REPLIED, COMPLETED)
+
+
+class CandidateStatus:
+    """Review-queue state for a search-mined candidate (plain strings).
+
+    A candidate is only ever a *proposal*: it becomes a lead when a
+    human approves it (status -> imported, lead created via the
+    phase-1 import path), or it is dropped (status -> rejected).
+    Nothing is auto-imported and no mail is ever sent from mining.
+    """
+
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    IMPORTED = "imported"
+
+    ALL = (PENDING, APPROVED, REJECTED, IMPORTED)
+    LABELS = {
+        PENDING: "待审核",
+        APPROVED: "已通过",
+        REJECTED: "已丢弃",
+        IMPORTED: "已导入",
+    }
+
+
+class CandidateAIFit:
+    """Agnes deep-research verdict (plain strings, stored as-is).
+
+    The verdict is a *proposal* for the human reviewer: Agnes only
+    judges the fetched page text. It cannot verify email
+    deliverability or live stock.
+    """
+
+    LIKELY = "likely_distributor"
+    UNCLEAR = "unclear"
+    NOT_FIT = "not_fit"
+
+    ALL = (LIKELY, UNCLEAR, NOT_FIT)
+    LABELS = {
+        LIKELY: "可能是分销商",
+        UNCLEAR: "不确定",
+        NOT_FIT: "不合适",
+    }
+
+
+class AcquisitionCandidate(Base):
+    """One company found by the scheduled free web search.
+
+    The dedup key is the normalized domain (lowercase, no www., no
+    trailing slash) — enforced in the service layer, not the DB, so a
+    re-run after a restart never creates a duplicate row.
+    """
+
+    __tablename__ = "acquisition_candidates"
+    __table_args__ = (
+        Index("ix_acquisition_candidates_status", "status"),
+        Index("ix_acquisition_candidates_website", "website"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    website: Mapped[str] = mapped_column(String(255), default="")
+    country: Mapped[str] = mapped_column(String(100), default="")
+    city: Mapped[str] = mapped_column(String(100), default="")
+    # The exact search query that surfaced this candidate.
+    source_query: Mapped[str] = mapped_column(String(500), default="")
+    # Search-result snippet shown to the reviewer.
+    snippet: Mapped[str] = mapped_column(Text, default="")
+    # Heuristic fit score (keyword signals in title + snippet).
+    score: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(
+        String(20), default=CandidateStatus.PENDING, nullable=False
+    )
+    discovered_at: Mapped[datetime | None] = mapped_column(DateTime)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Starts as "来源：<result url>"; the reviewer may add notes.
+    notes: Mapped[str] = mapped_column(Text, default="")
+    # Agnes deep research (phase 2): a multi-page crawl verdict.
+    # All NULL/empty until a screening succeeds; ai_screened_at
+    # stays NULL on failure so a later run retries the candidate.
+    ai_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ai_fit: Mapped[str] = mapped_column(String(20), default="")
+    ai_reason: Mapped[str] = mapped_column(Text, default="")
+    ai_contact_email: Mapped[str] = mapped_column(String(255), default="")
+    # Which engine produced the verdict ("agnes" / "deepseek").
+    ai_engine: Mapped[str] = mapped_column(String(20), default="")
+    # The whole Agnes JSON verdict (fit, score, company_name,
+    # country, contact_email, products_found, b2b_signals, evidence,
+    # risks, reason) as a JSON string.
+    ai_analysis: Mapped[str] = mapped_column(Text, default="")
+    ai_pages_checked: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ai_screened_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    @property
+    def ai_analysis_parsed(self) -> dict:
+        """The stored Agnes verdict as a dict ({} when absent or
+        unparsable) — used by the review page template."""
+        try:
+            data = json.loads(self.ai_analysis or "")
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
 
 
 class AcquisitionLead(Base):

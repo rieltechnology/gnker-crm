@@ -14,6 +14,13 @@ RUN apt-get update \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Headless browser for candidate deep research (Playwright + Chromium).
+# The image gets bigger and the build slower — expected: the worker
+# renders JS-heavy candidate sites with a real browser. (ego lite was
+# considered first but has no Linux build, so it cannot run on the
+# server; Playwright renders the same way.)
+RUN playwright install --with-deps chromium
+
 COPY . .
 
 EXPOSE 8000

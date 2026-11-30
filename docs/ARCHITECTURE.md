@@ -77,6 +77,74 @@ Browser ──► FastAPI (app/main.py)
   marks the lead replied, moves the opportunity to 已确认 and writes a
   timeline note. The sequence never replies and never sends a 4th step;
   follow-up is human, from sales@gnker.com.
+- **Candidate mining** (built 2026-11-30, phase 2 free route) — the worker
+  also runs a daily scheduled web search for new distributor/retailer
+  candidates (`acquisition_candidates`: company, website, country, city,
+  source query, snippet, score, status pending/approved/rejected/
+  imported, discovered/reviewed timestamps, notes). Provider is
+  DuckDuckGo HTML by default (no key) or the Brave Search API when
+  `BRAVE_API_KEY` is set (free tier 2000 queries/month); see
+  `app/services/candidate_mining.py`. A fixed query list (country +
+  generic keywords, no buyer data) rotates a few queries per run
+  (`CANDIDATE_MINING_QUERIES_PER_RUN`, default 6, 5 s between queries);
+  results are filtered (marketplace/platform/brand blocklist), deduped
+  by normalized domain against CRM companies, imported leads and all
+  candidates (including rejected ones, so a dropped company never
+  re-surfaces), scored on distributor/wholesale/B2B keyword signals,
+  and stored pending. Review page `/acquisition/candidates` (paginated,
+  filterable by status): approve reuses the phase-1 import path
+  (Company + Person + Opportunity at 询盘， lead in status new; when
+  AI deep research found a contact email it is carried into the
+  import, so the Person is created and the 3-step sequence starts —
+  otherwise no sequence, and the lead waits for a human to find the
+  contact); reject keeps the row
+  so the domain is never mined again. Free-route limits: search engines
+  rate-limit bots, so a run may be skipped (429/403/timeout) and is
+  retried the next day; results are candidates, not verified buyers —
+  the reviewer must check the product page and the contact email before
+  approving. Mining never raises into the worker (every provider call
+  is wrapped per query; a fully failed run returns skipped=True).
+- **Candidate AI deep research** (built 2026-11-30) — after mining stores
+  new candidates, the worker deep-researches up to
+  `CANDIDATE_AI_MAX_PER_RUN` (default 5) per run (see
+  `app/services/candidate_ai.py` + `app/services/page_fetch.py`). Per
+  candidate: fetch the homepage, then up to 4 more same-domain pages
+  (the search-result URL first when it is a same-domain page, then
+  internal links, product/distributor/about/contact first; PDF/images/
+  external links skipped; 10 s per page, 2 s between pages; 3000
+  chars/page, ~12000 chars total evidence). Fetching is static httpx
+  first; a page whose static text is under 500 chars is re-fetched in a
+  headless browser — Playwright + Chromium (`playwright install
+  --with-deps chromium` in the Dockerfile; the image gets bigger and
+  the build slower, expected). The user decided 2026-11-30 the server
+  browser is Playwright + Chromium because ego lite has no Linux build
+  and cannot run on the server; the effect is the same, a real browser
+  rendering. One `BrowserSession` is shared per candidate crawl
+  (launch once, many pages, close after; lazy launch — the browser
+  only starts when a page actually needs it).
+  `CANDIDATE_BROWSER_ENABLED=false` disables the browser entirely.
+  The whole evidence pack goes once to one AI engine
+  (`app/services/agnes.py` by default, free;
+  `app/services/deepseek.py` when `CANDIDATE_AI_ENGINE=deepseek` —
+  paid, key only from `DEEPSEEK_API_KEY` in the server .env; DeepSeek
+  without a key falls back to Agnes with a warning) for a JSON verdict
+  (fit likely_distributor/unclear/not_fit, score 0-100, company/
+  country/contact email, products with price/stock, B2B signals,
+  evidence quotes, risks, Chinese reason). The verdict is stored on
+  the candidate (`ai_score`, `ai_fit`, `ai_reason`, `ai_contact_email`,
+  `ai_engine`, `ai_analysis` JSON, `ai_pages_checked`,
+  `ai_screened_at`; migration `5452c841b869`, down_revision
+  `a7bc76c900c2`). The review page shows the analysis per row (default
+  sort by AI score desc, `?ai=likely` filter) and offers a per-row
+  rescreen (`POST /acquisition/candidates/{id}/rescreen`,
+  engine=agnes|deepseek) — success replaces the AI fields, failure
+  keeps the old analysis and reports it. Limits: the engine only
+  judges fetched page text; it cannot verify email deliverability or
+  live stock; link discovery reads static HTML, so a JS-only site
+  contributes fewer pages; a failed fetch or unparsable AI reply
+  leaves the candidate at its keyword score and marks it incomplete
+  (`ai_screened_at` stays NULL) for a later retry. Screening never
+  raises into mining or mail sync.
 
 ## Data flow
 

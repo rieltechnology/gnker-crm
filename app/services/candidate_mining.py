@@ -1,0 +1,647 @@
+"""Candidate mining — free scheduled web search for new prospects (phase 2).
+
+The phase-1 acquisition module can only import lists a human prepared;
+it cannot discover buyers by itself. This module adds discovery, on
+the free route only:
+
+- Default provider: DuckDuckGo HTML (https://html.duckduckgo.com/html/,
+  plain GET with a browser UA, no key, no account).
+- Optional provider: Brave Search API when BRAVE_API_KEY is set
+  (free tier 2000 queries/month).
+
+Every company found lands in a review queue (`acquisition_candidates`,
+status pending). NOTHING is auto-imported and NO mail is ever sent
+from mining: a human approves (reuses the phase-1 import path, which
+creates Company + Person + Opportunity at 询盘 stage) or rejects each
+candidate on /acquisition/candidates.
+
+Honest limits (also in README / ARCHITECTURE): search engines
+rate-limit bots, so a run may be skipped (429/403/timeout) and is
+simply retried the next day; results are candidates, not verified
+buyers — the reviewer must check the product page and the contact
+email before approving. The free route never sees customs data.
+
+Failure isolation: every provider call is wrapped per query; a failed
+query is logged in the returned stats and the run continues. A run
+that fails on every query returns skipped=True and raises nothing, so
+the worker's mail sync and outreach are never affected.
+"""
+
+import re
+import time
+from datetime import datetime
+from html.parser import HTMLParser
+from urllib.parse import parse_qs, unquote, urlparse
+
+import httpx
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.models import (
+    AcquisitionCandidate,
+    AcquisitionLead,
+    CandidateStatus,
+    Company,
+)
+from app.services.acquisition import confirm_import, new_batch_id
+
+QUERY_SLEEP_SECONDS = 5
+
+# ---------------------------------------------------------------------
+# Search queries: (country, query). Country names + generic keywords
+# only — no buyer data lives in this list. Priority coverage is the
+# countries batch 2 did not reach (Brazil, Sweden, Norway, Austria,
+# Switzerland, Ireland, Romania, Israel, Saudi Arabia, Qatar, Japan,
+# South Korea, Taiwan, Hong Kong, Tanzania, Zambia, Senegal,
+# Côte d'Ivoire, Angola, Botswana, Namibia, Cameroon, Turkey).
+# ---------------------------------------------------------------------
+MINING_QUERIES: list[tuple[str, str]] = [
+    ("Brazil", "wireless presentation remote distributor Brazil"),
+    ("Sweden", "Logitech Spotlight reseller Sweden"),
+    ("Norway", "presentation remote wholesale supplier Norway"),
+    ("Austria", "wireless presenter distributor Austria"),
+    ("Switzerland", "Logitech R500s reseller Switzerland"),
+    ("Ireland", "presentation remote supplier Ireland"),
+    ("Romania", "wireless presentation remote distributor Romania"),
+    ("Israel", "Logitech Spotlight reseller Israel"),
+    ("Saudi Arabia", "presentation remote wholesale supplier Saudi Arabia"),
+    ("Qatar", "wireless presenter distributor Qatar"),
+    ("Japan", "Logitech presentation remote reseller Japan"),
+    ("South Korea", "wireless presentation remote distributor South Korea"),
+    ("Taiwan", "presentation remote wholesale supplier Taiwan"),
+    ("Hong Kong", "Logitech Spotlight reseller Hong Kong"),
+    ("Tanzania", "wireless presentation remote distributor Tanzania"),
+    ("Zambia", "office electronics supplier Zambia presentation remote"),
+    ("Senegal", "Logitech reseller Senegal"),
+    ("Côte d'Ivoire", "wireless presentation remote distributor Ivory Coast"),
+    ("Angola", "presentation remote supplier Angola"),
+    ("Botswana", "Logitech Spotlight reseller Botswana"),
+    ("Namibia", "wireless presenter distributor Namibia"),
+    ("Cameroon", "presentation remote wholesale supplier Cameroon"),
+    ("Turkey", "Logitech presentation remote distributor Turkey"),
+]
+
+# Rotation cursor (worker-process-local). Each run takes the next N
+# queries and wraps around to the start when the list is exhausted.
+# A worker restart restarts the cycle from the top — harmless, because
+# dedup by domain means re-searched queries produce no duplicates.
+_QUERY_CURSOR = 0
+
+
+def next_queries(n: int) -> list[tuple[str, str]]:
+    """Take the next n queries from the rotation (wraps around)."""
+    global _QUERY_CURSOR
+    total = len(MINING_QUERIES)
+    if total == 0 or n <= 0:
+        return []
+    out = []
+    for _ in range(min(n, total)):
+        out.append(MINING_QUERIES[_QUERY_CURSOR % total])
+        _QUERY_CURSOR = (_QUERY_CURSOR + 1) % total
+    return out
+
+
+def reset_query_cursor() -> None:
+    """Test helper: restart the rotation from the first query."""
+    global _QUERY_CURSOR
+    _QUERY_CURSOR = 0
+
+
+# ---------------------------------------------------------------------
+# Domain helpers
+# ---------------------------------------------------------------------
+
+def normalize_domain(value: str) -> str:
+    """Dedup key for a website/URL: lowercase host, no www., no path.
+
+    Empty or unparsable input returns "" (never raises).
+    """
+    value = (value or "").strip()
+    if not value:
+        return ""
+    if "://" not in value:
+        value = "https://" + value
+    try:
+        host = urlparse(value).hostname or ""
+    except ValueError:
+        return ""
+    host = host.lower()
+    if host.startswith("www."):
+        host = host[4:]
+    return host
+
+
+# Hosts that are never prospects: marketplaces, platforms, the brand
+# itself (logitech.com), social/video sites, search engines, and our
+# own site. Matching is by host label, so "amazon.co.uk" is blocked
+# but "amazonas-office.example.com" (label "amazonas-office") is not.
+BLOCKED_HOST_LABELS = {
+    "amazon",
+    "ebay",
+    "aliexpress",
+    "alibaba",
+    "logitech",
+    "facebook",
+    "linkedin",
+    "youtube",
+    "twitter",
+    "wikipedia",
+    "reddit",
+    "pinterest",
+    "instagram",
+    "google",
+    "bing",
+    "duckduckgo",
+    "brave",
+    "gnker",
+    "made-in-china",
+    "globalsources",
+    "dhgate",
+    "walmart",
+    "bestbuy",
+    "target",
+    "tiktok",
+}
+BLOCKED_HOSTS = {"x.com"}
+
+
+def is_blocked_domain(domain: str) -> bool:
+    """True when the domain can never be a prospect."""
+    if not domain:
+        return True
+    if domain in BLOCKED_HOSTS:
+        return True
+    return any(label in BLOCKED_HOST_LABELS for label in domain.split("."))
+
+
+# Keyword signals in title + snippet. Distributor/wholesale language
+# scores highest; a plain retailer with no B2B signal scores low but
+# is still kept for review (the human decides).
+SCORE_KEYWORDS = {
+    "distributor": 3,
+    "distribuidor": 3,
+    "distribuidora": 3,
+    "wholesale": 3,
+    "reseller": 2,
+    "b2b": 2,
+    "supplier": 2,
+    "logitech": 2,
+    "presentation remote": 2,
+    "wireless presenter": 2,
+    "spotlight": 2,
+    "bulk": 2,
+    "office": 1,
+    "retailer": 1,
+    "trade": 1,
+    "it ": 1,
+}
+
+
+def score_result(title: str, snippet: str) -> int:
+    """Heuristic fit score from the search result's title + snippet."""
+    text = f"{title or ''} {snippet or ''}".lower()
+    return sum(points for kw, points in SCORE_KEYWORDS.items() if kw in text)
+
+
+_TITLE_SPLIT = re.compile(r"\s*(?:\|| - | – | — | · | :: | / )\s*")
+_PRODUCT_WORDS = re.compile(r"\b(r400|r500s?|spotlight|logitech)\b", re.I)
+
+
+def company_name_from_title(title: str, domain: str) -> str:
+    """Best-effort company name from a result title.
+
+    Takes the first segment before a separator (" | ", " - ", ...).
+    When the first segment is a product name ("Logitech R500s ...")
+    or the title is empty, falls back to the domain
+    ("office-land" -> "Office Land").
+    """
+    title = (title or "").strip()
+    if title:
+        first = _TITLE_SPLIT.split(title, maxsplit=1)[0].strip()
+        if first and not _PRODUCT_WORDS.search(first):
+            return first[:255]
+    base = domain.split(".")[0].replace("-", " ").strip()
+    return (base.title() or domain)[:255]
+
+
+# ---------------------------------------------------------------------
+# Search providers
+# ---------------------------------------------------------------------
+
+class ProviderError(Exception):
+    """A search provider failed (rate-limited, blocked, timed out)."""
+
+
+DDG_URL = "https://html.duckduckgo.com/html/"
+DDG_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36"
+)
+
+
+def _ddg_target(href: str) -> str:
+    """Resolve a DuckDuckGo result link to the real target URL.
+
+    DDG wraps results as //duckduckgo.com/l/?uddg=<urlencoded>&rut=...;
+    the real URL is the uddg parameter. A plain http(s) link is
+    returned as-is.
+    """
+    href = (href or "").strip()
+    if not href:
+        return ""
+    if href.startswith("//"):
+        href = "https:" + href
+    try:
+        parsed = urlparse(href)
+    except ValueError:
+        return ""
+    uddg = parse_qs(parsed.query).get("uddg")
+    if uddg:
+        return unquote(uddg[0])
+    if parsed.scheme in ("http", "https") and parsed.hostname:
+        return href
+    return ""
+
+
+class _DDGParser(HTMLParser):
+    """Minimal parser for the DuckDuckGo HTML results page.
+
+    Each result is an <a class="result__a"> (title + link) followed by
+    an <a class="result__snippet"> (snippet). Only those two classes
+    are read; everything else on the page is ignored.
+    """
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.results: list[dict] = []
+        self._current: dict | None = None
+        self._in_title = False
+        self._in_snippet = False
+        self._buf: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "a":
+            return
+        cls = dict(attrs).get("class", "").split()
+        if "result__a" in cls:
+            self._current = {
+                "title": "",
+                "url": _ddg_target(dict(attrs).get("href", "")),
+                "snippet": "",
+            }
+            self.results.append(self._current)
+            self._in_title = True
+            self._buf = []
+        elif "result__snippet" in cls:
+            self._in_snippet = True
+            self._buf = []
+
+    def handle_data(self, data):
+        if self._in_title or self._in_snippet:
+            self._buf.append(data)
+
+    def handle_endtag(self, tag):
+        if tag != "a":
+            return
+        if self._in_title:
+            if self._current is not None:
+                self._current["title"] = "".join(self._buf).strip()
+            self._in_title = False
+            self._buf = []
+        elif self._in_snippet:
+            if self._current is not None:
+                self._current["snippet"] = "".join(self._buf).strip()
+            self._in_snippet = False
+            self._buf = []
+
+
+def parse_ddg_html(html: str) -> list[dict]:
+    """Parse a DuckDuckGo HTML results page into result dicts."""
+    parser = _DDGParser()
+    parser.feed(html or "")
+    return [r for r in parser.results if r.get("url")]
+
+
+class DuckDuckGoProvider:
+    """Free provider: DuckDuckGo HTML, no key, no account."""
+
+    def search(self, query: str) -> list[dict]:
+        try:
+            resp = httpx.get(
+                DDG_URL,
+                params={"q": query},
+                headers={"User-Agent": DDG_UA},
+                timeout=30.0,
+            )
+        except httpx.HTTPError as e:
+            raise ProviderError(f"DuckDuckGo 请求失败：{e}") from e
+        if resp.status_code != 200:
+            raise ProviderError(f"DuckDuckGo 返回 HTTP {resp.status_code}")
+        return parse_ddg_html(resp.text)
+
+
+class BraveProvider:
+    """Brave Search API (used only when BRAVE_API_KEY is set).
+
+    Free tier is 2000 queries/month; the key lives only in the
+    deployment .env, never in the repo.
+    """
+
+    def __init__(self, api_key: str):
+        self.api_key = api_key
+
+    def search(self, query: str) -> list[dict]:
+        try:
+            resp = httpx.get(
+                "https://api.search.brave.com/res/v1/web/search",
+                params={"q": query, "count": 10},
+                headers={
+                    "X-Subscription-Token": self.api_key,
+                    "Accept": "application/json",
+                },
+                timeout=30.0,
+            )
+        except httpx.HTTPError as e:
+            raise ProviderError(f"Brave 请求失败：{e}") from e
+        if resp.status_code != 200:
+            raise ProviderError(f"Brave 返回 HTTP {resp.status_code}")
+        try:
+            data = resp.json()
+        except ValueError as e:
+            raise ProviderError("Brave 返回的不是 JSON") from e
+        items = data.get("results") or (data.get("web") or {}).get("results") or []
+        out = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            url = (item.get("url") or "").strip()
+            if not url:
+                continue
+            out.append(
+                {
+                    "title": (item.get("title") or "").strip(),
+                    "url": url,
+                    "snippet": (item.get("description") or "").strip(),
+                }
+            )
+        return out
+
+
+def get_provider():
+    """Brave when a key is configured, otherwise DuckDuckGo HTML."""
+    key = (settings.brave_api_key or "").strip()
+    if key:
+        return BraveProvider(key)
+    return DuckDuckGoProvider()
+
+
+# ---------------------------------------------------------------------
+# Mining run (worker entry point)
+# ---------------------------------------------------------------------
+
+def _existing_domains(db: Session) -> set[str]:
+    """Domains already known: CRM companies, imported leads, and all
+    candidates (including rejected ones — a rejected company is never
+    re-surfaced)."""
+    known: set[str] = set()
+    for company in db.query(Company).all():
+        domain = normalize_domain(company.website)
+        if domain:
+            known.add(domain)
+    for lead in db.query(AcquisitionLead).all():
+        domain = normalize_domain(lead.website)
+        if domain:
+            known.add(domain)
+    for candidate in db.query(AcquisitionCandidate).all():
+        domain = normalize_domain(candidate.website)
+        if domain:
+            known.add(domain)
+    return known
+
+
+def _result_to_candidate(
+    db: Session,
+    result: dict,
+    country: str,
+    query: str,
+    known: set[str],
+    now: datetime,
+) -> AcquisitionCandidate | None:
+    """Turn one search result into a pending candidate, or None when
+    it is blocked, already known, or has no usable domain."""
+    url = (result.get("url") or "").strip()
+    domain = normalize_domain(url)
+    if not domain or is_blocked_domain(domain):
+        return None
+    if domain in known:
+        return None
+    title = (result.get("title") or "").strip()
+    snippet = (result.get("snippet") or "").strip()
+    candidate = AcquisitionCandidate(
+        company_name=company_name_from_title(title, domain),
+        website=f"https://{domain}",
+        country=country,
+        city="",
+        source_query=query,
+        snippet=snippet[:2000],
+        score=score_result(title, snippet),
+        status=CandidateStatus.PENDING,
+        discovered_at=now,
+        notes=f"来源：{url}" if url else "",
+    )
+    db.add(candidate)
+    known.add(domain)
+    return candidate
+
+
+def mine_candidates(
+    db: Session,
+    provider=None,
+    queries: list[tuple[str, str]] | None = None,
+    sleep_fn=None,
+    now: datetime | None = None,
+) -> dict:
+    """Run one mining pass: N queries, store only new candidates.
+
+    `provider` defaults to get_provider() (Brave with a key, else
+    DuckDuckGo). `queries` defaults to the next rotation slice.
+    `sleep_fn` defaults to time.sleep (tests pass a no-op). Never
+    raises: a failed query is recorded in stats["errors"] and the run
+    continues; a run that fails on every query returns skipped=True.
+    Nothing is imported and no mail is sent — candidates are pending
+    until a human approves them.
+    """
+    now = now or datetime.utcnow()
+    if not settings.candidate_mining_enabled:
+        return {
+            "queries_run": 0,
+            "results": 0,
+            "new_candidates": 0,
+            "skipped": True,
+            "errors": ["candidate mining disabled (CANDIDATE_MINING_ENABLED=false)"],
+        }
+    sleep_fn = sleep_fn or time.sleep
+    provider = provider or get_provider()
+    if queries is None:
+        queries = next_queries(settings.candidate_mining_queries_per_run)
+    stats: dict = {
+        "queries_run": 0,
+        "results": 0,
+        "new_candidates": 0,
+        "ai_screened": 0,
+        "ai_failed": 0,
+        "skipped": False,
+        "errors": [],
+    }
+    if not queries:
+        stats["skipped"] = True
+        return stats
+    known = _existing_domains(db)
+    new_rows: list[AcquisitionCandidate] = []
+    for i, (country, query) in enumerate(queries):
+        try:
+            results = provider.search(query)
+            stats["queries_run"] += 1
+        except Exception as e:  # noqa: BLE001 — one bad query must not kill the run
+            stats["errors"].append(f"{query}: {e}")
+            continue
+        stats["results"] += len(results)
+        for result in results:
+            row = _result_to_candidate(db, result, country, query, known, now)
+            if row is not None:
+                new_rows.append(row)
+                stats["new_candidates"] += 1
+        if i < len(queries) - 1:
+            try:
+                sleep_fn(QUERY_SLEEP_SECONDS)
+            except Exception:  # noqa: BLE001 — sleeping must never fail the run
+                pass
+    if stats["queries_run"] == 0:
+        stats["skipped"] = True
+    # Agnes deep research (phase 2): crawl each new candidate's site
+    # and ask Agnes once for a structured verdict. Screened first
+    # are the highest keyword-scored new candidates; if slots
+    # remain, top up with older pending candidates that were never
+    # screened (ai_screened_at IS NULL). Fully wrapped: a screening
+    # failure is recorded in stats and can never skip the commit
+    # below or break the worker.
+    try:
+        from app.services import candidate_ai
+
+        limit = max(0, settings.candidate_ai_max_per_run)
+        to_screen = sorted(
+            new_rows, key=lambda c: (c.score or 0), reverse=True
+        )[:limit]
+        if len(to_screen) < limit:
+            try:
+                db.flush()
+                seen_ids = {c.id for c in to_screen}
+                backlog = (
+                    db.query(AcquisitionCandidate)
+                    .filter(
+                        AcquisitionCandidate.status == CandidateStatus.PENDING,
+                        AcquisitionCandidate.ai_screened_at.is_(None),
+                    )
+                    .order_by(
+                        AcquisitionCandidate.score.desc(),
+                        AcquisitionCandidate.discovered_at.desc(),
+                    )
+                    .limit(limit - len(to_screen))
+                    .all()
+                )
+                to_screen += [c for c in backlog if c.id not in seen_ids]
+            except Exception:
+                pass
+        ai_stats = candidate_ai.screen_new_candidates(
+            db, to_screen, sleep_fn=sleep_fn
+        )
+        stats["ai_screened"] = ai_stats.get("screened", 0)
+        stats["ai_failed"] = ai_stats.get("failed", 0)
+    except Exception as e:  # noqa: BLE001 — screening must never break mining
+        stats["errors"].append(f"AI 预审失败：{e}")
+    db.commit()
+    return stats
+
+
+# ---------------------------------------------------------------------
+# Review actions (called from the router)
+# ---------------------------------------------------------------------
+
+def approve_candidate(
+    db: Session, candidate: AcquisitionCandidate, now: datetime | None = None
+) -> dict:
+    """Approve a candidate: reuse the phase-1 import path to create
+    Company + Person + Opportunity (stage 询盘) and a lead in status
+    new. Candidates carry no contact email of their own; when AI deep
+    research found one (ai_contact_email), it is carried into the
+    import, so the lead gets a Person and the 3-step sequence starts
+    at once. Without one, no sequence starts — the lead waits for a
+    human to find the contact and start outreach.
+
+    Idempotent: an already-imported candidate returns at once. When
+    the company/lead already exists in the CRM, confirm_import skips
+    it; the candidate is then marked rejected with a note (the queue
+    must not keep offering it), not imported.
+    """
+    now = now or datetime.utcnow()
+    if candidate.status == CandidateStatus.IMPORTED:
+        return {
+            "created": 0,
+            "skipped_company": 0,
+            "skipped_lead": 0,
+            "batch": "",
+            "already": True,
+        }
+    # AI deep research may have found a contact email: carry it into
+    # the import (light sanity check only — deliverability is never
+    # verified here). Garbage stays out; the lead then waits for a
+    # human, as before.
+    ai_email = (candidate.ai_contact_email or "").strip().lower()
+    if "@" not in ai_email or "." not in ai_email.split("@", 1)[1]:
+        ai_email = ""
+    row = {
+        "company_name": candidate.company_name,
+        "country": candidate.country,
+        "city": candidate.city,
+        "website": candidate.website,
+        "lead_type": "",
+        "source": "search-mining",
+        "lead_score": candidate.score,
+        "contact_name": "",
+        "contact_email": ai_email,
+        "notes": candidate.snippet or "",
+    }
+    batch = new_batch_id(db)
+    result = confirm_import(db, [row], batch, source_default="search-mining")
+    if result["created"] >= 1:
+        candidate.status = CandidateStatus.IMPORTED
+        candidate.reviewed_at = now
+        suffix = f"已导入为线索（批次 {batch}）。"
+        if ai_email:
+            suffix += f"联系邮箱 {ai_email} 已带入。"
+        candidate.notes = f"{candidate.notes}\n{suffix}" if candidate.notes else suffix
+    else:
+        candidate.status = CandidateStatus.REJECTED
+        candidate.reviewed_at = now
+        suffix = "已存在于 CRM，未重复导入。"
+        candidate.notes = f"{candidate.notes}\n{suffix}" if candidate.notes else suffix
+    db.add(candidate)
+    db.commit()
+    return result
+
+
+def reject_candidate(
+    db: Session, candidate: AcquisitionCandidate, now: datetime | None = None
+) -> AcquisitionCandidate:
+    """Drop a candidate from the review queue (kept in the DB, so the
+    same domain is never mined again). Already-reviewed rows are a
+    no-op."""
+    now = now or datetime.utcnow()
+    if candidate.status in (CandidateStatus.REJECTED, CandidateStatus.IMPORTED):
+        return candidate
+    candidate.status = CandidateStatus.REJECTED
+    candidate.reviewed_at = now
+    db.add(candidate)
+    db.commit()
+    return candidate

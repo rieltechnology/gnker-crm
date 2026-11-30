@@ -118,6 +118,17 @@ class Settings:
     )
     agnes_model: str = _get("AGNES_MODEL", "agnes-3.0-flash")
 
+    # DeepSeek (paid, OpenAI-compatible) — optional engine for
+    # candidate deep research only. Agnes stays the built-in default
+    # (free). The key lives only in the deployment .env — never in
+    # the repo. When empty, DeepSeek is unconfigured and screening
+    # falls back to Agnes automatically.
+    deepseek_api_key: str = _get("DEEPSEEK_API_KEY", "")
+    deepseek_api_base: str = _get(
+        "DEEPSEEK_API_BASE", "https://api.deepseek.com/v1"
+    )
+    deepseek_model: str = _get("DEEPSEEK_MODEL", "deepseek-chat")
+
     # Acquisition (outbound cold-outreach sequences). The dedicated
     # sending mailbox for development mail — a subdomain mailbox,
     # deliberately separate from the main sales@ address so cold mail
@@ -128,6 +139,53 @@ class Settings:
     acquisition_from_email: str = _get(
         "ACQUISITION_FROM_EMAIL", "sales@mail.gnker.com"
     )
+
+    # Candidate mining (phase 2, free route): the worker runs a
+    # scheduled web search for new distributor/retailer candidates.
+    # Free providers only — DuckDuckGo HTML by default (no key),
+    # Brave Search API when BRAVE_API_KEY is set (free tier
+    # 2000 queries/month). Candidates always land in a review queue;
+    # nothing is auto-imported and no mail is ever sent from mining.
+    # The search itself is the fragile part (search engines rate-limit
+    # bots); a failed run only logs and is retried the next day.
+    brave_api_key: str = _get("BRAVE_API_KEY", "")
+    candidate_mining_enabled: bool = _get(
+        "CANDIDATE_MINING_ENABLED", "true"
+    ).lower() in ("1", "true", "yes")
+    candidate_mining_interval_hours: int = int(
+        _get("CANDIDATE_MINING_INTERVAL_HOURS", "24") or "24"
+    )
+    candidate_mining_queries_per_run: int = int(
+        _get("CANDIDATE_MINING_QUERIES_PER_RUN", "6") or "6"
+    )
+
+    # Agnes deep research for mined candidates (phase 2): after the
+    # daily search finds new candidates, the worker crawls each
+    # candidate's site (homepage + up to 4 same-domain pages) and
+    # asks Agnes once for a structured verdict (fit, score, products,
+    # B2B signals, evidence, risks). The verdict is a proposal for
+    # the human reviewer, never an auto-import. Deep research is
+    # heavy (up to 5 page fetches + one Agnes call per candidate),
+    # so the per-run cap is 5, not 6. Set
+    # CANDIDATE_AI_SCREENING_ENABLED=false to keep keyword scores
+    # only. Screening is also skipped when AGNES_API_KEY is absent.
+    candidate_ai_screening_enabled: bool = _get(
+        "CANDIDATE_AI_SCREENING_ENABLED", "true"
+    ).lower() in ("1", "true", "yes")
+    candidate_ai_max_per_run: int = int(
+        _get("CANDIDATE_AI_MAX_PER_RUN", "5") or "5"
+    )
+    # Default engine for candidate deep research: "agnes" (free,
+    # built-in) or "deepseek" (paid, for precision tests). A per-call
+    # engine (e.g. the review page's rescreen buttons) overrides
+    # this. An unknown value falls back to "agnes".
+    candidate_ai_engine: str = _get("CANDIDATE_AI_ENGINE", "agnes")
+
+    # Headless browser for candidate deep research (Playwright +
+    # Chromium). False skips the browser entirely — static fetch only.
+    candidate_browser_enabled: bool = _get(
+        "CANDIDATE_BROWSER_ENABLED", "true"
+    ).lower() in ("1", "true", "yes")
 
     # Demo seed is off by default; see seed_demo.py.
     seed_demo: bool = _get("SEED_DEMO", "false").lower() in ("1", "true", "yes")

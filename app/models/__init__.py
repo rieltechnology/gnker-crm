@@ -1,7 +1,10 @@
 """ORM models. Importing this package registers every model on Base."""
 
 from app.models.acquisition import (  # noqa: F401
+    AcquisitionCandidate,
     AcquisitionLead,
+    CandidateAIFit,
+    CandidateStatus,
     LeadStatus,
     OutreachSend,
     OutreachSequence,
@@ -48,7 +51,10 @@ __all__ = [
     "Company",
     "Person",
     "Opportunity",
+    "AcquisitionCandidate",
     "AcquisitionLead",
+    "CandidateAIFit",
+    "CandidateStatus",
     "LeadStatus",
     "OutreachTemplate",
     "OutreachSequence",

@@ -61,7 +61,31 @@ own business.
   preview + dedup), create Company + Person + Opportunity （询盘） per lead,
   and run a 3-step English outreach sequence from the dedicated outreach
   mailbox; the worker sends one step per hour and stops a sequence the
-  moment its buyer replies. Dashboard at `/acquisition`.
+  moment its buyer replies. Dashboard at `/acquisition`. **Candidate mining
+  (phase 2, free route)** — the worker also runs a daily scheduled web
+  search (DuckDuckGo HTML by default, Brave Search API when BRAVE_API_KEY
+  is set) for new distributor/retailer candidates; results land in a review
+  queue at `/acquisition/candidates` — a human approves (reuses the import
+  path) or rejects each one. Nothing is auto-imported and no mail is ever
+  sent from mining. Free-route limits: search engines rate-limit bots, so
+  a run may be skipped and retried the next day; results are candidates,
+  not verified buyers — check the product page and contact email before
+  approving. **AI deep research** — every new candidate is then
+  deep-researched before review: the worker fetches the homepage plus up
+  to 4 more same-domain pages (product/about/contact/distributor links
+  first, max 5 pages, ~12000 chars of evidence) and sends the pack once to
+  an AI engine for a structured verdict (fit, score, products with
+  price/stock, B2B signals, evidence quotes, risks). Static fetch (httpx)
+  first; pages whose static text is under 500 chars are re-fetched in a
+  headless browser (Playwright + Chromium — ego lite has no Linux build,
+  so it cannot run on the server; the effect is the same, a real browser
+  rendering). The default engine is Agnes (free, built-in); DeepSeek is an
+  optional paid engine for precision tests (key only in the server .env),
+  and the review page can re-run a candidate under either engine to
+  compare. Limits: the engine only judges fetched page text — it cannot
+  verify that a contact email is deliverable, cannot confirm live stock,
+  and a site that needs JS still yields little text if the browser render
+  fails; approval stays human.
 - **Platform export (phase 4)** — batch-generate marketplace upload files
   from sourcing items: Walmart (Excel), Amazon (tab-delimited .txt), Lazada
   (Excel), OZON (Excel). Templates are versioned JSON data files in

@@ -11,10 +11,20 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import AcquisitionLead, LeadStatus, OutreachSequence, SequenceStatus
+from app.models import (
+    AcquisitionCandidate,
+    AcquisitionLead,
+    CandidateAIFit,
+    CandidateStatus,
+    LeadStatus,
+    OutreachSequence,
+    SequenceStatus,
+)
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_query
 from app.services import acquisition as acq
+from app.services import candidate_ai
+from app.services import candidate_mining as mining
 
 router = APIRouter(tags=["acquisition"])
 
@@ -30,6 +40,11 @@ def acquisition_page(request: Request, db: Session = Depends(get_db)):
     sequences = {
         s.lead_id: s for s in db.query(OutreachSequence).all()
     }
+    pending_candidates = (
+        db.query(AcquisitionCandidate)
+        .filter(AcquisitionCandidate.status == CandidateStatus.PENDING)
+        .count()
+    )
     return templates.TemplateResponse(
         request,
         "acquisition/dashboard.html",
@@ -39,6 +54,7 @@ def acquisition_page(request: Request, db: Session = Depends(get_db)):
             stats=stats,
             pagination=pagination,
             sequences=sequences,
+            pending_candidates=pending_candidates,
             lead_labels=LeadStatus.LABELS,
             seq_labels={
                 SequenceStatus.ACTIVE: "进行中",
@@ -49,6 +65,122 @@ def acquisition_page(request: Request, db: Session = Depends(get_db)):
             from_email=settings.acquisition_from_email,
         ),
     )
+
+
+@router.get("/acquisition/candidates")
+def candidates_page(
+    request: Request, status: str = "pending", ai: str = "",
+    notice: str = "", db: Session = Depends(get_db),
+):
+    """Review queue for search-mined candidates.
+
+    Default filter is pending; ?status=all shows every status.
+    ?ai=likely shows only candidates Agnes judged likely
+    distributors. Rows sort by AI score first (unscreened last),
+    then keyword score, then discovery time. Approval reuses the
+    phase-1 import path (Company + Person + Opportunity at 询盘,
+    lead in status new, no sequence — candidates carry no contact
+    email); rejection keeps the row so the same domain is never
+    mined again.
+    """
+    query = db.query(AcquisitionCandidate).order_by(
+        AcquisitionCandidate.ai_score.desc().nulls_last(),
+        AcquisitionCandidate.score.desc(),
+        AcquisitionCandidate.discovered_at.desc(),
+    )
+    if status in CandidateStatus.ALL:
+        query = query.filter(AcquisitionCandidate.status == status)
+    elif status != "all":
+        status = "pending"
+        query = query.filter(AcquisitionCandidate.status == status)
+    ai_filter = ai if ai == "likely" else ""
+    if ai_filter:
+        query = query.filter(
+            AcquisitionCandidate.ai_fit == CandidateAIFit.LIKELY
+        )
+    pagination = paginate_query(query, request)
+    counts = {
+        s: db.query(AcquisitionCandidate)
+        .filter(AcquisitionCandidate.status == s)
+        .count()
+        for s in CandidateStatus.ALL
+    }
+    return templates.TemplateResponse(
+        request,
+        "acquisition/candidates.html",
+        page_ctx(
+            request,
+            "acquisition",
+            pagination=pagination,
+            status=status,
+            counts=counts,
+            candidate_labels=CandidateStatus.LABELS,
+            ai_filter=ai_filter,
+            ai_labels=CandidateAIFit.LABELS,
+            notice=notice,
+        ),
+    )
+
+
+@router.post("/acquisition/candidates/{candidate_id}/rescreen")
+def candidate_rescreen(
+    candidate_id: int, engine: str = Form(default="agnes"),
+    db: Session = Depends(get_db),
+):
+    """Re-run deep research on one pending candidate with the chosen
+    engine ("agnes" or "deepseek") — for precision tests, the same
+    candidate can be researched once per engine and the two verdicts
+    compared. On success the AI fields (including ai_engine) are
+    replaced; on failure the old analysis stays untouched and the
+    page reports it. Always a human action, never automatic."""
+    candidate = (
+        db.query(AcquisitionCandidate)
+        .filter(AcquisitionCandidate.id == candidate_id)
+        .first()
+    )
+    notice = ""
+    if candidate is not None and candidate.status == CandidateStatus.PENDING:
+        result = candidate_ai.screen_candidate(
+            candidate.website,
+            candidate.snippet or "",
+            search_url=candidate_ai._result_url(candidate),
+            engine=engine,
+        )
+        if result.get("screened"):
+            candidate_ai.apply_result(candidate, result)
+            db.add(candidate)
+            db.commit()
+            notice = "rescreened"
+        else:
+            notice = "rescreen-failed"
+    url = "/acquisition/candidates?status=pending"
+    if notice:
+        url += f"&notice={notice}"
+    return RedirectResponse(url=url, status_code=303)
+
+
+@router.post("/acquisition/candidates/{candidate_id}/approve")
+def candidate_approve(candidate_id: int, db: Session = Depends(get_db)):
+    candidate = (
+        db.query(AcquisitionCandidate)
+        .filter(AcquisitionCandidate.id == candidate_id)
+        .first()
+    )
+    if candidate is not None:
+        mining.approve_candidate(db, candidate)
+    return RedirectResponse(url="/acquisition/candidates?status=pending", status_code=303)
+
+
+@router.post("/acquisition/candidates/{candidate_id}/reject")
+def candidate_reject(candidate_id: int, db: Session = Depends(get_db)):
+    candidate = (
+        db.query(AcquisitionCandidate)
+        .filter(AcquisitionCandidate.id == candidate_id)
+        .first()
+    )
+    if candidate is not None:
+        mining.reject_candidate(db, candidate)
+    return RedirectResponse(url="/acquisition/candidates?status=pending", status_code=303)
 
 
 @router.get("/acquisition/import")

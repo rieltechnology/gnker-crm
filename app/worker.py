@@ -57,6 +57,24 @@ def _outreach_due() -> bool:
     return time.monotonic() - _last_outreach_at >= 60 * 60
 
 
+# Last candidate-mining run (monotonic seconds, process-local).
+# None means "never ran", so the first loop iteration mines
+# immediately — the review queue starts filling on the first day.
+# Only a successful run moves the timer; a skipped/failed run (e.g.
+# the search engine rate-limited the request) retries on the next
+# mail cycle instead of waiting out the full interval.
+_last_candidate_mining_at: float | None = None
+
+
+def _candidate_mining_due() -> bool:
+    if not settings.candidate_mining_enabled:
+        return False
+    if _last_candidate_mining_at is None:
+        return True
+    interval = max(1, settings.candidate_mining_interval_hours) * 60 * 60
+    return time.monotonic() - _last_candidate_mining_at >= interval
+
+
 def sync_all_once() -> None:
     db = SessionLocal()
     try:
@@ -146,6 +164,25 @@ def sync_all_once() -> None:
             # failed run leaves the timer unmoved, so the next cycle
             # retries.
             print(f"[worker] acquisition failed: {e}", flush=True)
+            traceback.print_exc()
+        try:
+            from app.services import candidate_mining
+
+            # Free candidate mining (phase 2): a scheduled web search
+            # for new distributor/retailer candidates. Candidates only
+            # land in the review queue — nothing is auto-imported and
+            # no mail is sent. mine_candidates() never raises (a
+            # rate-limited provider just marks the run skipped), and
+            # this block is wrapped anyway, so mining can never break
+            # mail sync, outreach, or workflows.
+            if _candidate_mining_due():
+                stats = candidate_mining.mine_candidates(db)
+                global _last_candidate_mining_at
+                _last_candidate_mining_at = time.monotonic()
+                if stats.get("new_candidates") or stats.get("errors"):
+                    print(f"[worker] candidates: {stats}", flush=True)
+        except Exception as e:
+            print(f"[worker] candidates failed: {e}", flush=True)
             traceback.print_exc()
     finally:
         db.close()
