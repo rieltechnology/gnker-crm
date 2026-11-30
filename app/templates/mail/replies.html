@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block title %}开发信回信 · {{ app_name }}{% endblock %}
+{% block page_title %}开发信回信{% endblock %}
+
+{% block content %}
+<section class="card">
+  <p class="text-muted">只列开发信的真实回信：发件人是某条已开始序列的线索，或邮件头引用了已发开发信的 Message-ID。暖号邮件进不来——它的发件人不是线索，也不引用开发信。</p>
+  <p><a class="btn" href="/mail">← 回收件箱</a>{% if unread_replies %} <span class="unread-pill">{{ unread_replies }} 封未读回信</span>{% endif %}</p>
+</section>
+
+<section class="card">
+  {% if messages %}
+  <table class="table">
+    <thead><tr><th></th><th>发件人</th><th>主题</th><th>时间</th></tr></thead>
+    <tbody>
+      {% for m in messages %}
+      <tr class="{% if not m.is_read %}row-unread{% endif %}">
+        <td>{% if not m.is_read %}<span class="badge badge-unread">未读</span>{% endif %}</td>
+        <td>{{ m.sender }}</td>
+        <td><a href="/mail/{{ m.id }}">{{ m.subject or "(无主题)" }}</a></td>
+        <td>{{ m.received_at | shanghai if m.received_at else "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">暂无开发信回信——第一封开发信发出去后，回信会出现在这里。</p>
+  {% endif %}
+  {% include "_pagination.html" %}
+</section>
+{% endblock %}

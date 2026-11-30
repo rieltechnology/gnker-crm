@@ -53,6 +53,7 @@ from app.routers import (
     visitors,
 )
 from app.services.auth import current_user_from_request
+from app.services.sequence_replies import count_unread_sequence_replies
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -93,6 +94,15 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 )
             except Exception:
                 request.state.mail_unread_total = 0
+            # Unread replies to sent outreach-sequence emails, for the
+            # sidebar badge on the "开发信回信" entry. Same best-effort
+            # pattern as the mail badge above.
+            try:
+                request.state.sequence_replies_unread_total = (
+                    count_unread_sequence_replies(db)
+                )
+            except Exception:
+                request.state.sequence_replies_unread_total = 0
             # Total unread WhatsApp messages, for the sidebar badge.
             # Same best-effort pattern as the mail badge above.
             # Compare with the enum MEMBER, not the string "incoming":

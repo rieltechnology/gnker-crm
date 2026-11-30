@@ -25,6 +25,9 @@ def page_ctx(request: Request, active: str, **extra):
         "active": active,
         "current_user": getattr(request.state, "user", None),
         "mail_unread_total": getattr(request.state, "mail_unread_total", 0),
+        "sequence_replies_unread_total": getattr(
+            request.state, "sequence_replies_unread_total", 0
+        ),
         "whatsapp_unread_total": getattr(request.state, "whatsapp_unread_total", 0),
         # Agnes AI availability (key present in the deployment .env).
         # Templates show the AI buttons only when True; otherwise they

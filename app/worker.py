@@ -104,9 +104,32 @@ def sync_all_once() -> None:
                 sync_account(db, account)
                 print(f"[worker] synced {account.email}", flush=True)
             except Exception as e:
-                account.last_sync_error = str(e)[:500]
-                db.add(account)
-                db.commit()
+                # Roll back FIRST: the failed sync may have left the
+                # session in a failed transaction (e.g. a unique
+                # constraint hit during flush). Committing on such a
+                # session raises PendingRollbackError, which used to
+                # escape to main() and kill the worker process
+                # (2026-12-01 restart loop). Rolling back also drops
+                # the failed account's partial, uncommitted sync work
+                # instead of committing it alongside the error note.
+                try:
+                    db.rollback()
+                except Exception:
+                    pass
+                try:
+                    account.last_sync_error = str(e)[:500]
+                    db.add(account)
+                    db.commit()
+                except Exception as record_error:
+                    try:
+                        db.rollback()
+                    except Exception:
+                        pass
+                    print(
+                        f"[worker] {account.email} failed AND error could "
+                        f"not be recorded: {record_error}",
+                        flush=True,
+                    )
                 print(f"[worker] {account.email} failed: {e}", flush=True)
                 traceback.print_exc()
         try:

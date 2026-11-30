@@ -26,12 +26,16 @@ from app.models import (
     Company,
 )
 from app.rendering import templates
-from app.routers.common import page_ctx, paginate_query
+from app.routers.common import page_ctx, paginate_list, paginate_query
 from app.services import gmail as gmail_api
 from app.services import imap_client
 from app.services.auth import current_user_from_request, get_current_user
 from app.services.crypto import decrypt_str, encrypt_str
 from app.services.mail_send import default_from_account, send_mail
+from app.services.sequence_replies import (
+    count_unread_sequence_replies,
+    sequence_reply_messages,
+)
 from app.services.mail_sync import (
     get_credentials,
     mark_all_read,
@@ -163,6 +167,36 @@ def inbox_page(
             messages=messages,
             pagination=pagination,
             q=q or "",
+        ),
+    )
+
+
+# ---- Sequence replies (cold-outreach reply monitor) ----
+
+@router.get("/mail/replies")
+def sequence_replies_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Dedicated "开发信回信" entry: only genuine replies to sent
+    outreach-sequence emails (see app/services/sequence_replies.py).
+    20/page, same list styling and read-on-open behaviour as the
+    inbox — opening a reply from here marks it read via detail_page,
+    so the sidebar badge drops. Empty until the first real outreach
+    mail goes out, which is expected."""
+    messages = sequence_reply_messages(db)
+    pagination = paginate_list(messages, request)
+    return templates.TemplateResponse(
+        request,
+        "mail/replies.html",
+        page_ctx(
+            request,
+            "mail_replies",
+            messages=pagination.items,
+            pagination=pagination,
+            total=len(messages),
+            unread_replies=count_unread_sequence_replies(db),
         ),
     )
 

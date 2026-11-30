@@ -87,6 +87,30 @@ def _addresses_from_headers(parsed: dict) -> list[str]:
 
 # ---- Upsert ----
 
+def _try_reassign_provider_id(
+    db: Session, account: MailAccount, msg: Message, provider_id: str
+) -> bool:
+    """Move a message row to a new provider id ("moved folders").
+
+    Returns False — and changes nothing — when another row already owns
+    (account, provider_id): a blind reassignment would violate
+    uq_message_account_provider. Callers treat False as "skip this
+    message", never as an error.
+    """
+    conflict = (
+        db.query(Message)
+        .filter(
+            Message.account_id == account.id,
+            Message.provider_id == provider_id,
+        )
+        .first()
+    )
+    if conflict is not None and conflict.id != msg.id:
+        return False
+    msg.provider_id = provider_id
+    return True
+
+
 def _upsert_message(
     db: Session,
     account: MailAccount,
@@ -97,6 +121,14 @@ def _upsert_message(
     is_read: bool,
     thread_id: str = "",
 ) -> Message:
+    # Flush pending work from earlier in this batch FIRST: the session
+    # runs with autoflush=False, so without this the lookups below are
+    # blind to rows inserted earlier in the same sync. A message the
+    # provider lists twice in one batch (e.g. twice in one Gmail
+    # history page) would then INSERT twice and violate
+    # uq_message_account_provider at the batch-end commit — the
+    # 2026-12-01 worker restart loop.
+    db.flush()
     msg = (
         db.query(Message)
         .filter(Message.account_id == account.id, Message.provider_id == provider_id)
@@ -111,8 +143,14 @@ def _upsert_message(
             )
             .first()
         )
-        if msg is not None:
-            msg.provider_id = provider_id  # moved folders on the provider
+        if msg is not None and msg.provider_id != provider_id:
+            # Moved folders on the provider — but only when no other
+            # row already owns the target provider id. A colliding
+            # reassignment is skipped outright: the message is already
+            # represented in the DB under that provider id, so
+            # skipping loses nothing and never raises.
+            if not _try_reassign_provider_id(db, account, msg, provider_id):
+                return msg
     company_id, person_id = match_company_person(db, _addresses_from_headers(parsed))
     received_at = parsed.get("date")
     if received_at is not None:
