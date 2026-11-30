@@ -73,6 +73,39 @@ class Settings:
         "GOOGLE_REDIRECT_URI", "https://crm-preview.gnker.com/auth/google/callback"
     )
 
+    # Visitor stats (GA4 + Search Console + nginx log), see
+    # app/services/ga4.py, app/services/gsc.py and
+    # app/services/logstats.py. The GA4 and Search Console OAuth flows
+    # reuse the same Google client as Gmail (GOOGLE_CLIENT_ID /
+    # GOOGLE_CLIENT_SECRET above) but need their own redirect URIs
+    # registered in the same OAuth client, plus the Analytics Data API
+    # and Search Console API enabled. The authorizing Google account
+    # must own the GA4 property and the Search Console property:
+    # rieltechnology@gmail.com (the business account); authorizing
+    # with any other account is rejected on the callback.
+    # GA4_PROPERTY_ID is the NUMERIC property ID (Admin -> Property
+    # Settings), NOT the G- measurement ID on the website.
+    ga4_property_id: str = _get("GA4_PROPERTY_ID", "")
+    ga4_redirect_uri: str = _get(
+        "GA4_REDIRECT_URI", "https://crm-preview.gnker.com/auth/google/ga4/callback"
+    )
+    gsc_site_url: str = _get("GSC_SITE_URL", "https://www.gnker.com/")
+    gsc_redirect_uri: str = _get(
+        "GSC_REDIRECT_URI", "https://crm-preview.gnker.com/auth/google/gsc/callback"
+    )
+    google_analytics_email: str = _get(
+        "GOOGLE_ANALYTICS_EMAIL", "rieltechnology@gmail.com"
+    )
+    # Dedicated nginx access log for gnker.com (combined format +
+    # trailing " country=XX" from Cloudflare, same shape as the
+    # WagNest panel's wagnestco-access.log). The app container needs
+    # the host's /var/log/nginx mounted read-only to read it; when
+    # the file is absent the visitors page shows the log section as
+    # "not connected" instead of failing.
+    visitor_log_path: str = _get(
+        "VISITOR_LOG_PATH", "/var/log/nginx/gnker-access.log"
+    )
+
     # Sync worker interval in minutes (worker service only).
     sync_interval_minutes: int = int(_get("SYNC_INTERVAL_MINUTES", "5") or "5")
 

@@ -46,6 +46,16 @@ from app.models.sourcing import (  # noqa: F401
 )
 from app.models.task import Task  # noqa: F401
 from app.models.user import User, UserRole  # noqa: F401
+from app.models.visitor_stats import (  # noqa: F401
+    VisitorAccount,
+    VisitorCache,
+    VisitorLogCountry,
+    VisitorLogDaily,
+    VisitorLogDailyIp,
+    VisitorLogPage,
+    VisitorLogReferrer,
+    VisitorLogState,
+)
 from app.models.workflow import Workflow, WorkflowRun  # noqa: F401
 
 __all__ = [
@@ -93,4 +103,12 @@ __all__ = [
     "ExportLog",
     "Workflow",
     "WorkflowRun",
+    "VisitorAccount",
+    "VisitorCache",
+    "VisitorLogState",
+    "VisitorLogDaily",
+    "VisitorLogDailyIp",
+    "VisitorLogPage",
+    "VisitorLogReferrer",
+    "VisitorLogCountry",
 ]

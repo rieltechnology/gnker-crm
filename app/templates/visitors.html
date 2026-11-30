@@ -1,0 +1,356 @@
+{% extends "base.html" %}
+
+{% block title %}访客统计 · {{ app_name }}{% endblock %}
+{% block page_title %}访客统计{% endblock %}
+
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+{% if ok %}<div class="alert alert-info">{{ ok }}</div>{% endif %}
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+{% if parse_error %}<div class="alert">{{ parse_error }}</div>{% endif %}
+
+<section class="card">
+  <div class="card-head">
+    <h2>Google Analytics（GA4）</h2>
+    {% if ga4_connected %}
+    <div style="display:flex; gap:8px;">
+      <form method="post" action="/visitors/ga4/refresh" style="display:inline"><input type="hidden" name="range_" value="{{ range_ }}"><button class="btn btn-sm" type="submit">刷新 GA4 数据</button></form>
+      <form method="post" action="/visitors/ga4/disconnect" style="display:inline" onsubmit="return confirm('确定要断开 GA4 连接吗？断开后这里不再显示 GA4 数据。')"><button class="btn btn-sm btn-danger" type="submit">断开连接</button></form>
+    </div>
+    {% endif %}
+  </div>
+  {% if ga4_error %}<div class="alert">{{ ga4_error }}</div>{% endif %}
+  {% if not ga4_connected %}
+  <p class="empty">还没连接 GA4。连接后这里会显示 GA4 的访客、会话、来源、国家和着陆页。</p>
+  {% if not google_configured %}
+  <p class="empty">服务器还没配置 Google OAuth（需要 GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET），配好后才能连接。</p>
+  {% endif %}
+  <p><a class="btn btn-primary" href="/visitors/ga4/connect">连接 GA4</a></p>
+  <p class="guide-note">连接时请用 {{ google_analytics_email }} 这个 Google 账号授权（gnker.com 的 GA4 资产就在这个账号下，效果衡量 ID {{ ga4_measurement_id }}）。GA4 标准报表比实际访问滞后几小时，实时数据请看下面日志统计。</p>
+  {% elif ga4_report %}
+  <section class="kpi-row">
+    <div class="card kpi">
+      <div class="kpi-label">访客</div>
+      <div class="kpi-value">{{ ga4_report.totals.totalUsers }}</div>
+      <div class="kpi-sub">近 {{ ga4_report.days }} 天</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi-label">会话</div>
+      <div class="kpi-value">{{ ga4_report.totals.sessions }}</div>
+      <div class="kpi-sub">一次访问为一个会话</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi-label">浏览量</div>
+      <div class="kpi-value">{{ ga4_report.totals.screenPageViews }}</div>
+      <div class="kpi-sub">页面浏览总数</div>
+    </div>
+  </section>
+  {% if ga4_report.daily %}
+  <canvas id="ga4Chart" height="120"></canvas>
+  {% else %}<p class="empty">暂无 GA4 趋势数据</p>{% endif %}
+  <div class="grid-2">
+    <section class="card">
+      <div class="card-head"><h2>访问来源</h2></div>
+      {% if ga4_report.sources %}
+      <table class="table">
+        <thead><tr><th>#</th><th>来源 / 媒介</th><th>会话</th></tr></thead>
+        <tbody>
+          {% for s in ga4_report.sources %}
+          <tr>
+            <td>{{ loop.index }}</td>
+            <td style="word-break:break-all">{{ s.source }}{% if s.medium %} / {{ s.medium }}{% endif %}</td>
+            <td><b>{{ s.sessions }}</b></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p class="empty">暂无来源记录。</p>{% endif %}
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>国家 / 地区</h2></div>
+      {% if ga4_report.countries %}
+      <table class="table">
+        <thead><tr><th>#</th><th>国家 / 地区</th><th>会话</th></tr></thead>
+        <tbody>
+          {% for c in ga4_report.countries %}
+          <tr>
+            <td>{{ loop.index }}</td>
+            <td>{{ c.country }}</td>
+            <td><b>{{ c.sessions }}</b></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p class="empty">暂无国家记录。</p>{% endif %}
+    </section>
+  </div>
+  <section class="card">
+    <div class="card-head"><h2>着陆页</h2></div>
+    {% if ga4_report.landing %}
+    <table class="table">
+      <thead><tr><th>#</th><th>着陆页</th><th>会话</th></tr></thead>
+      <tbody>
+        {% for p in ga4_report.landing %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td style="word-break:break-all">{{ p.page }}</td>
+          <td><b>{{ p.sessions }}</b></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="empty">暂无着陆页记录。</p>{% endif %}
+  </section>
+  <p class="guide-note">已连接账号：{{ ga4_email }}{% if ga4_property_id %} · 资产 ID {{ ga4_property_id }}{% endif %} · 数据更新于 {{ ga4_report.fetched_at }}（每 6 小时缓存一次，可点“刷新 GA4 数据”手动刷新）。GA4 标准报表滞后几小时，实时数据请看下面日志统计。</p>
+  {% else %}
+  <p class="empty">GA4 已连接，但还没有拉到数据。请点“刷新 GA4 数据”试一次；如果一直拉不到，请检查 Analytics Data API 是否已启用{% if not ga4_property_id %}，以及服务器是否配置了 GA4_PROPERTY_ID（数字资产 ID）{% endif %}。</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>搜索关键词（Search Console）</h2>
+    {% if gsc_connected %}
+    <div style="display:flex; gap:8px;">
+      <form method="post" action="/visitors/gsc/refresh" style="display:inline"><input type="hidden" name="range_" value="{{ range_ }}"><button class="btn btn-sm" type="submit">刷新关键词数据</button></form>
+      <form method="post" action="/visitors/gsc/disconnect" style="display:inline" onsubmit="return confirm('确定要断开 Search Console 连接吗？断开后这里不再显示关键词数据。')"><button class="btn btn-sm btn-danger" type="submit">断开连接</button></form>
+    </div>
+    {% endif %}
+  </div>
+  {% if gsc_error %}<div class="alert">{{ gsc_error }}</div>{% endif %}
+  {% if not gsc_connected %}
+  <p class="empty">还没连接 Search Console。连接后这里会显示带来流量的搜索关键词榜（按点击量排）、热门页面、国家和设备。</p>
+  {% if not google_configured %}
+  <p class="empty">服务器还没配置 Google OAuth（需要 GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET），配好后才能连接。</p>
+  {% endif %}
+  <p><a class="btn btn-primary" href="/visitors/gsc/connect">连接 Search Console</a></p>
+  <p class="guide-note">连接时请用 {{ google_analytics_email }} 这个 Google 账号授权（Search Console 资源 {{ gsc_site_url }} 就在这个账号下）。Search Console 的数据一般滞后约 2 天。带来流量的关键词只能从这里看——GA4 里只显示 (not provided)，服务器日志也拿不到搜索词。</p>
+  {% elif gsc_report %}
+  <section class="kpi-row">
+    <div class="card kpi">
+      <div class="kpi-label">总点击</div>
+      <div class="kpi-value">{{ gsc_report.totals.clicks }}</div>
+      <div class="kpi-sub">近 28 天</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi-label">总展示</div>
+      <div class="kpi-value">{{ gsc_report.totals.impressions }}</div>
+      <div class="kpi-sub">搜索结果里出现的次数</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi-label">平均点击率</div>
+      <div class="kpi-value">{{ (gsc_report.totals.ctr * 100) | round(1) }}%</div>
+      <div class="kpi-sub">点击 ÷ 展示</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi-label">平均排名</div>
+      <div class="kpi-value">{{ gsc_report.totals.avg_position | round(1) }}</div>
+      <div class="kpi-sub">越小越靠前</div>
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>关键词榜（按点击量）</h2></div>
+    {% if gsc_report.queries %}
+    <table class="table">
+      <thead><tr><th>#</th><th>关键词</th><th>点击</th><th>展示</th><th>点击率</th><th>平均排名</th></tr></thead>
+      <tbody>
+        {% for q in gsc_report.queries %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td style="word-break:break-all">{{ q.query }}</td>
+          <td><b>{{ q.clicks }}</b></td>
+          <td>{{ q.impressions }}</td>
+          <td>{{ (q.ctr * 100) | round(1) }}%</td>
+          <td>{{ q.position | round(1) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="empty">暂无关键词数据。Search Console 的数据一般滞后约 2 天；等有人从 Google 搜到网站并点击后，这里就会列出来。</p>{% endif %}
+  </section>
+  <div class="grid-2">
+    <section class="card">
+      <div class="card-head"><h2>热门页面（搜索带来）</h2></div>
+      {% if gsc_report.pages %}
+      <table class="table">
+        <thead><tr><th>#</th><th>页面</th><th>点击</th><th>展示</th></tr></thead>
+        <tbody>
+          {% for p in gsc_report.pages %}
+          <tr>
+            <td>{{ loop.index }}</td>
+            <td style="word-break:break-all">{{ p.page }}</td>
+            <td><b>{{ p.clicks }}</b></td>
+            <td>{{ p.impressions }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p class="empty">暂无页面记录。</p>{% endif %}
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>国家 / 设备</h2></div>
+      {% if gsc_report.countries %}
+      <table class="table">
+        <thead><tr><th>#</th><th>国家 / 地区</th><th>点击</th><th>展示</th></tr></thead>
+        <tbody>
+          {% for c in gsc_report.countries %}
+          <tr>
+            <td>{{ loop.index }}</td>
+            <td>{{ c.country_name }}{% if c.country_name != c.country %} ({{ c.country }}){% endif %}</td>
+            <td><b>{{ c.clicks }}</b></td>
+            <td>{{ c.impressions }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p class="empty">暂无国家记录。</p>{% endif %}
+      {% if gsc_report.devices %}
+      <table class="table">
+        <thead><tr><th>设备</th><th>点击</th><th>展示</th></tr></thead>
+        <tbody>
+          {% for d in gsc_report.devices %}
+          <tr>
+            <td>{{ d.device }}</td>
+            <td><b>{{ d.clicks }}</b></td>
+            <td>{{ d.impressions }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+    </section>
+  </div>
+  <p class="guide-note">已连接账号：{{ gsc_email }} · 资源 {{ gsc_site_url }} · {{ gsc_report.start_date }} 至 {{ gsc_report.end_date }}（固定近 28 天）· 数据更新于 {{ gsc_report.fetched_at }}（每 6 小时缓存一次，可点“刷新关键词数据”手动刷新）。Search Console 的数据一般滞后约 2 天。</p>
+  {% else %}
+  <p class="empty">Search Console 已连接，但还没有拉到数据。请点“刷新关键词数据”试一次；如果一直拉不到，请检查 Search Console API 是否已启用。</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>服务器日志统计</h2>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <a class="btn btn-sm {% if range_ == '7d' %}btn-primary{% endif %}" href="/visitors?range_=7d">近 7 天</a>
+      <a class="btn btn-sm {% if range_ == '30d' %}btn-primary{% endif %}" href="/visitors?range_=30d">近 30 天</a>
+      <a class="btn btn-sm {% if range_ == '90d' %}btn-primary{% endif %}" href="/visitors?range_=90d">近 90 天</a>
+      <form method="post" action="/visitors/sync" style="display:inline"><input type="hidden" name="range_" value="{{ range_ }}"><button class="btn btn-sm" type="submit">刷新数据</button></form>
+    </div>
+  </div>
+  {% if not log_available %}
+  <p class="empty">日志还没接通：找不到 {{ log_path }}。需要在服务器上给 www.gnker.com 加独立访问日志，并把 /var/log/nginx 以只读方式挂载进工作台容器，日志统计才会开始。GA4 和 Search Console 不受影响。</p>
+  {% else %}
+  <section class="kpi-row">
+    <div class="card kpi">
+      <div class="kpi-label">浏览量（PV）</div>
+      <div class="kpi-value">{{ stats.pv }}</div>
+      <div class="kpi-sub">{{ stats.start }} 至 {{ stats.end }}</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi-label">访客数（UV，按 IP 估算）</div>
+      <div class="kpi-value">{{ stats.uv }}</div>
+      <div class="kpi-sub">同一 IP 同一天只算一次</div>
+    </div>
+    <div class="card kpi">
+      <div class="kpi-label">日均浏览量</div>
+      <div class="kpi-value">{{ stats.avg_pv }}</div>
+      <div class="kpi-sub">按近 {{ stats.days }} 天平均</div>
+    </div>
+  </section>
+  {% if stats.series %}<canvas id="logChart" height="120"></canvas>{% else %}<p class="empty">暂无访客数据</p>{% endif %}
+  {% endif %}
+</section>
+
+{% if log_available %}
+<div class="grid-2">
+  <section class="card">
+    <div class="card-head"><h2>热门页面</h2></div>
+    {% if stats.top_pages %}
+    <table class="table">
+      <thead><tr><th>#</th><th>页面</th><th>浏览量</th></tr></thead>
+      <tbody>
+        {% for p in stats.top_pages %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td style="word-break:break-all">{{ p.path }}</td>
+          <td><b>{{ p.pv }}</b> 次</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="empty">暂无页面浏览记录。</p>{% endif %}
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>访客来源</h2></div>
+    {% if stats.top_refs %}
+    <table class="table">
+      <thead><tr><th>#</th><th>来源</th><th>浏览量</th></tr></thead>
+      <tbody>
+        {% for r in stats.top_refs %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td style="word-break:break-all">{{ r.domain }}</td>
+          <td><b>{{ r.pv }}</b> 次</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="empty">暂无来源记录。</p>{% endif %}
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-head"><h2>国家 / 地区</h2></div>
+  {% if stats.top_countries %}
+  <table class="table">
+    <thead><tr><th>#</th><th>国家 / 地区</th><th>浏览量</th></tr></thead>
+    <tbody>
+      {% for c in stats.top_countries %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td>{{ country_names.get(c.country, c.country) }}{% if c.country != '未知' %} ({{ c.country }}){% endif %}</td>
+        <td><b>{{ c.pv }}</b> 次</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="empty">暂无国家记录。</p>{% endif %}
+  <p class="guide-note">数据来自服务器访问日志（Nginx），打开本页时自动同步，也可点“刷新数据”手动同步；汇总数据存在工作台数据库里。访客数按 IP 估算（同一网络下的多个人可能只算一个）。国家取自日志里的国家代码，没有国家记录的访问会显示为“未知”。GA4 数据见上方 Google Analytics（GA4）一节，关键词榜见上方搜索关键词（Search Console）一节。
+  {% if last_parse.at %}<br>上次同步：{{ last_parse.at }}，累计解析 {{ last_parse.total_lines }} 行日志。{% endif %}</p>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  if (typeof Chart === "undefined") return;
+  var ga4Daily = {{ (ga4_report.daily if ga4_report else []) | tojson }};
+  var ga4Ctx = document.getElementById("ga4Chart");
+  if (ga4Ctx && ga4Daily.length) {
+    new Chart(ga4Ctx, {
+      type: "line",
+      data: {
+        labels: ga4Daily.map(function (d) { return d.date.slice(5); }),
+        datasets: [{ label: "会话", data: ga4Daily.map(function (d) { return d.sessions; }), borderColor: "#4f46e5", backgroundColor: "rgba(79, 70, 229, 0.08)", fill: true, tension: 0.4 }]
+      },
+      options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+    });
+  }
+  var logSeries = {{ stats.series | tojson }};
+  var logCtx = document.getElementById("logChart");
+  if (logCtx && logSeries.length) {
+    new Chart(logCtx, {
+      type: "line",
+      data: {
+        labels: logSeries.map(function (p) { return p[0]; }),
+        datasets: [{ label: "浏览量", data: logSeries.map(function (p) { return p[1]; }), borderColor: "#0f766e", backgroundColor: "rgba(15, 118, 110, 0.08)", fill: true, tension: 0.4 }]
+      },
+      options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+    });
+  }
+})();
+</script>
+{% endblock %}

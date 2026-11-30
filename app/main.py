@@ -4,6 +4,7 @@ Serves the workbench pages (Jinja2) and the JSON APIs. Static assets are
 plain CSS/JS with Chart.js loaded from a CDN — no Node build step.
 
 Every route except /login, /setup, /health, /auth/google/callback,
+/auth/google/ga4/callback, /auth/google/gsc/callback,
 /api/sourcing/collect and /api/collect/ping (token-authenticated collector
 endpoints), /api/inquiries (token-authenticated website inquiry intake)
 and /static requires a signed session cookie (see
@@ -49,6 +50,7 @@ from app.routers import (
     tasks,
     whatsapp,
     workflows,
+    visitors,
 )
 from app.services.auth import current_user_from_request
 
@@ -59,6 +61,7 @@ app = FastAPI(title=app_settings.app_name)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
 PUBLIC_PATHS = {"/login", "/setup", "/health", "/auth/google/callback",
+                 "/auth/google/ga4/callback", "/auth/google/gsc/callback",
                  "/api/sourcing/collect", "/api/collect/ping",
                  "/api/inquiries", "/api/whatsapp/webhook",
                  "/acquisition/unsubscribe"}
@@ -156,6 +159,7 @@ for module in (
     acquisition,
     misc,
     workflows,
+    visitors,
 ):
     app.include_router(module.router)
 
