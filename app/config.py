@@ -143,7 +143,8 @@ class Settings:
     # Candidate mining (phase 2, free route): the worker runs a
     # scheduled web search for new distributor/retailer candidates.
     # Free providers only — Serper by default (2500 free queries,
-    # no card required), Brave Search API when BRAVE_API_KEY is set
+    # no card required), Tavily next (1000 free credits/month, no
+    # card required), Brave Search API when BRAVE_API_KEY is set
     # ($5/1000 requests, $5 monthly credit, card required since the
     # old free tier was retired in 2026), Google Programmable Search
     # kept only as a fallback branch (DEAD: new projects get 403
@@ -157,6 +158,11 @@ class Settings:
     # rate-limit bots); a failed run only logs and is retried the
     # next day.
     serper_api_key: str = _get("SERPER_API_KEY", "")
+    # Tavily (tavily.com, POST https://api.tavily.com/search with a
+    # Bearer key, 1000 free credits/month, no card required). Second
+    # in the chain after Serper: it is selected while Serper has no
+    # key, and Serper takes over automatically once its key is set.
+    tavily_api_key: str = _get("TAVILY_API_KEY", "")
     brave_api_key: str = _get("BRAVE_API_KEY", "")
     # Google Programmable Search (Custom Search JSON API) — DEAD,
     # kept only as a fallback branch: new projects get 403

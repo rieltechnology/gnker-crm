@@ -17,11 +17,17 @@ from app.models import AppSetting
 # The only keys the workbench manages today. Anything else must be
 # added here deliberately — arbitrary keys are not writable from the
 # settings page.
-SEARCH_SETTING_KEYS = ("serper_api_key", "serper_api_key_2", "brave_api_key")
+SEARCH_SETTING_KEYS = (
+    "serper_api_key",
+    "serper_api_key_2",
+    "tavily_api_key",
+    "brave_api_key",
+)
 
 SEARCH_KEY_LABELS = {
     "serper_api_key": "Serper 主 key",
     "serper_api_key_2": "Serper 备用 key",
+    "tavily_api_key": "Tavily key",
     "brave_api_key": "Brave key",
 }
 

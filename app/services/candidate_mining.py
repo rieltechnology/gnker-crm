@@ -13,18 +13,18 @@ the free route only:
   2000-queries/month free tier was retired in 2026).
 
 Keys live in the workbench now, not only in the deployment .env:
-the admin sets serper_api_key / serper_api_key_2 / brave_api_key on
-/settings/search-keys (stored in the `app_settings` table, see
-app/services/app_settings.py). A DB key always beats the env key of
-the same provider; the env key stays as a fallback. Resolution
-order per run: Serper DB key 1, Serper DB key 2, Serper env key,
-Brave DB key, Brave env key, Google (env key + cx), DuckDuckGo.
-When a provider fails mid-run (bad key, 4xx/5xx, connection
-error), the run tries the next provider in the chain for that
-query instead of failing the query, and a provider that failed
-once is skipped for the rest of the run. Failures are recorded in
-stats["provider_failures"] by provider label only — key values are
-never written to logs or stats.
+the admin sets serper_api_key / serper_api_key_2 / tavily_api_key /
+brave_api_key on /settings/search-keys (stored in the `app_settings`
+table, see app/services/app_settings.py). A DB key always beats the
+env key of the same provider; the env key stays as a fallback.
+Resolution order per run: Serper DB key 1, Serper DB key 2, Serper
+env key, Tavily DB key, Tavily env key, Brave DB key, Brave env key,
+Google (env key + cx), DuckDuckGo. When a provider fails mid-run
+(bad key, 4xx/5xx, connection error), the run tries the next
+provider in the chain for that query instead of failing the query,
+and a provider that failed once is skipped for the rest of the run.
+Failures are recorded in stats["provider_failures"] by provider
+label only — key values are never written to logs or stats.
 - Google Programmable Search (Custom Search JSON API) is DEAD and
   kept only as a fallback branch: new projects get 403
   PERMISSION_DENIED, the API is discontinued 2027-01-01, and new
@@ -541,11 +541,78 @@ class SerperProvider:
         return out
 
 
+TAVILY_SEARCH_URL = "https://api.tavily.com/search"
+
+
+class TavilyProvider:
+    """Tavily (tavily.com) — search API with a Bearer key.
+
+    Second in the chain after Serper: 1000 free credits/month
+    (resets on the 1st), no card required; one basic search costs
+    1 credit. Selected while Serper has no key; Serper takes over
+    automatically once its key is set. Needs an API key
+    (TAVILY_API_KEY); the key lives in the deployment .env or in
+    the workbench settings (DB), never in the repo.
+    """
+
+    def __init__(self, api_key: str, label: str = "tavily"):
+        self.api_key = api_key
+        self.label = label
+
+    def search(self, query: str) -> list[dict]:
+        try:
+            resp = httpx.post(
+                TAVILY_SEARCH_URL,
+                json={
+                    "query": query,
+                    "search_depth": "basic",
+                    "max_results": 10,
+                    "include_answer": False,
+                },
+                headers={
+                    "Authorization": f"Bearer {self.api_key}",
+                    "Content-Type": "application/json",
+                },
+                timeout=30.0,
+            )
+        except httpx.HTTPError as e:
+            raise ProviderError(f"Tavily 请求失败：{e}") from e
+        if resp.status_code != 200:
+            raise ProviderError(f"Tavily 返回 HTTP {resp.status_code}")
+        try:
+            data = resp.json()
+        except ValueError as e:
+            raise ProviderError("Tavily 返回的不是 JSON") from e
+        items = data.get("results") or []
+        out = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            url = (item.get("url") or "").strip()
+            if not url:
+                continue
+            out.append(
+                {
+                    "title": (item.get("title") or "").strip(),
+                    # "href" is the pipeline's canonical key
+                    # alongside "url" (Serper/Google convention) —
+                    # both carry the same value so results flow
+                    # into mining.
+                    "href": url,
+                    "url": url,
+                    "snippet": (item.get("content") or "").strip(),
+                }
+            )
+        return out
+
+
 # Friendly names for the settings page ("当前生效的搜索源").
 PROVIDER_DISPLAY_NAMES = {
     "serper#1 (DB)": "Serper（主 key，工作台）",
     "serper#2 (DB)": "Serper（备用 key，工作台）",
     "serper (env)": "Serper（环境变量）",
+    "tavily (DB)": "Tavily（工作台）",
+    "tavily (env)": "Tavily（环境变量）",
     "brave (DB)": "Brave（工作台）",
     "brave (env)": "Brave（环境变量）",
     "google": "Google（环境变量，仅作兜底——API 已停用）",
@@ -556,17 +623,19 @@ PROVIDER_DISPLAY_NAMES = {
 def resolve_providers(db: Session | None = None) -> list:
     """Ordered search providers for one mining run.
 
-    Serper keys first (DB key 1, DB key 2, env key), then Brave keys
-    (DB, env), then Google (env key + cx — dead branch, kept), then
-    DuckDuckGo (no key). A DB key always beats the env key of the
-    same provider; identical key values are tried only once per
-    provider. With db=None only env keys are considered (keeps the
-    old get_provider() behaviour for callers without a session).
+    Serper keys first (DB key 1, DB key 2, env key), then Tavily
+    keys (DB, env), then Brave keys (DB, env), then Google (env key
+    + cx — dead branch, kept), then DuckDuckGo (no key). A DB key
+    always beats the env key of the same provider; identical key
+    values are tried only once per provider. With db=None only env
+    keys are considered (keeps the old get_provider() behaviour
+    for callers without a session).
     """
     from app.services import app_settings
 
     chain: list = []
     seen_serper: set[str] = set()
+    seen_tavily: set[str] = set()
     seen_brave: set[str] = set()
 
     def _serper(key_value: str, label: str) -> None:
@@ -574,6 +643,12 @@ def resolve_providers(db: Session | None = None) -> list:
         if value and value not in seen_serper:
             seen_serper.add(value)
             chain.append(SerperProvider(value, label=label))
+
+    def _tavily(key_value: str, label: str) -> None:
+        value = (key_value or "").strip()
+        if value and value not in seen_tavily:
+            seen_tavily.add(value)
+            chain.append(TavilyProvider(value, label=label))
 
     def _brave(key_value: str, label: str) -> None:
         value = (key_value or "").strip()
@@ -585,6 +660,9 @@ def resolve_providers(db: Session | None = None) -> list:
         _serper(app_settings.get_setting(db, "serper_api_key"), "serper#1 (DB)")
         _serper(app_settings.get_setting(db, "serper_api_key_2"), "serper#2 (DB)")
     _serper(settings.serper_api_key, "serper (env)")
+    if db is not None:
+        _tavily(app_settings.get_setting(db, "tavily_api_key"), "tavily (DB)")
+    _tavily(settings.tavily_api_key, "tavily (env)")
     if db is not None:
         _brave(app_settings.get_setting(db, "brave_api_key"), "brave (DB)")
     _brave(settings.brave_api_key, "brave (env)")
@@ -598,8 +676,8 @@ def resolve_providers(db: Session | None = None) -> list:
 
 def get_provider(db: Session | None = None):
     """First provider of the resolution chain (Serper with a key,
-    else Brave with a key, else Google with key + cx, else
-    DuckDuckGo). `db` lets DB-stored keys (set on
+    else Tavily with a key, else Brave with a key, else Google with
+    key + cx, else DuckDuckGo). `db` lets DB-stored keys (set on
     /settings/search-keys) beat the env keys; without a session
     only env keys are considered."""
     return resolve_providers(db)[0]
@@ -682,9 +760,10 @@ def mine_candidates(
     """Run one mining pass: N queries, store only new candidates.
 
     `provider` defaults to the resolution chain from
-    resolve_providers(db) (Serper DB keys, Serper env key, Brave DB
-    key, Brave env key, Google, DuckDuckGo); an explicitly passed
-    provider is used exactly as given, with no failover. `queries`
+    resolve_providers(db) (Serper DB keys, Serper env key, Tavily
+    DB key, Tavily env key, Brave DB key, Brave env key, Google,
+    DuckDuckGo); an explicitly passed provider is used exactly as
+    given, with no failover. `queries`
     defaults to the next rotation slice. `sleep_fn` defaults to
     time.sleep (tests pass a no-op). Never raises: a failed query is
     recorded in stats["errors"] and the run continues; a run that

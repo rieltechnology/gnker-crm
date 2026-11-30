@@ -1,15 +1,18 @@
 {% extends "base.html" %}
+{% from "partials/guidance.html" import guide_panel %}
 
 {% block title %}搜索源密钥 · {{ app_name }}{% endblock %}
 {% block page_title %}搜索源密钥{% endblock %}
 
 {% block content %}
+<div class="form-with-guide">
 <section class="card">
   <div class="card-head"><h2>海外获客挖矿用的搜索源</h2></div>
   <p class="text-muted">
     每天定时挖矿靠搜索找新的分销商/零售商候选。以前 key 只能写在服务器的环境变量里，
     现在可以在这里填，换 key 不用重新部署。挖矿按这个顺序试：Serper 主 key →
-    Serper 备用 key → Serper 环境变量 → Brave key → Brave 环境变量 → DuckDuckGo（无 key）。
+    Serper 备用 key → Serper 环境变量 → Tavily key → Tavily 环境变量 →
+    Brave key → Brave 环境变量 → DuckDuckGo（无 key）。
     某个 key 失效时（比如额度用完、被封），当轮挖矿会自动试下一个，不会整轮作废。
   </p>
   <p>
@@ -37,6 +40,10 @@
         <input type="password" name="serper_api_key_2" autocomplete="off" placeholder="{{ masked.serper_api_key_2 or '未设置' }}">
       </div>
       <div class="field">
+        <label>Tavily key {% if configured.tavily_api_key %}（已设置：{{ masked.tavily_api_key }}）{% else %}（未设置）{% endif %}</label>
+        <input type="password" name="tavily_api_key" autocomplete="off" placeholder="{{ masked.tavily_api_key or '未设置' }}">
+      </div>
+      <div class="field">
         <label>Brave key {% if configured.brave_api_key %}（已设置：{{ masked.brave_api_key }}）{% else %}（未设置）{% endif %}</label>
         <input type="password" name="brave_api_key" autocomplete="off" placeholder="{{ masked.brave_api_key or '未设置' }}">
       </div>
@@ -46,4 +53,6 @@
     </div>
   </form>
 </section>
+{{ guide_panel("搜索源与获客指南", guide_sections, note="key 只保存在本页（数据库）和服务器环境变量里，不会进代码仓库。") }}
+</div>
 {% endblock %}
