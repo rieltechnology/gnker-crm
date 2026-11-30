@@ -110,6 +110,24 @@ GNKER — RIEL TECHNOLOGY CO., LIMITED""",
 ]
 
 
+def resolve_from_email(db: Session | None = None) -> str:
+    """Effective sender mailbox for outreach sequences: the
+    workbench override (acquisition_from_email, set on
+    /settings/acquisition) wins; without one the env default
+    (ACQUISITION_FROM_EMAIL, default sales@mail.gnker.com) applies.
+    Empty means sequences are disabled (run_outreach skips them).
+    The address must be a connected mail account in the CRM with
+    send permission — otherwise run_outreach reports no_account
+    and nothing goes out."""
+    if db is not None:
+        from app.services import app_settings
+
+        override = app_settings.get_setting(db, "acquisition_from_email").strip()
+        if override:
+            return override
+    return (settings.acquisition_from_email or "").strip()
+
+
 def ensure_templates(db: Session) -> list[OutreachTemplate]:
     """Create the 3 shipped templates when missing (idempotent).
 
@@ -526,7 +544,7 @@ def run_outreach(
     send_fn = send_fn or send_mail
     ensure_templates(db)
     stats = {"sent": 0, "failed": 0, "skipped_no_email": 0, "no_account": 0}
-    from_email = (settings.acquisition_from_email or "").strip()
+    from_email = resolve_from_email(db)
     if not from_email:
         return stats
     account = (

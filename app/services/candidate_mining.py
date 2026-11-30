@@ -115,15 +115,25 @@ MINING_QUERIES: list[tuple[str, str]] = [
 _QUERY_CURSOR = 0
 
 
-def next_queries(n: int) -> list[tuple[str, str]]:
-    """Take the next n queries from the rotation (wraps around)."""
+def next_queries(
+    n: int, queries: list[tuple[str, str]] | None = None
+) -> list[tuple[str, str]]:
+    """Take the next n queries from the rotation (wraps around).
+
+    `queries` defaults to the shipped MINING_QUERIES list; the
+    mining run passes the effective list (workbench override when
+    set). The cursor is always taken modulo the list actually used,
+    so swapping in a shorter or longer list can never go out of
+    range — a worker restart restarts the cycle from the top anyway.
+    """
     global _QUERY_CURSOR
-    total = len(MINING_QUERIES)
+    source = queries if queries is not None else MINING_QUERIES
+    total = len(source)
     if total == 0 or n <= 0:
         return []
     out = []
     for _ in range(min(n, total)):
-        out.append(MINING_QUERIES[_QUERY_CURSOR % total])
+        out.append(source[_QUERY_CURSOR % total])
         _QUERY_CURSOR = (_QUERY_CURSOR + 1) % total
     return out
 
@@ -132,6 +142,112 @@ def reset_query_cursor() -> None:
     """Test helper: restart the rotation from the first query."""
     global _QUERY_CURSOR
     _QUERY_CURSOR = 0
+
+
+# ---------------------------------------------------------------------
+# Effective mining settings (workbench overrides, env fallback)
+# ---------------------------------------------------------------------
+#
+# The admin edits these on /settings/acquisition (stored in
+# app_settings). A stored value always wins; without one the env
+# default applies. Every resolver takes the run's session and never
+# raises — a missing table or bad value falls back to the default
+# so mining keeps running.
+
+def effective_mining_enabled(db: Session | None = None) -> bool:
+    """Mining on/off (default true)."""
+    from app.services import app_settings
+
+    return app_settings.get_bool_setting(
+        db, "candidate_mining_enabled", settings.candidate_mining_enabled
+    )
+
+
+def effective_mining_interval_hours(db: Session | None = None) -> int:
+    """Hours between mining runs (default 24, minimum 1)."""
+    from app.services import app_settings
+
+    return app_settings.get_int_setting(
+        db, "candidate_mining_interval_hours",
+        settings.candidate_mining_interval_hours, min_value=1, max_value=720,
+    )
+
+
+def effective_mining_queries_per_run(db: Session | None = None) -> int:
+    """Search queries per mining run (default 6, 1-50; the rotation
+    caps at the list length anyway)."""
+    from app.services import app_settings
+
+    return app_settings.get_int_setting(
+        db, "candidate_mining_queries_per_run",
+        settings.candidate_mining_queries_per_run, min_value=1, max_value=50,
+    )
+
+
+def normalize_query_rows(rows) -> list[tuple[str, str]] | None:
+    """Clean a raw query list into [(country, query), ...], or None
+    when nothing usable survives. Rows may be [country, query]
+    pairs (from the stored JSON) or dicts with country/query keys.
+    Duplicates are dropped, order kept, at most 100 rows. Only
+    presenter queries belong here — AIO (all-in-one PC) queries
+    must live in a separate list and are never mixed in (user rule
+    2026-11-30: HS 8471.41 is AIO only, 8471.60/8526.92/8543.70
+    are presenter only)."""
+    if not isinstance(rows, list):
+        return None
+    out: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for row in rows:
+        if isinstance(row, dict):
+            country = str(row.get("country") or "").strip()
+            query = str(row.get("query") or "").strip()
+        elif isinstance(row, (list, tuple)) and len(row) == 2:
+            country = str(row[0] or "").strip()
+            query = str(row[1] or "").strip()
+        else:
+            continue
+        if not country or not query:
+            continue
+        pair = (country[:100], query[:500])
+        if pair in seen:
+            continue
+        seen.add(pair)
+        out.append(pair)
+        if len(out) >= 100:
+            break
+    return out or None
+
+
+def effective_queries(db: Session | None = None) -> list[tuple[str, str]]:
+    """Search-query list for the next mining run: the workbench
+    override (candidate_mining_queries, JSON) when it parses to at
+    least one usable row, else the shipped MINING_QUERIES."""
+    from app.services import app_settings
+
+    parsed = normalize_query_rows(
+        app_settings.get_json_setting(db, "candidate_mining_queries")
+    )
+    return parsed if parsed else list(MINING_QUERIES)
+
+
+def parse_query_text(text: str) -> list[tuple[str, str]] | None:
+    """Parse the settings-page textarea (one query per line,
+    "Country | search query") into a normalized list, or None when
+    no usable row survives. Lines without a "|" or with an empty
+    side are skipped."""
+    rows: list[tuple[str, str]] = []
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line or "|" not in line:
+            continue
+        country, _, query = line.partition("|")
+        rows.append([country.strip(), query.strip()])
+    return normalize_query_rows(rows)
+
+
+def queries_as_text(queries: list[tuple[str, str]]) -> str:
+    """Render a query list back into textarea form."""
+    return "\n".join(f"{country} | {query}" for country, query in queries)
 
 
 # ---------------------------------------------------------------------
@@ -772,13 +888,13 @@ def mine_candidates(
     approves them.
     """
     now = now or datetime.utcnow()
-    if not settings.candidate_mining_enabled:
+    if not effective_mining_enabled(db):
         return {
             "queries_run": 0,
             "results": 0,
             "new_candidates": 0,
             "skipped": True,
-            "errors": ["candidate mining disabled (CANDIDATE_MINING_ENABLED=false)"],
+            "errors": ["candidate mining disabled (see /settings/acquisition)"],
         }
     sleep_fn = sleep_fn or time.sleep
     # An explicitly passed provider is used exactly as given (tests);
@@ -786,7 +902,9 @@ def mine_candidates(
     # as fallback) from this run's session.
     chain = [provider] if provider is not None else resolve_providers(db)
     if queries is None:
-        queries = next_queries(settings.candidate_mining_queries_per_run)
+        queries = next_queries(
+            effective_mining_queries_per_run(db), effective_queries(db)
+        )
     stats: dict = {
         "queries_run": 0,
         "results": 0,
@@ -866,7 +984,7 @@ def mine_candidates(
     try:
         from app.services import candidate_ai
 
-        limit = max(0, settings.candidate_ai_max_per_run)
+        limit = max(0, candidate_ai.effective_screening_max_per_run(db))
         to_screen = sorted(
             new_rows, key=lambda c: (c.score or 0), reverse=True
         )[:limit]

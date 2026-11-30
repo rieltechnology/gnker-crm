@@ -129,6 +129,18 @@ class Settings:
     )
     deepseek_model: str = _get("DEEPSEEK_MODEL", "deepseek-chat")
 
+    # Custom AI (generic OpenAI-compatible entry) — a third
+    # screening engine the admin configures on
+    # /settings/search-keys (key + base URL + model, DB-first with
+    # these env vars as fallback). Defaults point at OpenAI
+    # (api.openai.com, gpt-4o-mini); the base URL and model can be
+    # pointed at any OpenAI-compatible provider instead. Empty key
+    # = the engine is unconfigured and screening falls back to
+    # Agnes automatically, like DeepSeek.
+    custom_ai_api_key: str = _get("CUSTOM_AI_API_KEY", "")
+    custom_ai_base_url: str = _get("CUSTOM_AI_BASE_URL", "")
+    custom_ai_model: str = _get("CUSTOM_AI_MODEL", "")
+
     # Acquisition (outbound cold-outreach sequences). The dedicated
     # sending mailbox for development mail — a subdomain mailbox,
     # deliberately separate from the main sales@ address so cold mail
@@ -202,9 +214,11 @@ class Settings:
         _get("CANDIDATE_AI_MAX_PER_RUN", "5") or "5"
     )
     # Default engine for candidate deep research: "agnes" (free,
-    # built-in) or "deepseek" (paid, for precision tests). A per-call
-    # engine (e.g. the review page's rescreen buttons) overrides
-    # this. An unknown value falls back to "agnes".
+    # built-in), "deepseek" (paid, for precision tests) or "custom"
+    # (the generic OpenAI-compatible entry configured on
+    # /settings/search-keys). A per-call engine (e.g. the review
+    # page's rescreen buttons) overrides this. An unknown value
+    # falls back to "agnes".
     candidate_ai_engine: str = _get("CANDIDATE_AI_ENGINE", "agnes")
 
     # Headless browser for candidate deep research (Playwright +

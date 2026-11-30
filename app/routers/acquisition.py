@@ -62,7 +62,7 @@ def acquisition_page(request: Request, db: Session = Depends(get_db)):
                 SequenceStatus.REPLIED: "已回复",
                 SequenceStatus.COMPLETED: "已完成",
             },
-            from_email=settings.acquisition_from_email,
+            from_email=acq.resolve_from_email(db),
         ),
     )
 
@@ -128,11 +128,12 @@ def candidate_rescreen(
     db: Session = Depends(get_db),
 ):
     """Re-run deep research on one pending candidate with the chosen
-    engine ("agnes" or "deepseek") — for precision tests, the same
-    candidate can be researched once per engine and the two verdicts
-    compared. On success the AI fields (including ai_engine) are
-    replaced; on failure the old analysis stays untouched and the
-    page reports it. Always a human action, never automatic."""
+    engine ("agnes", "deepseek" or "custom") — for precision tests,
+    the same candidate can be researched once per engine and the
+    verdicts compared. On success the AI fields (including
+    ai_engine) are replaced; on failure the old analysis stays
+    untouched and the page reports it. Always a human action, never
+    automatic."""
     candidate = (
         db.query(AcquisitionCandidate)
         .filter(AcquisitionCandidate.id == candidate_id)

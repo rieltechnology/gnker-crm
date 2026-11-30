@@ -16,7 +16,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import ApiToken, FeeRate, User
+from app.models import ApiToken, FeeRate, OutreachTemplate, User
 from app.models.platform_export import TARGET_PLATFORMS, generate_api_token
 from app.rendering import templates
 from app.routers.common import page_ctx, parse_date, parse_decimal
@@ -201,12 +201,17 @@ def tokens_revoke(
 def search_keys_page(
     request: Request,
     saved: str = "",
+    kept: str = "",
     db: Session = Depends(get_db),
     _admin: User = Depends(get_admin_user),
 ):
-    from app.services import candidate_mining
+    from app.services import candidate_mining, custom_ai
 
-    managed_keys = app_settings.SEARCH_SETTING_KEYS + app_settings.AI_SETTING_KEYS
+    managed_keys = (
+        app_settings.SEARCH_SETTING_KEYS
+        + app_settings.AI_SETTING_KEYS
+        + ("custom_ai_api_key",)
+    )
     masked = {
         key: app_settings.mask_key(app_settings.get_setting(db, key))
         for key in managed_keys
@@ -220,9 +225,12 @@ def search_keys_page(
         page_ctx(
             request, "search_keys",
             saved=saved == "1",
+            kept=_kept_labels(kept),
             active_source=candidate_mining.active_source_display(db),
             masked=masked,
             configured=configured,
+            custom_ai_base_url=custom_ai.resolve_base_url(db),
+            custom_ai_model=custom_ai.resolve_model(db),
             guide_sections=_SEARCH_KEYS_GUIDE_SECTIONS,
         ),
     )
@@ -320,3 +328,372 @@ def search_keys_save(
         if value:
             app_settings.set_setting(db, key, value)
     return RedirectResponse(url="/settings/search-keys?saved=1", status_code=303)
+
+
+# ---------------------------------------------------------------------
+# Shared helpers for the settings pages below
+# ---------------------------------------------------------------------
+
+_KEPT_LABELS = {
+    "from_email": "发件邮箱",
+    "mining_interval": "挖矿间隔",
+    "mining_per_run": "每次搜索词数",
+    "mining_queries": "搜索词清单",
+    "ai_engine": "预审引擎",
+    "ai_max": "每轮预审上限",
+    "custom_ai_base_url": "自定义 AI 地址",
+}
+
+
+def _kept_labels(codes: str) -> list[str]:
+    """Map kept-field codes from the redirect query string (?kept=a,b)
+    to Chinese labels for the "kept the old value" note. Unknown
+    codes are dropped. Delay codes are per-step: "delay_2"."""
+    out: list[str] = []
+    for code in (codes or "").split(","):
+        code = code.strip()
+        if not code:
+            continue
+        if code.startswith("delay_"):
+            out.append(f"第 {code[6:]} 封间隔")
+        elif code in _KEPT_LABELS:
+            out.append(_KEPT_LABELS[code])
+    return out
+
+
+def _save_or_clear(db: Session, key: str, value: str, env_default) -> None:
+    """Store a workbench override only when it differs from the env
+    default; an equal value deletes the override row, so a later env
+    change keeps working. `value` is already stripped."""
+    if value == env_default:
+        app_settings.delete_setting(db, key)
+    else:
+        app_settings.set_setting(db, key, value)
+
+
+def _parse_int_or_none(raw: str) -> int | None:
+    """int(raw) or None when blank/unparseable. Callers decide the
+    valid range and whether to keep the old value."""
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
+# ---- Custom AI (generic OpenAI-compatible entry) ----
+#
+# Same page as the search keys, its own card and its own save route
+# (separate from /settings/search-keys): the base URL and model are
+# visible text fields, so "empty" means "clear the override, back
+# to the default" — which the shared search-keys handler cannot
+# express (its empty fields mean "keep the stored value").
+
+@router.post("/settings/search-keys/custom-ai")
+def search_keys_custom_ai_save(
+    request: Request,
+    custom_ai_api_key: str = Form(""),
+    custom_ai_base_url: str = Form(""),
+    custom_ai_model: str = Form(""),
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    from app.config import settings as env_settings
+    from app.services import custom_ai
+
+    kept: list[str] = []
+    key = (custom_ai_api_key or "").strip()
+    if key:
+        app_settings.set_setting(db, "custom_ai_api_key", key)
+    base_url = (custom_ai_base_url or "").strip()[:500]
+    if base_url:
+        if base_url.startswith(("http://", "https://")):
+            _save_or_clear(
+                db, "custom_ai_base_url", base_url,
+                (env_settings.custom_ai_base_url or "").strip()
+                or custom_ai.CUSTOM_AI_DEFAULT_BASE,
+            )
+        else:
+            kept.append("custom_ai_base_url")
+    else:
+        app_settings.delete_setting(db, "custom_ai_base_url")
+    model = (custom_ai_model or "").strip()[:200]
+    if model:
+        _save_or_clear(
+            db, "custom_ai_model", model,
+            (env_settings.custom_ai_model or "").strip()
+            or custom_ai.CUSTOM_AI_DEFAULT_MODEL,
+        )
+    else:
+        app_settings.delete_setting(db, "custom_ai_model")
+    url = "/settings/search-keys?saved=1"
+    if kept:
+        url += "&kept=" + ",".join(kept)
+    return RedirectResponse(url=url, status_code=303)
+
+
+# ---- Acquisition settings (admin only) ----
+#
+# One page for the whole outbound-acquisition setup: the 3 outreach
+# templates, the sender mailbox, mining, and AI screening. Every
+# value is read at runtime by the worker (templates at send time,
+# sender at each hourly outreach run, mining/screening settings at
+# each run), so changes take effect without a restart or redeploy.
+# A value stored here always beats the env default; clearing a
+# field deletes the override (back to the env/shipped default).
+# Empty template subject/body keeps the stored text (a template
+# with an empty subject cannot be sent); the per-template reset
+# button restores the shipped wording.
+
+@router.get("/settings/acquisition")
+def acquisition_settings_page(
+    request: Request,
+    saved: str = "",
+    kept: str = "",
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    from app.config import settings as env_settings
+    from app.services import acquisition as acq
+    from app.services import agnes, candidate_ai, candidate_mining, custom_ai, deepseek
+
+    acq.ensure_templates(db)
+    # NOTE: the local name must not be `templates` — the module-level
+    # `templates` is the Jinja2Templates instance used below.
+    template_rows = (
+        db.query(OutreachTemplate)
+        .order_by(OutreachTemplate.step.asc())
+        .all()
+    )
+    return templates.TemplateResponse(
+        request, "settings/acquisition.html",
+        page_ctx(
+            request, "acquisition_settings",
+            saved=saved == "1",
+            kept=_kept_labels(kept),
+            templates=template_rows,
+            from_email=acq.resolve_from_email(db),
+            from_email_override=app_settings.has_setting(
+                db, "acquisition_from_email"
+            ),
+            from_email_env_default=env_settings.acquisition_from_email,
+            mining_enabled=candidate_mining.effective_mining_enabled(db),
+            mining_interval_hours=candidate_mining.effective_mining_interval_hours(db),
+            mining_queries_per_run=candidate_mining.effective_mining_queries_per_run(db),
+            mining_queries_text=candidate_mining.queries_as_text(
+                candidate_mining.effective_queries(db)
+            ),
+            mining_queries_count=len(candidate_mining.effective_queries(db)),
+            mining_queries_custom=app_settings.has_setting(
+                db, "candidate_mining_queries"
+            ),
+            ai_enabled=candidate_ai.effective_screening_enabled(db),
+            ai_engine=candidate_ai.effective_screening_engine(db),
+            ai_max_per_run=candidate_ai.effective_screening_max_per_run(db),
+            ai_engines=candidate_ai.ENGINES,
+            ai_engine_labels=candidate_ai.ENGINE_LABELS,
+            agnes_configured=agnes.is_configured(),
+            deepseek_configured=deepseek.is_configured(),
+            custom_configured=custom_ai.is_configured(db),
+            guide_sections=_ACQUISITION_GUIDE_SECTIONS,
+        ),
+    )
+
+
+_ACQUISITION_GUIDE_SECTIONS = [
+    {
+        "title": "改动什么时候生效",
+        "body": (
+            "<p><strong>模板、发件邮箱</strong> — 下一次发信就用新的"
+            "（主题、正文、间隔、启用状态都在发送那一刻读取）。</p>"
+            "<p><strong>挖矿开关、间隔、词数、词清单</strong> — worker "
+            "下一次循环时生效（默认每 5 分钟一轮）。</p>"
+            "<p><strong>AI 预审开关、引擎、上限</strong> — 下一轮挖矿的"
+            "预审就用新的；已经出过结论的不重跑。</p>"
+            "<p>改间隔不改已排好的当前这封；停用某一封后，序列走到"
+            "那封就结束，不会跳过它发下一封。</p>"
+        ),
+    },
+]
+
+
+@router.post("/settings/acquisition")
+async def acquisition_settings_save(
+    request: Request,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    import json
+
+    from app.config import settings as env_settings
+    from app.services import acquisition as acq
+    from app.services import candidate_ai, candidate_mining
+
+    form = await request.form()
+    kept: list[str] = []
+
+    # --- Outreach templates (steps 1-3) ---
+    acq.ensure_templates(db)
+    template_rows = (
+        db.query(OutreachTemplate)
+        .order_by(OutreachTemplate.step.asc())
+        .all()
+    )
+    for t in template_rows:
+        subject = (form.get(f"subject_{t.step}") or "").strip()
+        if subject:
+            t.subject = subject[:500]
+        body = (form.get(f"body_{t.step}") or "").strip()
+        if body:
+            t.body = body
+        # Step 1's delay input is rendered disabled (never sent):
+        # its delay stays as stored — step 1 always sends at once.
+        # A non-numeric or out-of-range delay is kept (old value
+        # stays, note shown) instead of being silently ignored.
+        delay_raw = (form.get(f"delay_{t.step}") or "").strip()
+        delay = _parse_int_or_none(delay_raw)
+        if delay is not None:
+            if 0 <= delay <= 365:
+                t.delay_days = delay
+            else:
+                kept.append(f"delay_{t.step}")
+        elif delay_raw != "":
+            kept.append(f"delay_{t.step}")
+        t.is_active = form.get(f"active_{t.step}") == "on"
+        db.add(t)
+    db.commit()
+
+    # --- Sender mailbox (empty = clear override, back to env) ---
+    sender = (form.get("from_email") or "").strip()
+    if sender:
+        if "@" not in sender or "." not in sender.split("@", 1)[1]:
+            kept.append("from_email")
+        else:
+            _save_or_clear(
+                db, "acquisition_from_email", sender,
+                (env_settings.acquisition_from_email or "").strip(),
+            )
+    else:
+        app_settings.delete_setting(db, "acquisition_from_email")
+
+    # --- Mining ---
+    mining_on = form.get("mining_enabled") == "on"
+    _save_or_clear(
+        db, "candidate_mining_enabled",
+        "true" if mining_on else "false",
+        "true" if env_settings.candidate_mining_enabled else "false",
+    )
+    interval = _parse_int_or_none(form.get("mining_interval_hours") or "")
+    if interval is None and (form.get("mining_interval_hours") or "").strip():
+        kept.append("mining_interval")
+    elif interval is not None:
+        if 1 <= interval <= 720:
+            _save_or_clear(
+                db, "candidate_mining_interval_hours", str(interval),
+                str(env_settings.candidate_mining_interval_hours),
+            )
+        else:
+            kept.append("mining_interval")
+    else:
+        app_settings.delete_setting(db, "candidate_mining_interval_hours")
+    per_run = _parse_int_or_none(form.get("mining_queries_per_run") or "")
+    if per_run is None and (form.get("mining_queries_per_run") or "").strip():
+        kept.append("mining_per_run")
+    elif per_run is not None:
+        if 1 <= per_run <= 50:
+            _save_or_clear(
+                db, "candidate_mining_queries_per_run", str(per_run),
+                str(env_settings.candidate_mining_queries_per_run),
+            )
+        else:
+            kept.append("mining_per_run")
+    else:
+        app_settings.delete_setting(db, "candidate_mining_queries_per_run")
+    queries_text = (form.get("mining_queries") or "").strip()
+    if queries_text:
+        parsed = candidate_mining.parse_query_text(queries_text)
+        if parsed is None:
+            kept.append("mining_queries")
+        elif parsed == list(candidate_mining.MINING_QUERIES):
+            app_settings.delete_setting(db, "candidate_mining_queries")
+        else:
+            app_settings.set_setting(
+                db, "candidate_mining_queries",
+                json.dumps(parsed, ensure_ascii=False),
+            )
+    else:
+        app_settings.delete_setting(db, "candidate_mining_queries")
+
+    # --- AI screening ---
+    ai_on = form.get("ai_enabled") == "on"
+    _save_or_clear(
+        db, "candidate_ai_screening_enabled",
+        "true" if ai_on else "false",
+        "true" if env_settings.candidate_ai_screening_enabled else "false",
+    )
+    engine = (form.get("ai_engine") or "").strip().lower()
+    if engine:
+        if engine in candidate_ai.ENGINES:
+            _save_or_clear(
+                db, "candidate_ai_engine", engine,
+                (env_settings.candidate_ai_engine or "agnes").strip().lower(),
+            )
+        else:
+            kept.append("ai_engine")
+    ai_max = _parse_int_or_none(form.get("ai_max_per_run") or "")
+    if ai_max is None and (form.get("ai_max_per_run") or "").strip():
+        kept.append("ai_max")
+    elif ai_max is not None:
+        if 0 <= ai_max <= 20:
+            _save_or_clear(
+                db, "candidate_ai_max_per_run", str(ai_max),
+                str(env_settings.candidate_ai_max_per_run),
+            )
+        else:
+            kept.append("ai_max")
+    else:
+        app_settings.delete_setting(db, "candidate_ai_max_per_run")
+
+    url = "/settings/acquisition?saved=1"
+    if kept:
+        url += "&kept=" + ",".join(kept)
+    return RedirectResponse(url=url, status_code=303)
+
+
+@router.post("/settings/acquisition/reset-template")
+async def acquisition_reset_template(
+    request: Request,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    """Restore one template step to its shipped wording (subject,
+    body, delay) and re-enable it. Other unsaved edits on the page
+    are discarded — the reset button submits the form, but only the
+    step is acted on."""
+    from app.services import acquisition as acq
+
+    form = await request.form()
+    try:
+        step = int((form.get("step") or "").strip())
+    except ValueError:
+        step = 0
+    acq.ensure_templates(db)
+    target = next(
+        (d for d in acq.TEMPLATE_DEFINITIONS if d["step"] == step), None
+    )
+    if target is not None:
+        row = (
+            db.query(OutreachTemplate)
+            .filter(OutreachTemplate.step == step)
+            .first()
+        )
+        if row is not None:
+            row.subject = target["subject"]
+            row.body = target["body"]
+            row.delay_days = target["delay_days"]
+            row.is_active = True
+            db.add(row)
+            db.commit()
+    return RedirectResponse(url="/settings/acquisition?saved=1", status_code=303)

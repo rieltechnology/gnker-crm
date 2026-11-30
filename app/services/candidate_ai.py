@@ -11,10 +11,13 @@ as the fallback for JS-rendered sites — the user decided
 Engines: Agnes is the built-in default (free). DeepSeek is an
 optional paid engine for precision tests later: the same candidate
 can be researched once per engine and the two verdicts compared.
-The engine is chosen per call (default from CANDIDATE_AI_ENGINE,
-default "agnes"); DeepSeek without a key falls back to Agnes with
-a warning. The engine that produced the verdict is stored on the
-candidate (ai_engine).
+"custom" is the generic OpenAI-compatible entry configured on
+/settings/search-keys (key + base URL + model, defaults OpenAI):
+any compatible provider can be used as a screening engine without
+a code change. The engine is chosen per call (default from
+CANDIDATE_AI_ENGINE, default "agnes"); DeepSeek or custom without
+a key falls back to Agnes with a warning. The engine that produced
+the verdict is stored on the candidate (ai_engine).
 
 The verdict is a *proposal* for the human reviewer, never a fact:
 the engine only judges the fetched page text. It cannot verify
@@ -73,7 +76,61 @@ SKIP_EXTENSIONS = {
     ".mp4", ".mp3", ".avi", ".mov", ".css", ".js", ".json", ".xml",
 }
 
-ENGINES = ("agnes", "deepseek")
+ENGINES = ("agnes", "deepseek", "custom")
+
+# Short engine names for error messages (no parentheticals).
+ENGINE_SHORT_LABELS = {
+    "agnes": "Agnes",
+    "deepseek": "DeepSeek",
+    "custom": "自定义 AI",
+}
+
+# Full engine names for the settings-page select (with cost/compat hints).
+ENGINE_LABELS = {
+    "agnes": "Agnes（免费）",
+    "deepseek": "DeepSeek（付费）",
+    "custom": "自定义 AI（OpenAI 兼容）",
+}
+
+
+def effective_screening_enabled(db: Session | None = None) -> bool:
+    """Screening on/off: the workbench override
+    (candidate_ai_screening_enabled, set on /settings/acquisition)
+    wins; without one the env default
+    (CANDIDATE_AI_SCREENING_ENABLED, default true) applies."""
+    from app.services import app_settings
+
+    return app_settings.get_bool_setting(
+        db, "candidate_ai_screening_enabled",
+        settings.candidate_ai_screening_enabled,
+    )
+
+
+def effective_screening_max_per_run(db: Session | None = None) -> int:
+    """Per-run screening cap: the workbench override
+    (candidate_ai_max_per_run) wins; without one the env default
+    (CANDIDATE_AI_MAX_PER_RUN, default 5) applies. Clamped to 0-20."""
+    from app.services import app_settings
+
+    return app_settings.get_int_setting(
+        db, "candidate_ai_max_per_run",
+        settings.candidate_ai_max_per_run, min_value=0, max_value=20,
+    )
+
+
+def effective_screening_engine(db: Session | None = None) -> str:
+    """Default screening engine: the workbench override
+    (candidate_ai_engine, set on /settings/acquisition) wins when
+    it names a known engine; without one the env default
+    (CANDIDATE_AI_ENGINE, default "agnes") applies. Unknown values
+    fall back to "agnes" (same rule as _pick_engine)."""
+    from app.services import app_settings
+
+    stored = app_settings.get_setting(db, "candidate_ai_engine").strip().lower()
+    if stored in ENGINES:
+        return stored
+    env = (settings.candidate_ai_engine or "agnes").strip().lower()
+    return env if env in ENGINES else "agnes"
 
 
 class ScreeningError(Exception):
@@ -377,9 +434,11 @@ def _pick_engine(requested=None):
     """Return (engine_name, client_module).
 
     Default engine comes from CANDIDATE_AI_ENGINE (default "agnes").
-    DeepSeek without a key falls back to Agnes with a warning — the
-    screening still runs, just on the free engine.
+    DeepSeek or custom without a key falls back to Agnes with a
+    warning — the screening still runs, just on the free engine.
     """
+    from app.services import custom_ai
+
     engine = (requested or settings.candidate_ai_engine or "agnes").strip().lower()
     if engine not in ENGINES:
         engine = "agnes"
@@ -389,7 +448,14 @@ def _pick_engine(requested=None):
             flush=True,
         )
         return "agnes", agnes
-    return engine, (deepseek if engine == "deepseek" else agnes)
+    if engine == "custom" and not custom_ai.is_configured():
+        print(
+            "[candidate_ai] 自定义 AI 未配置 API Key，回退到 Agnes",
+            flush=True,
+        )
+        return "agnes", agnes
+    clients = {"agnes": agnes, "deepseek": deepseek, "custom": custom_ai}
+    return engine, clients[engine]
 
 
 def _result_url(candidate: AcquisitionCandidate) -> str:
@@ -407,8 +473,8 @@ def screen_candidate(
 ) -> dict:
     """Deep-research one candidate. Never raises: any fetch/AI/
     parse failure returns screened=False with the keyword score kept
-    (the caller leaves the AI fields empty). `engine` is "agnes" or
-    "deepseek" (default from CANDIDATE_AI_ENGINE)."""
+    (the caller leaves the AI fields empty). `engine` is "agnes",
+    "deepseek" or "custom" (default from CANDIDATE_AI_ENGINE)."""
     result: dict = {
         "screened": False,
         "fit": "",
@@ -463,7 +529,7 @@ def screen_candidate(
             temperature=0.2,
         )
     except Exception as e:  # noqa: BLE001 -- AI failure is a soft fail
-        label = "DeepSeek" if engine_name == "deepseek" else "Agnes"
+        label = ENGINE_SHORT_LABELS.get(engine_name, "Agnes")
         result["error"] = f"{label} 调用失败：{e}"
         return result
     parsed = _parse_analysis(raw)
@@ -501,20 +567,33 @@ def screen_new_candidates(
     call, with a 2 s pause between AI calls. Never raises: a failed
     candidate is counted and left unscreened (ai_screened_at stays
     NULL, so a later run retries it).
+
+    The on/off switch, per-run cap and default engine come from
+    the workbench (/settings/acquisition) when set there, else the
+    env defaults; an explicit `max_per_run` / `engine` argument
+    (tests, manual calls) wins over both.
     """
+    from app.services import custom_ai
+
     sleep_fn = sleep_fn or time.sleep
     stats: dict = {"screened": 0, "failed": 0, "skipped": False}
-    if not settings.candidate_ai_screening_enabled:
+    if not effective_screening_enabled(db):
         stats["skipped"] = True
         return stats
-    if not agnes.is_configured() and not deepseek.is_configured():
+    if (
+        not agnes.is_configured()
+        and not deepseek.is_configured()
+        and not custom_ai.is_configured(db)
+    ):
         stats["skipped"] = True
         return stats
     limit = (
         max_per_run
         if max_per_run is not None
-        else settings.candidate_ai_max_per_run
+        else effective_screening_max_per_run(db)
     )
+    if engine is None:
+        engine = effective_screening_engine(db)
     todo = list(candidates or [])[: max(0, limit)]
     for i, candidate in enumerate(todo):
         if i > 0:

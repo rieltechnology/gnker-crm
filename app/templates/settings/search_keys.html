@@ -21,6 +21,9 @@
   {% if saved %}
   <div class="alert">已保存。下次挖矿就用新的配置。</div>
   {% endif %}
+  {% if kept %}
+  <div class="alert">以下内容无效，已保持原值：{{ kept | join("、") }}。</div>
+  {% endif %}
 </section>
 
 <section class="card form-card">
@@ -66,6 +69,35 @@
       <div class="field">
         <label>DeepSeek key {% if configured.deepseek_api_key %}（已设置：{{ masked.deepseek_api_key }}）{% else %}（未设置）{% endif %}</label>
         <input type="password" name="deepseek_api_key" autocomplete="off" placeholder="{{ masked.deepseek_api_key or '未设置' }}">
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存</button>
+    </div>
+  </form>
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>自定义 AI（OpenAI 兼容）</h2></div>
+  <p class="text-muted">
+    第三个预审引擎：填 key + API 地址 + 模型名，就能把任何 OpenAI 兼容的 AI 接进来当预审引擎。
+    默认指 OpenAI（api.openai.com，gpt-4o-mini）；改地址和模型名可以指到别的兼容服务。
+    key 只显示后 4 位，留空 = 不变；地址和模型留空 = 恢复默认值。填好后在<a href="/settings/acquisition">获客设置</a>里把默认预审引擎切到“自定义 AI”就生效，不用重启。
+    注意：按各家服务的计费方式收费，不是免费额度。
+  </p>
+  <form method="post" action="/settings/search-keys/custom-ai">
+    <div class="form-grid">
+      <div class="field">
+        <label>自定义 AI key {% if configured.custom_ai_api_key %}（已设置：{{ masked.custom_ai_api_key }}）{% else %}（未设置）{% endif %}</label>
+        <input type="password" name="custom_ai_api_key" autocomplete="off" placeholder="{{ masked.custom_ai_api_key or '未设置' }}">
+      </div>
+      <div class="field">
+        <label>API 地址</label>
+        <input type="text" name="custom_ai_base_url" autocomplete="off" value="{{ custom_ai_base_url }}">
+      </div>
+      <div class="field">
+        <label>模型名</label>
+        <input type="text" name="custom_ai_model" autocomplete="off" value="{{ custom_ai_model }}">
       </div>
     </div>
     <div class="form-actions">

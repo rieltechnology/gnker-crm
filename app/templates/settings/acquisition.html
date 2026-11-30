@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% from "partials/guidance.html" import guide_panel %}
+
+{% block title %}获客设置 · {{ app_name }}{% endblock %}
+{% block page_title %}获客设置{% endblock %}
+
+{% block content %}
+<div class="form-with-guide">
+<form method="post" action="/settings/acquisition">
+{% if saved %}
+<div class="alert">已保存。改动即时生效，不用重启。</div>
+{% endif %}
+{% if kept %}
+<div class="alert">以下内容无效，已保持原值：{{ kept | join("、") }}。</div>
+{% endif %}
+
+<section class="card">
+  <div class="card-head"><h2>三封开发信模板</h2></div>
+  <p class="text-muted">
+    主题、正文、间隔、启用状态都在发送那一刻读取：改了之后，下一次发送就用新的。
+    已经排好时间的当前这封不会因改间隔而改期；间隔改的是下一封的排期（上一封发出后，按新间隔算下一封时间）。
+    停用某一封后，进行中的序列走到那封就结束，不会跳过它发下一封。
+    第 1 封批准后立即发，它的间隔天数不生效。
+    主题和正文留空 = 不变（不能清空）；想恢复出厂文案点每封下面的“恢复默认文案”。
+    可用占位符：{{ '{{company_name}}' }}、{{ '{{contact_name}}' }}；退订链接和公司信息由系统在发送时自动附在正文后面。
+  </p>
+  {% for t in templates %}
+  <h3>第 {{ t.step }} 封
+    {%- if t.step == 1 %}（批准后立即发）{% elif t.step == 2 %}（第 1 封发出后 +{{ t.delay_days }} 天）{% else %}（第 2 封发出后 +{{ t.delay_days }} 天）{% endif -%}
+  </h3>
+  <div class="form-grid">
+    <div class="field">
+      <label>主题</label>
+      <input type="text" name="subject_{{ t.step }}" value="{{ t.subject }}">
+    </div>
+    <div class="field">
+      <label>正文</label>
+      <textarea name="body_{{ t.step }}" rows="8">{{ t.body }}</textarea>
+    </div>
+    <div class="field">
+      <label>间隔天数{% if t.step == 1 %}（第 1 封不生效）{% endif %}</label>
+      <input type="number" name="delay_{{ t.step }}" value="{{ t.delay_days }}" min="0" max="365"{% if t.step == 1 %} disabled{% endif %}>
+    </div>
+    <div class="field">
+      <label><input type="checkbox" name="active_{{ t.step }}"{% if t.is_active %} checked{% endif %}> 启用这封</label>
+    </div>
+  </div>
+  <div class="form-actions">
+    <button class="btn" type="submit" formaction="/settings/acquisition/reset-template" name="step" value="{{ t.step }}">恢复默认文案</button>
+  </div>
+  {% if not loop.last %}<hr>{% endif %}
+  {% endfor %}
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>发件邮箱</h2></div>
+  <p class="text-muted">
+    当前生效：<strong>{{ from_email }}</strong>{% if from_email_override %}（本页覆盖）{% else %}（服务器环境变量）{% endif %}。
+    <strong>警告：换发件邮箱影响暖号和送达，改了要重新暖。</strong>
+    新邮箱必须是工作台里已接通、能发信的邮箱账号，否则序列会停住（一封都发不出去）。
+    留空 = 恢复环境变量默认值（{{ from_email_env_default }}）。
+  </p>
+  <div class="form-grid">
+    <div class="field">
+      <label>发件邮箱</label>
+      <input type="text" name="from_email" value="{{ from_email }}">
+    </div>
+  </div>
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>挖矿设置</h2></div>
+  <p class="text-muted">
+    worker 每天自动跑，用当前生效的搜索源找新的分销商/零售商候选；找到的公司只进待审队列，从不自动导入。
+    搜索词现在是演示器专用的词（共 {{ mining_queries_count }} 个{% if mining_queries_custom %}，本页已改过{% endif %}）；一体机的词以后要加必须另起清单，绝不混进这里。
+    留空的数字 = 恢复环境变量默认值；搜索词清单留空 = 恢复默认 23 个词。
+  </p>
+  <div class="form-grid">
+    <div class="field">
+      <label><input type="checkbox" name="mining_enabled"{% if mining_enabled %} checked{% endif %}> 开启挖矿</label>
+    </div>
+    <div class="field">
+      <label>间隔（小时）</label>
+      <input type="number" name="mining_interval_hours" value="{{ mining_interval_hours }}" min="1" max="720">
+    </div>
+    <div class="field">
+      <label>每次搜索词数</label>
+      <input type="number" name="mining_queries_per_run" value="{{ mining_queries_per_run }}" min="1" max="50">
+    </div>
+    <div class="field">
+      <label>搜索词清单（每行一个，格式：国家 | 搜索词）</label>
+      <textarea name="mining_queries" rows="12">{{ mining_queries_text }}</textarea>
+      <p class="text-muted">格式不对的行会被跳过；全部无效则保持原值。</p>
+    </div>
+  </div>
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>AI 预审</h2></div>
+  <p class="text-muted">
+    新候选进队列后，AI 会抓官网多页做深度调研给结论。换引擎后，下一轮预审就用新引擎；已经出过结论的不重跑。
+    DeepSeek 和自定义 AI 的 key 在<a href="/settings/search-keys">搜索源密钥页</a>填。
+    {% if not agnes_configured %}Agnes 未配置 key。{% endif %}
+    {% if not deepseek_configured %}DeepSeek 未配置 key（选了也会回退到 Agnes）。{% endif %}
+    {% if not custom_configured %}自定义 AI 未配置 key（选了也会回退到 Agnes）。{% endif %}
+  </p>
+  <div class="form-grid">
+    <div class="field">
+      <label><input type="checkbox" name="ai_enabled"{% if ai_enabled %} checked{% endif %}> 开启 AI 预审</label>
+    </div>
+    <div class="field">
+      <label>默认预审引擎</label>
+      <select name="ai_engine">
+        {% for code in ai_engines %}
+        <option value="{{ code }}"{% if code == ai_engine %} selected{% endif %}>{{ ai_engine_labels[code] }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>每轮预审上限（0 = 不预审）</label>
+      <input type="number" name="ai_max_per_run" value="{{ ai_max_per_run }}" min="0" max="20">
+    </div>
+  </div>
+</section>
+
+<div class="form-actions">
+  <button class="btn btn-primary" type="submit">保存获客设置</button>
+</div>
+</form>
+{{ guide_panel("获客设置说明", guide_sections, note="这里填过的值优先于服务器环境变量；清空恢复默认值。改动即时生效，不用重启。") }}
+</div>
+{% endblock %}

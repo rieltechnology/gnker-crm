@@ -32,6 +32,32 @@ AI_SETTING_KEYS = (
     "deepseek_api_key",
 )
 
+# Custom AI (generic OpenAI-compatible entry), also managed on
+# /settings/search-keys: key + base URL + model. The key is a
+# secret (masked like the others); base URL and model are plain
+# text with built-in defaults (OpenAI). Read by
+# app/services/custom_ai.py (DB setting first, env fallback).
+CUSTOM_AI_SETTING_KEYS = (
+    "custom_ai_api_key",
+    "custom_ai_base_url",
+    "custom_ai_model",
+)
+
+# Acquisition settings, managed on /settings/acquisition. These are
+# plain values (no secrets — the sender mailbox is visible), so the
+# page shows the effective value and an empty input clears the
+# override (falling back to the env default or the shipped default).
+ACQUISITION_SETTING_KEYS = (
+    "acquisition_from_email",
+    "candidate_mining_enabled",
+    "candidate_mining_interval_hours",
+    "candidate_mining_queries_per_run",
+    "candidate_mining_queries",
+    "candidate_ai_screening_enabled",
+    "candidate_ai_engine",
+    "candidate_ai_max_per_run",
+)
+
 SEARCH_KEY_LABELS = {
     "serper_api_key": "Serper 主 key",
     "serper_api_key_2": "Serper 备用 key",
@@ -70,6 +96,69 @@ def set_setting(db: Session, key: str, value: str) -> AppSetting:
         row.updated_at = datetime.utcnow()
     db.commit()
     return row
+
+
+def delete_setting(db: Session, key: str) -> bool:
+    """Remove the stored override for `key` (falls back to the env
+    or shipped default). True when a row was deleted."""
+    row = db.get(AppSetting, key)
+    if row is None:
+        return False
+    db.delete(row)
+    db.commit()
+    return True
+
+
+def has_setting(db: Session | None, key: str) -> bool:
+    """True when a non-empty value is stored for `key` (i.e. the
+    page overrides the env/shipped default for this key)."""
+    return bool(get_setting(db, key).strip())
+
+
+def get_bool_setting(db: Session | None, key: str, default: bool) -> bool:
+    """Boolean setting: a stored "true"/"false" (also 1/0, yes/no,
+    on/off) wins over the env default; an unset or unparseable
+    value falls back to `default`. Never raises."""
+    raw = get_setting(db, key).strip().lower()
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
+def get_int_setting(
+    db: Session | None, key: str, default: int,
+    min_value: int | None = None, max_value: int | None = None,
+) -> int:
+    """Integer setting: a stored integer wins over the env default;
+    an unset or unparseable value falls back to `default`. The
+    result is clamped to [min_value, max_value] when given. Never
+    raises."""
+    raw = get_setting(db, key).strip()
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return default
+    if min_value is not None:
+        value = max(min_value, value)
+    if max_value is not None:
+        value = min(max_value, value)
+    return value
+
+
+def get_json_setting(db: Session | None, key: str):
+    """Parsed JSON for `key`, or None when unset or unparseable.
+    Never raises."""
+    raw = get_setting(db, key).strip()
+    if not raw:
+        return None
+    try:
+        import json
+
+        return json.loads(raw)
+    except (ValueError, TypeError):
+        return None
 
 
 def mask_key(value: str) -> str:

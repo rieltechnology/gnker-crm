@@ -66,12 +66,26 @@ def _outreach_due() -> bool:
 _last_candidate_mining_at: float | None = None
 
 
-def _candidate_mining_due() -> bool:
-    if not settings.candidate_mining_enabled:
-        return False
+def _candidate_mining_due(db=None) -> bool:
+    """True when a mining run is due. With the run's session given,
+    the on/off switch and interval come from the workbench
+    (/settings/acquisition) when set there, else the env defaults;
+    without one (tests, manual calls) the env values apply exactly
+    as before."""
+    if db is not None:
+        from app.services import candidate_mining
+
+        if not candidate_mining.effective_mining_enabled(db):
+            return False
+        interval = (
+            max(1, candidate_mining.effective_mining_interval_hours(db)) * 60 * 60
+        )
+    else:
+        if not settings.candidate_mining_enabled:
+            return False
+        interval = max(1, settings.candidate_mining_interval_hours) * 60 * 60
     if _last_candidate_mining_at is None:
         return True
-    interval = max(1, settings.candidate_mining_interval_hours) * 60 * 60
     return time.monotonic() - _last_candidate_mining_at >= interval
 
 
@@ -175,7 +189,7 @@ def sync_all_once() -> None:
             # rate-limited provider just marks the run skipped), and
             # this block is wrapped anyway, so mining can never break
             # mail sync, outreach, or workflows.
-            if _candidate_mining_due():
+            if _candidate_mining_due(db):
                 stats = candidate_mining.mine_candidates(db)
                 global _last_candidate_mining_at
                 _last_candidate_mining_at = time.monotonic()
