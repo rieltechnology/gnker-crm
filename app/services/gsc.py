@@ -176,30 +176,45 @@ def _rows(data: dict) -> list[dict]:
     return out
 
 
-def fetch_all(access_token: str, site_url: str) -> dict:
-    """The four queries the visitors page needs, all over the last 28 days
-    (Search Console's standard window). Returns a plain dict ready to be
-    cached as JSON."""
+def fetch_all(access_token: str, site_url: str, days: int = DAYS) -> dict:
+    """The five queries the visitors page needs, all over the last `days`
+    days (default 28, Search Console's standard window). Returns a plain
+    dict ready to be cached as JSON."""
     end = date.today() - timedelta(days=1)
-    start = end - timedelta(days=DAYS - 1)
+    start = end - timedelta(days=days - 1)
     start_s, end_s = start.isoformat(), end.isoformat()
     queries = _search_analytics(access_token, site_url, ["query"], start_s, end_s, 50)
     pages = _search_analytics(access_token, site_url, ["page"], start_s, end_s, 10)
     countries = _search_analytics(access_token, site_url, ["country"], start_s, end_s, 10)
     devices = _search_analytics(access_token, site_url, ["device"], start_s, end_s, 3)
+    # Site totals come from a separate no-dimension query. Summing the
+    # query-dimension rows undercounts: Search Console anonymises rare
+    # queries, so the query table misses most of the site's impressions
+    # and clicks (on gnker.com: 35 impressions in the query table vs 246
+    # across devices). The totals row is the API's own site total.
+    totals_rows = _rows(_search_analytics(access_token, site_url, [], start_s, end_s, 1))
     query_rows = _rows(queries)
-    total_clicks = sum(r["clicks"] for r in query_rows)
-    total_impr = sum(r["impressions"] for r in query_rows)
-    weighted_pos = sum(r["position"] * r["impressions"] for r in query_rows)
+    if totals_rows:
+        total_clicks = totals_rows[0]["clicks"]
+        total_impr = totals_rows[0]["impressions"]
+        total_ctr = totals_rows[0]["ctr"]
+        total_pos = totals_rows[0]["position"]
+    else:
+        # Empty site: no totals row — fall back to the query rows.
+        total_clicks = sum(r["clicks"] for r in query_rows)
+        total_impr = sum(r["impressions"] for r in query_rows)
+        weighted_pos = sum(r["position"] * r["impressions"] for r in query_rows)
+        total_ctr = (total_clicks / total_impr) if total_impr else 0
+        total_pos = (weighted_pos / total_impr) if total_impr else 0
     return {
-        "days": DAYS,
+        "days": days,
         "start_date": start_s,
         "end_date": end_s,
         "totals": {
             "clicks": total_clicks,
             "impressions": total_impr,
-            "ctr": (total_clicks / total_impr) if total_impr else 0,
-            "avg_position": (weighted_pos / total_impr) if total_impr else 0,
+            "ctr": total_ctr,
+            "avg_position": total_pos,
         },
         "queries": [
             {"query": r["key"], "clicks": r["clicks"], "impressions": r["impressions"],

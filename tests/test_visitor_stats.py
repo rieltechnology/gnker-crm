@@ -6,7 +6,7 @@ with canned responses, and the log tests use fixture files.
 """
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -148,10 +148,13 @@ def _fake_ga4_post(capture):
         capture.append(json or {})
         dims = [d["name"] for d in (json or {}).get("dimensions", [])]
         if dims == ["date"]:
+            # The real runReport response carries no "totals" block unless
+            # metricAggregations is requested — the request below does not
+            # ask for it, so the fake must not send one either. The totals
+            # the page shows are the sums of these daily rows.
             return _FakeResp(200, _ga4_report_payload(
                 ["date"], ["sessions", "totalUsers", "screenPageViews"],
                 [(("20261129",), (10, 8, 25)), (("20261130",), (12, 9, 30))],
-                totals=(22, 17, 55),
             ))
         if dims == ["sessionSource", "sessionMedium"]:
             return _FakeResp(200, _ga4_report_payload(
@@ -243,6 +246,14 @@ def _fake_gsc_post(capture):
                 {"keys": ["DESKTOP"], "clicks": 5, "impressions": 130,
                  "ctr": 0.038, "position": 7.2},
             ]})
+        if dims == []:
+            # No-dimension site totals. Deliberately different from the
+            # query-rows sums (7 clicks / 200 impressions): the totals
+            # must come from this row, not from summing the query table.
+            return _FakeResp(200, {"rows": [
+                {"keys": [], "clicks": 9, "impressions": 260,
+                 "ctr": 0.0346, "position": 7.3},
+            ]})
         return _FakeResp(400, {}, "unknown dimensions")
     return fake
 
@@ -251,18 +262,35 @@ def test_gsc_fetch_all_parses_rows(monkeypatch):
     capture = []
     monkeypatch.setattr(httpx, "post", _fake_gsc_post(capture))
     data = gsc_api.fetch_all("tok", "https://www.gnker.com/")
-    assert len(capture) == 4
+    assert len(capture) == 5
     assert data["days"] == 28
-    assert data["totals"]["clicks"] == 7
-    assert data["totals"]["impressions"] == 200
-    assert data["totals"]["ctr"] == pytest.approx(0.035)
-    # impression-weighted avg position: (6.6*120 + 9.1*80) / 200 = 7.6
-    assert data["totals"]["avg_position"] == pytest.approx(7.6)
+    # Totals come from the no-dimension totals row, NOT from summing the
+    # query table (which would give 7 clicks / 200 impressions).
+    assert data["totals"]["clicks"] == 9
+    assert data["totals"]["impressions"] == 260
+    assert data["totals"]["ctr"] == pytest.approx(0.0346)
+    assert data["totals"]["avg_position"] == pytest.approx(7.3)
     assert data["queries"][0]["query"] == "remote for slides"
     assert data["queries"][0]["position"] == pytest.approx(6.6)
     assert data["pages"][0]["page"] == "https://www.gnker.com/"
     assert data["countries"][0]["country_name"] == "美国"
     assert data["devices"][0]["device"] == "桌面"
+
+
+def test_gsc_fetch_all_follows_range(monkeypatch):
+    capture = []
+    monkeypatch.setattr(httpx, "post", _fake_gsc_post(capture))
+    data = gsc_api.fetch_all("tok", "https://www.gnker.com/", days=7)
+    assert len(capture) == 5
+    assert data["days"] == 7
+    end = date.today() - timedelta(days=1)
+    start = end - timedelta(days=6)
+    for payload in capture:
+        assert payload["startDate"] == start.isoformat()
+        assert payload["endDate"] == end.isoformat()
+    # Totals still come from the no-dimension totals row.
+    assert data["totals"]["clicks"] == 9
+    assert data["totals"]["impressions"] == 260
 
 
 def test_gsc_report_error_raises(monkeypatch):
@@ -499,10 +527,25 @@ def test_gsc_sync_fetch_and_cache(monkeypatch):
     monkeypatch.setattr(gsc_api, "refresh_access_token", lambda rt: {"access_token": "tok"})
     monkeypatch.setattr(httpx, "post", _fake_gsc_post([]))
     data = gsc_sync.get_report(db, force=True)
-    assert data["totals"]["clicks"] == 7
+    assert data["totals"]["clicks"] == 9
     row = db.get(VisitorCache, "gsc_report_28d")
     assert row is not None
-    assert json.loads(row.data_json)["totals"]["clicks"] == 7
+    assert json.loads(row.data_json)["totals"]["clicks"] == 9
+
+
+def test_gsc_sync_fetch_and_cache_per_range(monkeypatch):
+    db = _db()
+    gsc_sync.save_credentials(db, "a@example.com", "rt", "https://www.gnker.com/")
+    monkeypatch.setattr(gsc_api, "refresh_access_token", lambda rt: {"access_token": "tok"})
+    monkeypatch.setattr(httpx, "post", _fake_gsc_post([]))
+    data = gsc_sync.get_report(db, 7, force=True)
+    assert data["days"] == 7
+    assert data["totals"]["clicks"] == 9
+    row = db.get(VisitorCache, "gsc_report_7d")
+    assert row is not None
+    assert json.loads(row.data_json)["totals"]["clicks"] == 9
+    # The default-range row is untouched by a 7-day fetch.
+    assert db.get(VisitorCache, "gsc_report_28d") is None
 
 
 # ---------------------------------------------------------------------
@@ -546,7 +589,7 @@ def test_visitors_page_with_seeded_data(client, monkeypatch, tmp_path):
                   "countries": [{"country": "United States", "sessions": 12}],
                   "landing": [{"page": "/", "sessions": 18}],
                   "fetched_at": datetime.utcnow().isoformat()}
-    gsc_report = {"days": 28, "start_date": "2026-11-03", "end_date": "2026-11-30",
+    gsc_report = {"days": 7, "start_date": "2026-11-24", "end_date": "2026-11-30",
                   "totals": {"clicks": 7, "impressions": 200, "ctr": 0.035,
                              "avg_position": 7.6},
                   "queries": [{"query": "remote for slides", "clicks": 5,
@@ -560,7 +603,7 @@ def test_visitors_page_with_seeded_data(client, monkeypatch, tmp_path):
     gsc_sync.save_credentials(db, "rieltechnology@gmail.com", "rt", "https://www.gnker.com/")
     db.add(VisitorCache(key="ga4_report_7d", data_json=json.dumps(ga4_report),
                         fetched_at=datetime.utcnow()))
-    db.add(VisitorCache(key="gsc_report_28d", data_json=json.dumps(gsc_report),
+    db.add(VisitorCache(key="gsc_report_7d", data_json=json.dumps(gsc_report),
                         fetched_at=datetime.utcnow()))
     db.commit()
     resp = client.get("/visitors")

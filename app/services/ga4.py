@@ -147,20 +147,6 @@ def _rows(data: dict) -> list[dict]:
     return out
 
 
-def _totals(data: dict) -> dict:
-    totals = {}
-    mets = [m.get("name", "") for m in data.get("metricHeaders", [])]
-    tot_rows = data.get("totals", [])
-    if tot_rows:
-        for i, mv in enumerate(tot_rows[0].get("metricValues", [])):
-            if i < len(mets):
-                try:
-                    totals[mets[i]] = int(float(mv.get("value", "0")))
-                except ValueError:
-                    totals[mets[i]] = 0
-    return totals
-
-
 def fetch_all(access_token: str, property_id: str, days: int) -> dict:
     """The four queries the visitors page needs. Returns a plain dict
     ready to be cached as JSON (dates normalized to YYYY-MM-DD)."""
@@ -192,7 +178,6 @@ def fetch_all(access_token: str, property_id: str, days: int) -> dict:
         "limit": 10,
         "orderBys": [{"metric": {"metricName": "sessions"}, "desc": True}],
     })
-    totals = _totals(daily)
     daily_rows = []
     for r in _rows(daily):
         raw = r.get("date", "")
@@ -203,13 +188,18 @@ def fetch_all(access_token: str, property_id: str, days: int) -> dict:
             "totalUsers": r.get("totalUsers", 0),
             "screenPageViews": r.get("screenPageViews", 0),
         })
+    # Totals are the sums of the daily rows. The runReport response only
+    # carries a "totals" block when metricAggregations is requested, which
+    # this query does not do — reading that block used to yield 0 here
+    # while the breakdown tables below showed real numbers.
+    totals = {
+        "sessions": sum(r["sessions"] for r in daily_rows),
+        "totalUsers": sum(r["totalUsers"] for r in daily_rows),
+        "screenPageViews": sum(r["screenPageViews"] for r in daily_rows),
+    }
     return {
         "days": days,
-        "totals": {
-            "sessions": totals.get("sessions", 0),
-            "totalUsers": totals.get("totalUsers", 0),
-            "screenPageViews": totals.get("screenPageViews", 0),
-        },
+        "totals": totals,
         "daily": daily_rows,
         "sources": [
             {"source": r.get("sessionSource", ""),

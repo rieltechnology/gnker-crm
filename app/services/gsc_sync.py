@@ -19,8 +19,11 @@ from app.services import gsc as gsc_api
 from app.services.crypto import decrypt_str, encrypt_str
 
 CACHE_TTL_SECONDS = 6 * 3600
-CACHE_KEY = "gsc_report_28d"
 PROVIDER = "gsc"
+
+
+def _cache_key(days: int) -> str:
+    return f"gsc_report_{days}d"
 
 
 def get_credentials(db: Session) -> dict:
@@ -81,8 +84,8 @@ def _cache_age_seconds(row: VisitorCache | None) -> float:
         return float("inf")
 
 
-def get_cached_report(db: Session) -> dict | None:
-    row = db.get(VisitorCache, CACHE_KEY)
+def get_cached_report(db: Session, days: int = 28) -> dict | None:
+    row = db.get(VisitorCache, _cache_key(days))
     if not row or not row.data_json:
         return None
     try:
@@ -91,11 +94,12 @@ def get_cached_report(db: Session) -> dict | None:
         return None
 
 
-def get_report(db: Session, force: bool = False) -> dict:
+def get_report(db: Session, days: int = 28, force: bool = False) -> dict:
     """Cached report if fresh (6h TTL), else fetch from the Search Console
-    API. Raises GSCApiError on failure."""
+    API. Raises GSCApiError on failure. `days` is the page range (7/30/90);
+    each range has its own cache row."""
     if not force:
-        row = db.get(VisitorCache, CACHE_KEY)
+        row = db.get(VisitorCache, _cache_key(days))
         if row and row.data_json and _cache_age_seconds(row) < CACHE_TTL_SECONDS:
             try:
                 return json.loads(row.data_json)
@@ -104,11 +108,11 @@ def get_report(db: Session, force: bool = False) -> dict:
     access = _access_token(db)
     creds = get_credentials(db)
     site_url = creds.get("site_url") or settings.gsc_site_url
-    data = gsc_api.fetch_all(access, site_url)
+    data = gsc_api.fetch_all(access, site_url, days)
     data["fetched_at"] = datetime.utcnow().isoformat()
-    row = db.get(VisitorCache, CACHE_KEY)
+    row = db.get(VisitorCache, _cache_key(days))
     if row is None:
-        row = VisitorCache(key=CACHE_KEY)
+        row = VisitorCache(key=_cache_key(days))
         db.add(row)
     row.data_json = json.dumps(data, ensure_ascii=False)
     row.fetched_at = datetime.utcnow()

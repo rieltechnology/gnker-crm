@@ -105,7 +105,7 @@ def visitors_page(
             ga4_error = f"GA4 数据暂时不可用：{e}"
             ga4_report = ga4_sync.get_cached_report(db, days)
 
-    # --- Search Console (fixed last 28 days) ---
+    # --- Search Console (follows the page range) ---
     gsc_connected = gsc_sync.is_connected(db)
     gsc_report = None
     gsc_error = ""
@@ -113,10 +113,10 @@ def visitors_page(
     if gsc_connected:
         gsc_email = gsc_sync.get_credentials(db).get("email", "")
         try:
-            gsc_report = gsc_sync.get_report(db)
+            gsc_report = gsc_sync.get_report(db, days)
         except gsc_api.GSCApiError as e:
             gsc_error = f"Search Console 数据暂时不可用：{e}"
-            gsc_report = gsc_sync.get_cached_report(db)
+            gsc_report = gsc_sync.get_cached_report(db, days)
 
     return templates.TemplateResponse(
         request,
@@ -341,8 +341,9 @@ def gsc_refresh(
 ):
     if not gsc_sync.is_connected(db):
         return RedirectResponse(url="/visitors", status_code=303)
+    days = RANGE_DAYS.get(range_, 7)
     try:
-        gsc_sync.get_report(db, force=True)
+        gsc_sync.get_report(db, days, force=True)
         return RedirectResponse(
             url=f"/visitors?range_={range_}&ok=" + quote("Search Console 数据已刷新"),
             status_code=303,

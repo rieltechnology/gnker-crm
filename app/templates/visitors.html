@@ -12,6 +12,14 @@
 {% if error %}<div class="alert">{{ error }}</div>{% endif %}
 {% if parse_error %}<div class="alert">{{ parse_error }}</div>{% endif %}
 
+<div style="display:flex; gap:8px; align-items:center; margin-bottom:12px;">
+  <span>时间范围：</span>
+  <a class="btn btn-sm {% if range_ == '7d' %}btn-primary{% endif %}" href="/visitors?range_=7d">近 7 天</a>
+  <a class="btn btn-sm {% if range_ == '30d' %}btn-primary{% endif %}" href="/visitors?range_=30d">近 30 天</a>
+  <a class="btn btn-sm {% if range_ == '90d' %}btn-primary{% endif %}" href="/visitors?range_=90d">近 90 天</a>
+  <span class="guide-note">GA4、Search Console 和服务器日志都按这个范围显示。</span>
+</div>
+
 <section class="card">
   <div class="card-head">
     <h2>Google Analytics（GA4）</h2>
@@ -133,7 +141,7 @@
     <div class="card kpi">
       <div class="kpi-label">总点击</div>
       <div class="kpi-value">{{ gsc_report.totals.clicks }}</div>
-      <div class="kpi-sub">近 28 天</div>
+      <div class="kpi-sub">近 {{ gsc_report.days }} 天</div>
     </div>
     <div class="card kpi">
       <div class="kpi-label">总展示</div>
@@ -223,7 +231,7 @@
       {% endif %}
     </section>
   </div>
-  <p class="guide-note">已连接账号：{{ gsc_email }} · 资源 {{ gsc_site_url }} · {{ gsc_report.start_date }} 至 {{ gsc_report.end_date }}（固定近 28 天）· 数据更新于 {{ gsc_report.fetched_at }}（每 6 小时缓存一次，可点“刷新关键词数据”手动刷新）。Search Console 的数据一般滞后约 2 天。</p>
+  <p class="guide-note">已连接账号：{{ gsc_email }} · 资源 {{ gsc_site_url }} · {{ gsc_report.start_date }} 至 {{ gsc_report.end_date }}（近 {{ gsc_report.days }} 天）· 数据更新于 {{ gsc_report.fetched_at }}（每 6 小时缓存一次，可点“刷新关键词数据”手动刷新）。Search Console 的数据一般滞后约 2 天。</p>
   {% else %}
   <p class="empty">Search Console 已连接，但还没有拉到数据。请点“刷新关键词数据”试一次；如果一直拉不到，请检查 Search Console API 是否已启用。</p>
   {% endif %}
@@ -233,9 +241,6 @@
   <div class="card-head">
     <h2>服务器日志统计</h2>
     <div style="display:flex; gap:8px; align-items:center;">
-      <a class="btn btn-sm {% if range_ == '7d' %}btn-primary{% endif %}" href="/visitors?range_=7d">近 7 天</a>
-      <a class="btn btn-sm {% if range_ == '30d' %}btn-primary{% endif %}" href="/visitors?range_=30d">近 30 天</a>
-      <a class="btn btn-sm {% if range_ == '90d' %}btn-primary{% endif %}" href="/visitors?range_=90d">近 90 天</a>
       <form method="post" action="/visitors/sync" style="display:inline"><input type="hidden" name="range_" value="{{ range_ }}"><button class="btn btn-sm" type="submit">刷新数据</button></form>
     </div>
   </div>
