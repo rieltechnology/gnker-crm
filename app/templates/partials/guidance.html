@@ -1,0 +1,17 @@
+{# Reusable right-hand guidance panel.
+   Other pages reuse it by passing their own title + sections:
+   {{ guide_panel("标题", sections, note="可选的底部说明") }}
+   Sections are dicts with "title" and "body"; bodies are
+   author-written HTML (not user input) and are rendered as-is. #}
+{% macro guide_panel(title, sections, note=None) %}
+<aside class="guide-panel">
+  <h2>{{ title }}</h2>
+  {% for s in sections %}
+  <section class="guide-section">
+    <h3>{{ s.title }}</h3>
+    <div>{{ s.body | safe }}</div>
+  </section>
+  {% endfor %}
+  {% if note %}<p class="guide-note">{{ note }}</p>{% endif %}
+</aside>
+{% endmacro %}

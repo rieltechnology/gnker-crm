@@ -1,9 +1,11 @@
 {% extends "base.html" %}
+{% from "partials/guidance.html" import guide_panel %}
 
 {% block title %}{% if quote %}编辑 {{ quote.quote_number }}{% else %}新建报价{% endif %} · {{ app_name }}{% endblock %}
 {% block page_title %}{% if quote %}编辑报价{% else %}新建报价{% endif %}{% endblock %}
 
 {% block content %}
+<div class="form-with-guide">
 <section class="card form-card">
   {% if error %}<div class="alert">{{ error }}</div>{% endif %}
   <form method="post" action="{% if quote %}/quotes/{{ quote.id }}/edit{% else %}/quotes/new{% endif %}">
@@ -44,7 +46,15 @@
       </div>
       <div class="field">
         <label>Incoterms</label>
-        <input type="text" name="incoterms" maxlength="10" placeholder="如：FOB" value="{{ quote.incoterms if quote else '' }}">
+        <select name="incoterms">
+          <option value="">— 未选 —</option>
+          {% for code in incoterms_list %}
+          <option value="{{ code }}" {% if (quote.incoterms if quote else 'FOB') == code %}selected{% endif %}>{{ code }}</option>
+          {% endfor %}
+          {% if quote and quote.incoterms and quote.incoterms not in incoterms_list %}
+          <option value="{{ quote.incoterms }}" selected>{{ quote.incoterms }}（旧值）</option>
+          {% endif %}
+        </select>
       </div>
       <div class="field">
         <label>MOQ</label>
@@ -60,19 +70,45 @@
       </div>
       <div class="field">
         <label>装运港 Port of Loading（模板 A）</label>
-        <input type="text" name="port_of_loading" placeholder="如：Shenzhen" value="{{ quote.port_of_loading if quote else '' }}">
+        <input type="text" name="port_of_loading" list="loading-ports" placeholder="如：Shenzhen，可打字搜索" value="{{ quote.port_of_loading if quote else '' }}">
+        <datalist id="loading-ports">
+          {% for name, label in loading_ports %}
+          <option value="{{ name }}" label="{{ label }}"></option>
+          {% endfor %}
+        </datalist>
       </div>
       <div class="field">
         <label>目的港 Destination Port（模板 A）</label>
-        <input type="text" name="destination_port" placeholder="如：Los Angeles" value="{{ quote.destination_port if quote else '' }}">
+        <input type="text" name="destination_port" list="destination-ports" placeholder="如：Los Angeles，可打字搜索" value="{{ quote.destination_port if quote else '' }}">
+        <datalist id="destination-ports">
+          {% for name, label in destination_ports %}
+          <option value="{{ name }}" label="{{ label }}"></option>
+          {% endfor %}
+        </datalist>
       </div>
       <div class="field">
         <label>运输方式 Shipping Method（模板 B）</label>
-        <input type="text" name="shipping_method" placeholder="如：DHL Express" value="{{ quote.shipping_method if quote else '' }}">
+        <select name="shipping_method">
+          <option value="">— 未选 —</option>
+          {% for value, label in shipping_methods %}
+          <option value="{{ value }}" {% if quote and quote.shipping_method == value %}selected{% endif %}>{{ label }} {{ value }}</option>
+          {% endfor %}
+          {% if quote and quote.shipping_method and quote.shipping_method not in shipping_method_values %}
+          <option value="{{ quote.shipping_method }}" selected>{{ quote.shipping_method }}（旧值）</option>
+          {% endif %}
+        </select>
       </div>
       <div class="field">
         <label>订单类型 Order Type（模板 B）</label>
-        <input type="text" name="order_type" placeholder="如：Sample Order" value="{{ quote.order_type if quote else '' }}">
+        <select name="order_type">
+          <option value="">— 未选 —</option>
+          {% for value, label in order_types %}
+          <option value="{{ value }}" {% if quote and quote.order_type == value %}selected{% endif %}>{{ label }} {{ value }}</option>
+          {% endfor %}
+          {% if quote and quote.order_type and quote.order_type not in order_type_values %}
+          <option value="{{ quote.order_type }}" selected>{{ quote.order_type }}（旧值）</option>
+          {% endif %}
+        </select>
       </div>
       <div class="field">
         <label>制版 / 样品 / 定制费 Setup Fee</label>
@@ -157,6 +193,8 @@
     </div>
   </form>
 </section>
+{{ guide_panel("报价填写指导", guide_sections, note="其他页面的填写指导随后补上。") }}
+</div>
 
 <template id="line-row-template">
   <tr class="line-row">

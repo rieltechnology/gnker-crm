@@ -19,6 +19,15 @@ from app.models import Company, Opportunity, Product, Quote, QuoteLineItem
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_query, parse_date, parse_decimal, parse_int
 from app.services.documents import quote_documents
+from app.services.quote_options import (
+    DESTINATION_PORTS,
+    INCOTERMS_2020,
+    LOADING_PORTS,
+    ORDER_TYPES,
+    QUOTE_GUIDE_SECTIONS,
+    SHIPPING_METHODS,
+    validate_trade_fields,
+)
 from app.services.quote_pdf import build_quote_pdf
 
 router = APIRouter(tags=["quotes"])
@@ -96,6 +105,50 @@ def _opp_map(db: Session):
     opps = db.query(Opportunity).order_by(Opportunity.id.desc()).all()
     companies = {c.id: c.name for c in db.query(Company).all()}
     return opps, companies
+
+
+def _form_ctx(request, *, quote=None, opportunities=None, companies=None,
+              products=None, preselect_opportunity="", error=""):
+    """Template context for the quote form: the usual page context
+    plus the trade-field option lists and the guidance sections."""
+    return page_ctx(
+        request,
+        "quotes",
+        quote=quote,
+        opportunities=opportunities if opportunities is not None else [],
+        companies=companies if companies is not None else {},
+        products=products if products is not None else [],
+        preselect_opportunity=preselect_opportunity,
+        error=error,
+        incoterms_list=INCOTERMS_2020,
+        shipping_methods=SHIPPING_METHODS,
+        shipping_method_values=[v for v, _ in SHIPPING_METHODS],
+        order_types=ORDER_TYPES,
+        order_type_values=[v for v, _ in ORDER_TYPES],
+        loading_ports=LOADING_PORTS,
+        destination_ports=DESTINATION_PORTS,
+        guide_sections=QUOTE_GUIDE_SECTIONS,
+    )
+
+
+def _form_error(request, *, quote=None, opportunities=None, companies=None,
+                products=None, preselect_opportunity="", error=""):
+    """Re-render the quote form with an error (HTTP 400), for the
+    duplicate-number and invalid-option cases."""
+    return templates.TemplateResponse(
+        request,
+        "quotes/form.html",
+        _form_ctx(
+            request,
+            quote=quote,
+            opportunities=opportunities,
+            companies=companies,
+            products=products,
+            preselect_opportunity=preselect_opportunity,
+            error=error,
+        ),
+        status_code=400,
+    )
 
 
 def _build_lines(db: Session, raw_lines: list[dict]) -> list[QuoteLineItem]:
@@ -259,9 +312,8 @@ def new_page(
     return templates.TemplateResponse(
         request,
         "quotes/form.html",
-        page_ctx(
+        _form_ctx(
             request,
-            "quotes",
             quote=None,
             opportunities=opps,
             companies=companies,
@@ -307,20 +359,31 @@ async def create_page(
     if db.query(Quote).filter(Quote.quote_number == quote_number.strip()).first():
         opps, companies = _opp_map(db)
         products = db.query(Product).order_by(Product.name.asc()).all()
-        return templates.TemplateResponse(
+        return _form_error(
             request,
-            "quotes/form.html",
-            page_ctx(
-                request,
-                "quotes",
-                quote=None,
-                opportunities=opps,
-                companies=companies,
-                products=products,
-                preselect_opportunity=opportunity_id,
-                error=f"报价编号 {quote_number.strip()} 已存在",
-            ),
-            status_code=400,
+            opportunities=opps,
+            companies=companies,
+            products=products,
+            preselect_opportunity=opportunity_id,
+            error=f"报价编号 {quote_number.strip()} 已存在",
+        )
+    trade_errors = validate_trade_fields(
+        {
+            "incoterms": incoterms.strip().upper()[:10],
+            "shipping_method": shipping_method,
+            "order_type": order_type,
+        }
+    )
+    if trade_errors:
+        opps, companies = _opp_map(db)
+        products = db.query(Product).order_by(Product.name.asc()).all()
+        return _form_error(
+            request,
+            opportunities=opps,
+            companies=companies,
+            products=products,
+            preselect_opportunity=opportunity_id,
+            error="；".join(trade_errors),
         )
     quote = Quote(
         opportunity_id=opp_id,
@@ -442,9 +505,8 @@ def edit_page(request: Request, quote_id: int, db: Session = Depends(get_db)):
     return templates.TemplateResponse(
         request,
         "quotes/form.html",
-        page_ctx(
+        _form_ctx(
             request,
-            "quotes",
             quote=quote,
             opportunities=opps,
             companies=companies,
@@ -490,6 +552,30 @@ async def update_page(
     quote = db.get(Quote, quote_id)
     if quote is None:
         return RedirectResponse(url="/quotes", status_code=303)
+    trade_errors = validate_trade_fields(
+        {
+            "incoterms": incoterms.strip().upper()[:10],
+            "shipping_method": shipping_method,
+            "order_type": order_type,
+        },
+        current={
+            "incoterms": quote.incoterms,
+            "shipping_method": quote.shipping_method,
+            "order_type": quote.order_type,
+        },
+    )
+    if trade_errors:
+        opps, companies = _opp_map(db)
+        products = db.query(Product).order_by(Product.name.asc()).all()
+        return _form_error(
+            request,
+            quote=quote,
+            opportunities=opps,
+            companies=companies,
+            products=products,
+            preselect_opportunity=quote.opportunity_id,
+            error="；".join(trade_errors),
+        )
     quote.opportunity_id = parse_int(opportunity_id)
     quote.quote_number = quote_number.strip()
     quote.amount = parse_decimal(amount)

@@ -896,3 +896,161 @@ def test_pdf_long_sku_breaks_only_at_hyphens(client):
     # A short SKU stays on one line.
     assert "K400" in drawn
     assert "K40 0" not in drawn
+
+
+# ---- 5. Quote form trade-field dropdowns + guidance (2026-11-30) ----
+# Incoterms / ports / shipping method / order type used to be free-text
+# inputs. They are now dropdowns (ports: searchable datalists, free
+# text still allowed), and the form carries a right-hand guidance
+# panel in plain Chinese. All buyer data here is fake.
+
+def test_quote_option_lists_cover_key_ports():
+    from app.services.quote_options import (
+        DESTINATION_PORTS,
+        INCOTERMS_2020,
+        LOADING_PORTS,
+        ORDER_TYPES,
+        SHIPPING_METHODS,
+    )
+
+    assert INCOTERMS_2020 == [
+        "EXW", "FCA", "CPT", "CIP", "DAP", "DPU", "DDP", "FAS", "FOB", "CFR", "CIF",
+    ]
+    assert ("Shenzhen", "深圳") in LOADING_PORTS
+    assert ("Ningbo", "宁波") in LOADING_PORTS
+    assert len(LOADING_PORTS) >= 10
+    assert len(DESTINATION_PORTS) >= 100
+    assert len({n for n, _ in DESTINATION_PORTS}) == len(DESTINATION_PORTS)
+    assert {v for v, _ in SHIPPING_METHODS} == {
+        "Air Freight", "Ocean Freight", "Express Courier",
+    }
+    assert "Sample Order" in {v for v, _ in ORDER_TYPES}
+
+
+def test_quote_form_trade_dropdowns_and_guidance(client):
+    form = client.get("/quotes/new")
+    assert form.status_code == 200
+    # Incoterms: a select with the full 2020 set, default FOB.
+    assert 'name="incoterms"' in form.text
+    for code in (
+        "EXW", "FCA", "CPT", "CIP", "DAP", "DPU", "DDP", "FAS", "FOB", "CFR", "CIF",
+    ):
+        assert f'<option value="{code}"' in form.text, f"{code} missing"
+    assert '<option value="FOB" selected' in form.text
+    # Ports: searchable datalists with Chinese labels.
+    assert 'list="loading-ports"' in form.text
+    assert 'list="destination-ports"' in form.text
+    assert '<option value="Shenzhen" label="深圳">' in form.text
+    assert '<option value="Ningbo" label="宁波">' in form.text
+    assert '<option value="Los Angeles" label="美国">' in form.text
+    assert '<option value="Rotterdam" label="荷兰">' in form.text
+    # Shipping method + order type selects.
+    assert 'name="shipping_method"' in form.text
+    assert '<option value="Air Freight"' in form.text
+    assert '<option value="Ocean Freight"' in form.text
+    assert '<option value="Express Courier"' in form.text
+    assert '<option value="Bulk Order"' in form.text
+    assert '<option value="Sample Order"' in form.text
+    assert '<option value="Custom Order"' in form.text
+    # Right-hand guidance panel, in plain Chinese.
+    assert "报价填写指导" in form.text
+    assert "运费谁付、风险从哪一刻起" in form.text
+    assert "其他页面的填写指导随后补上" in form.text
+
+
+def test_quote_form_saves_trade_dropdown_values(client):
+    resp = client.post(
+        "/quotes/new",
+        data={
+            "quote_number": "Q-TRADE-001",
+            "currency": "USD",
+            "incoterms": "CIF",
+            "port_of_loading": "Ningbo",
+            "destination_port": "Rotterdam",
+            "shipping_method": "Ocean Freight",
+            "order_type": "Bulk Order",
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303, resp.text
+    quote_id = resp.headers["location"].rsplit("/", 1)[-1]
+    data = client.get(f"/api/quotes/{quote_id}").json()
+    assert data["incoterms"] == "CIF"
+    assert data["port_of_loading"] == "Ningbo"
+    assert data["destination_port"] == "Rotterdam"
+    assert data["shipping_method"] == "Ocean Freight"
+    assert data["order_type"] == "Bulk Order"
+
+
+def test_quote_form_rejects_invalid_trade_values(client):
+    for bad in (
+        {"incoterms": "XXX"},
+        {"shipping_method": "Teleport"},
+        {"order_type": "Magic Order"},
+    ):
+        resp = client.post(
+            "/quotes/new",
+            data={"quote_number": "Q-TRADE-BAD", "currency": "USD", **bad},
+            follow_redirects=False,
+        )
+        assert resp.status_code == 400, resp.text
+        assert "只能从下拉列表里选" in resp.text
+    # Nothing was saved.
+    assert client.get("/api/quotes", params={"q": "Q-TRADE-BAD"}).json() == []
+
+
+def test_quote_form_keeps_legacy_trade_values(client):
+    # "DHL Express" is the value the old free-text form used; an older
+    # quote carrying it must stay editable and submittable.
+    quote = client.post(
+        "/api/quotes",
+        json={
+            "quote_number": "Q-TRADE-LEGACY",
+            "shipping_method": "DHL Express",
+            "order_type": "Sample Order",
+            "incoterms": "FOB",
+        },
+    )
+    assert quote.status_code == 201, quote.text
+    qid = quote.json()["id"]
+    form = client.get(f"/quotes/{qid}/edit")
+    assert form.status_code == 200
+    assert '<option value="DHL Express" selected' in form.text
+    # Re-saving with the legacy value unchanged works.
+    resp = client.post(
+        f"/quotes/{qid}/edit",
+        data={
+            "quote_number": "Q-TRADE-LEGACY",
+            "currency": "USD",
+            "incoterms": "FOB",
+            "shipping_method": "DHL Express",
+            "order_type": "Sample Order",
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303, resp.text
+    assert (
+        client.get(f"/api/quotes/{qid}").json()["shipping_method"] == "DHL Express"
+    )
+
+
+def test_quote_form_edit_rejects_invalid_incoterms(client):
+    quote = client.post(
+        "/api/quotes",
+        json={"quote_number": "Q-TRADE-EDIT", "incoterms": "FOB"},
+    )
+    assert quote.status_code == 201, quote.text
+    qid = quote.json()["id"]
+    resp = client.post(
+        f"/quotes/{qid}/edit",
+        data={
+            "quote_number": "Q-TRADE-EDIT",
+            "currency": "USD",
+            "incoterms": "NOT-A-TERM",
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 400, resp.text
+    assert "只能从下拉列表里选" in resp.text
+    # The original value is untouched.
+    assert client.get(f"/api/quotes/{qid}").json()["incoterms"] == "FOB"
