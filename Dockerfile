@@ -7,8 +7,11 @@ WORKDIR /app
 
 # CJK font so Chinese text renders in generated quote PDFs, plus
 # DejaVu for the bold Latin text in the composite seal block.
+# libatomic1 is needed by Playwright's bundled Node driver: without it
+# `playwright install` fails with error 127 (libatomic.so.1 not found)
+# before --with-deps gets a chance to install anything.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends fonts-wqy-microhei fonts-dejavu-core \
+    && apt-get install -y --no-install-recommends fonts-wqy-microhei fonts-dejavu-core libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
