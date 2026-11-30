@@ -170,6 +170,15 @@ class Settings:
     # unverified).
     hunter_api_key: str = _get("HUNTER_API_KEY", "")
 
+    # Bright Data (brightdata.com, free 5,000 records/month, no
+    # card) — read-only LinkedIn profile lookup for the customs
+    # enrichment pipeline: checks a public /in/ profile is still
+    # the same person at the same company in the same role. The
+    # token lives in the workbench settings (brightdata_api_key,
+    # DB-first) with this env var as fallback. Empty = enrichment
+    # keeps recording LinkedIn links only, no verified profile.
+    brightdata_api_key: str = _get("BRIGHTDATA_API_KEY", "")
+
     # Custom AI (generic OpenAI-compatible entry) — a third
     # screening engine the admin configures on
     # /settings/search-keys (key + base URL + model, DB-first with

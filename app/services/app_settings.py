@@ -47,9 +47,13 @@ CUSTOM_AI_SETTING_KEYS = (
 # the email-finding + verification provider for the customs
 # enrichment pipeline (free 50 credits/month). hunter_api_key is
 # read by app/services/hunter.py (DB setting first, .env
-# HUNTER_API_KEY as fallback).
+# HUNTER_API_KEY as fallback). brightdata_api_key is the read-only
+# LinkedIn profile check (free 5,000 records/month, no card), read
+# by app/services/brightdata.py (DB setting first, .env
+# BRIGHTDATA_API_KEY as fallback).
 ENRICHMENT_SETTING_KEYS = (
     "hunter_api_key",
+    "brightdata_api_key",
 )
 
 # Acquisition settings, managed on /settings/acquisition. These are

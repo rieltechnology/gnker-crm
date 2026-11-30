@@ -105,6 +105,10 @@
     {% if enrich_notes.get("linkedin_links") %}
     <div class="cand-detail-block">
       <h4>LinkedIn 公开取证（需人工核对身份）</h4>
+      {% set lv = enrich_notes.get("linkedin_verified") %}
+      {% if lv %}
+      <p class="cand-evidence">LinkedIn 已核实：{{ lv.get("name") }}{% if lv.get("position") %}，{{ lv.get("position") }}{% endif %}{% if lv.get("city") %}，{{ lv.get("city") }}{% endif %}（<a href="{{ lv.get('url') }}" target="_blank" rel="noopener">档案</a>）</p>
+      {% endif %}
       {% for link in enrich_notes["linkedin_links"] %}
       <p class="cand-evidence">{% if link.get("title") %}{{ link.get("title") }}：{% endif %}<a href="{{ link.get('url') }}" target="_blank" rel="noopener">{{ link.get("url") }}</a></p>
       {% endfor %}

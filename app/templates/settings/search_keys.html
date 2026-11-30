@@ -101,6 +101,27 @@
 </section>
 
 <section class="card form-card">
+  <div class="card-head"><h2>LinkedIn 只读核查（Bright Data）</h2></div>
+  <p class="text-muted">
+    富化时核对 LinkedIn 个人档案：只读公开档案，不登录、不加人、不发消息。
+    免费每月 5,000 条、不用绑卡，token 在 Bright Data 后台 API 设置里拿，贴到这里就行；
+    不填也能跑，LinkedIn 证据保持只记链接。
+    key 只显示后 4 位。输入框留空 = 保持原来的值不变；填了新值才覆盖。
+  </p>
+  <form method="post" action="/settings/search-keys">
+    <div class="form-grid">
+      <div class="field">
+        <label>Bright Data token {% if configured.brightdata_api_key %}（已设置：{{ masked.brightdata_api_key }}）{% else %}（未设置）{% endif %}</label>
+        <input type="password" name="brightdata_api_key" autocomplete="off" placeholder="{{ masked.brightdata_api_key or '未设置' }}">
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存</button>
+    </div>
+  </form>
+</section>
+
+<section class="card form-card">
   <div class="card-head"><h2>自定义 AI（OpenAI 兼容）</h2></div>
   <p class="text-muted">
     第三个预审引擎：填 key + API 地址 + 模型名，就能把任何 OpenAI 兼容的 AI 接进来当预审引擎。

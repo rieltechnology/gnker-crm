@@ -330,6 +330,7 @@ def search_keys_save(
     brave_api_key: str = Form(""),
     deepseek_api_key: str = Form(""),
     hunter_api_key: str = Form(""),
+    brightdata_api_key: str = Form(""),
     db: Session = Depends(get_db),
     _admin: User = Depends(get_admin_user),
 ):
@@ -340,6 +341,7 @@ def search_keys_save(
         ("brave_api_key", brave_api_key),
         ("deepseek_api_key", deepseek_api_key),
         ("hunter_api_key", hunter_api_key),
+        ("brightdata_api_key", brightdata_api_key),
     ):
         value = (value or "").strip()
         if value:

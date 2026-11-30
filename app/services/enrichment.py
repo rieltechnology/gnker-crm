@@ -20,8 +20,13 @@ page (never scheduled, never automatic). The flow per candidate:
 4. Public LinkedIn evidence: the existing search chain
    (Serper/Tavily) is asked for the company's LinkedIn page and
    possible procurement contacts; only the public result URLs are
-   recorded for the reviewer to check. LinkedIn is never logged
-   into, never scraped, never automated.
+   recorded for the reviewer to check. When one of them is a
+   personal profile (/in/...), Bright Data's read-only dataset API
+   (free 5,000 records/month, no login) fetches that one public
+   profile to check the person is still at the company in that
+   role; the verified name/position/city is recorded as evidence.
+   Company pages are never fetched (different dataset). LinkedIn
+   is never logged into, never automated, never messaged.
 
 Honest limits (also in the full-automation report): Hunter itself
 says verification is never 100% certain, and an accept-all domain
@@ -313,6 +318,41 @@ def search_linkedin_public(
     return results[:5]
 
 
+def verify_linkedin_profile(links: list, fetch_fn=None) -> dict | None:
+    """Read-only check of the first personal LinkedIn profile in
+    `links` (dicts with a "url" key): Bright Data fetches that one
+    public /in/ profile and returns {name, position, city, url}.
+    Company pages (/company/...) and any non-/in/ link are never
+    fetched; at most one profile is fetched per candidate. Returns
+    None when there is no personal profile link, no Bright Data
+    key, or the fetch fails. Never raises. `fetch_fn(url)`
+    (tests) replaces brightdata.fetch_profile."""
+    for entry in links or []:
+        if not isinstance(entry, dict):
+            continue
+        url = (entry.get("url") or "").strip()
+        if not url:
+            continue
+        try:
+            path = urlparse(url).path or ""
+            host = urlparse(url).hostname or ""
+        except ValueError:
+            continue
+        if "linkedin.com" not in host.lower():
+            continue
+        if not path.startswith("/in/"):
+            continue
+        try:
+            if fetch_fn is not None:
+                return fetch_fn(url)
+            from app.services import brightdata
+
+            return brightdata.fetch_profile(url)
+        except Exception:
+            return None
+    return None
+
+
 # ---------------------------------------------------------------------
 # Enrichment run
 # ---------------------------------------------------------------------
@@ -332,6 +372,7 @@ def enrich_candidate(
     candidate: AcquisitionCandidate,
     provider=None,
     search_fn=None,
+    brightdata_fn=None,
 ) -> dict:
     """Enrich one pending, screened, high-fit candidate. Never
     raises: every step is wrapped; a failed step is recorded in
@@ -403,6 +444,21 @@ def enrich_candidate(
             notes["linkedin_links"].append(entry)
     notes["linkedin_links"] = notes["linkedin_links"][:5]
     result["linkedin_links"] = notes["linkedin_links"]
+
+    # 2b. Read-only check of the first personal profile link:
+    # Bright Data fetches that one public /in/ profile; on success
+    # the verified name/position/city is recorded as evidence
+    # alongside the link. No key, no profile link, or a failed
+    # fetch keeps the links-only evidence — never an error, and
+    # the AI score/fit is never touched by this step.
+    try:
+        verified_profile = verify_linkedin_profile(
+            notes["linkedin_links"], fetch_fn=brightdata_fn
+        )
+        if verified_profile:
+            notes["linkedin_verified"] = verified_profile
+    except Exception:
+        pass
 
     # 3. Candidate emails in priority order: site, then the
     # screening's contact email, then role patterns (last resort).
@@ -539,7 +595,8 @@ def enrich_candidate(
 
 
 def enrich_pending_candidates(
-    db: Session, limit: int | None = None, provider=None, search_fn=None
+    db: Session, limit: int | None = None, provider=None, search_fn=None,
+    brightdata_fn=None,
 ) -> dict:
     """Batch helper: enrich pending, screened, high-fit candidates
     (highest AI score first), up to the per-run cap. Human-triggered
@@ -569,7 +626,8 @@ def enrich_pending_candidates(
     stats = {"total": len(todo), "enriched": 0, "failed": 0}
     for candidate in todo:
         outcome = enrich_candidate(
-            db, candidate, provider=provider, search_fn=search_fn
+            db, candidate, provider=provider, search_fn=search_fn,
+            brightdata_fn=brightdata_fn,
         )
         if outcome.get("enriched"):
             stats["enriched"] += 1
