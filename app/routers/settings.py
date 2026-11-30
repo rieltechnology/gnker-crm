@@ -206,13 +206,14 @@ def search_keys_page(
 ):
     from app.services import candidate_mining
 
+    managed_keys = app_settings.SEARCH_SETTING_KEYS + app_settings.AI_SETTING_KEYS
     masked = {
         key: app_settings.mask_key(app_settings.get_setting(db, key))
-        for key in app_settings.SEARCH_SETTING_KEYS
+        for key in managed_keys
     }
     configured = {
         key: bool(app_settings.get_setting(db, key))
-        for key in app_settings.SEARCH_SETTING_KEYS
+        for key in managed_keys
     }
     return templates.TemplateResponse(
         request, "settings/search_keys.html",
@@ -256,6 +257,16 @@ _SEARCH_KEYS_GUIDE_SECTIONS = [
         ),
     },
     {
+        "title": "DeepSeek Key 注册",
+        "body": (
+            "<p><strong>DeepSeek</strong> — 注册网站 "
+            '<a href="https://platform.deepseek.com" target="_blank" rel="noopener">platform.deepseek.com</a>'
+            "，登录后在左侧 API Keys 里创建 key，粘贴到本页下方的“AI 引擎密钥”。"
+            "DeepSeek 是<strong>按量计费</strong>（没有免费额度，用多少算多少，单价很低），"
+            "只在点“DeepSeek 重跑”或把预审引擎切到 DeepSeek 时才花钱；不填就不产生费用，预审默认走免费的 Agnes。</p>"
+        ),
+    },
+    {
         "title": "海外获客操作步骤",
         "body": (
             "<ol>"
@@ -294,6 +305,7 @@ def search_keys_save(
     serper_api_key_2: str = Form(""),
     tavily_api_key: str = Form(""),
     brave_api_key: str = Form(""),
+    deepseek_api_key: str = Form(""),
     db: Session = Depends(get_db),
     _admin: User = Depends(get_admin_user),
 ):
@@ -302,6 +314,7 @@ def search_keys_save(
         ("serper_api_key_2", serper_api_key_2),
         ("tavily_api_key", tavily_api_key),
         ("brave_api_key", brave_api_key),
+        ("deepseek_api_key", deepseek_api_key),
     ):
         value = (value or "").strip()
         if value:

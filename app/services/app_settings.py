@@ -24,6 +24,14 @@ SEARCH_SETTING_KEYS = (
     "brave_api_key",
 )
 
+# AI-engine keys, managed on the same settings page but kept apart
+# from the search keys: DeepSeek is a screening engine, not a
+# search source. deepseek_api_key is read by app/services/deepseek.py
+# (DB setting first, .env DEEPSEEK_API_KEY as fallback).
+AI_SETTING_KEYS = (
+    "deepseek_api_key",
+)
+
 SEARCH_KEY_LABELS = {
     "serper_api_key": "Serper 主 key",
     "serper_api_key_2": "Serper 备用 key",

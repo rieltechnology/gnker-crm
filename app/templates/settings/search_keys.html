@@ -53,6 +53,26 @@
     </div>
   </form>
 </section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>AI 引擎密钥</h2></div>
+  <p class="text-muted">
+    DeepSeek 是候选 AI 深度调研的可选引擎（默认走免费的 Agnes；同一家候选可以两个引擎各跑一次，对比精度）。
+    key 只显示后 4 位。输入框留空 = 保持原来的值不变；填了新值才覆盖。填好后 DeepSeek 重跑就能用，不用重启。
+    注意：DeepSeek 按量计费，不是免费额度。
+  </p>
+  <form method="post" action="/settings/search-keys">
+    <div class="form-grid">
+      <div class="field">
+        <label>DeepSeek key {% if configured.deepseek_api_key %}（已设置：{{ masked.deepseek_api_key }}）{% else %}（未设置）{% endif %}</label>
+        <input type="password" name="deepseek_api_key" autocomplete="off" placeholder="{{ masked.deepseek_api_key or '未设置' }}">
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存</button>
+    </div>
+  </form>
+</section>
 {{ guide_panel("搜索源与获客指南", guide_sections, note="key 只保存在本页（数据库）和服务器环境变量里，不会进代码仓库。") }}
 </div>
 {% endblock %}
