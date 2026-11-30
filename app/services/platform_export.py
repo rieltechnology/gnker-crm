@@ -31,7 +31,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 
 from app.database import SessionLocal
-from app.models import ExportLog, SourcingImage, SourcingItem, SourcingPlatformPrice
+from app.models import ExportLog, SourcingImage, SourcingItem, SourcingPlatformCopy, SourcingPlatformPrice
 from app.models.platform_export import TARGET_PLATFORMS, allowed_targets
 from app.services import image_store
 
@@ -101,107 +101,141 @@ def _gtin_type_code(gtin: str) -> str:
 
 
 def _resolve(column: dict, item: SourcingItem, price_row, category: str,
-             batch: dict, images: list | None = None):
-    """Resolve one cell value. Returns "" when there is nothing to put.
+             batch: dict, images: list | None = None, copy_row=None):
+    """Resolve one cell value.
 
-    `images` is the item's resolved image-URL list (rehosted links first);
-    when None it falls back to the item's remote image URLs.
+    Returns (value, used_copy): used_copy is True only when the value
+    came from the item's APPROVED per-platform copy — never from a
+    draft, and never for fields a copy must not touch (name_ru, gtin,
+    brand, weight, ...). `images` is the item's resolved image-URL
+    list (rehosted links first); when None it falls back to the item's
+    remote image URLs.
     """
     source = column.get("source", "")
     if source.startswith("const:"):
-        return source[len("const:"):]
+        return source[len("const:"):], False
     if source == "category":
-        return (item.category or "").strip() or (category or "").strip()
+        return (item.category or "").strip() or (category or "").strip(), False
     if source.startswith("batch:"):
-        return (batch.get(source[len("batch:"):]) or "").strip()
+        return (batch.get(source[len("batch:"):]) or "").strip(), False
     if source.startswith("image:"):
         try:
             idx = int(source[len("image:"):])
         except ValueError:
-            return ""
+            return "", False
         resolved = images if images is not None else (item.images or [])
-        return resolved[idx] if 0 <= idx < len(resolved) else ""
+        return (resolved[idx] if 0 <= idx < len(resolved) else ""), False
     if source.startswith("price:"):
         if price_row is None:
-            return ""
+            return "", False
         field = source[len("price:"):]
         if field == "price_with_vat":
             # Fruugo: price incl. VAT, from the price row + batch VAT rate.
             if price_row.price is None:
-                return ""
+                return "", False
             try:
                 vat = float(batch.get("vat_rate") or 0)
             except (TypeError, ValueError):
                 vat = 0.0
-            return round(float(price_row.price) * (1 + vat / 100.0), 2)
+            return round(float(price_row.price) * (1 + vat / 100.0), 2), False
         if field == "stock_status":
             qty = price_row.quantity if price_row.quantity is not None else 0
-            return "In Stock" if qty > 0 else "Out of Stock"
+            return ("In Stock" if qty > 0 else "Out of Stock"), False
         value = getattr(price_row, field, None)
         if value is None:
-            return ""
+            return "", False
         if isinstance(value, Decimal):
-            return float(value)
-        return value
+            return float(value), False
+        return value, False
     if source.startswith("item:"):
         field = source[len("item:"):]
         if field == "gtin_or_custom":
-            return (item.gtin or "").strip() or "CUSTOM"
+            return (item.gtin or "").strip() or "CUSTOM", False
         if field == "gtin_type":
-            return _gtin_type(item.gtin)
+            return _gtin_type(item.gtin), False
         if field == "gtin_type_code":
-            return _gtin_type_code(item.gtin)
+            return _gtin_type_code(item.gtin), False
         if field == "brand_or_unbranded":
-            return (item.brand or "").strip() or "Unbranded"
+            return (item.brand or "").strip() or "Unbranded", False
         if field == "weight_lb":
-            return round(float(item.weight_kg) * 2.20462, 2) if item.weight_kg is not None else ""
+            return round(float(item.weight_kg) * 2.20462, 2) if item.weight_kg is not None else "", False
         if field == "weight_g":
-            return round(float(item.weight_kg) * 1000, 1) if item.weight_kg is not None else ""
+            return round(float(item.weight_kg) * 1000, 1) if item.weight_kg is not None else "", False
         if field.startswith("bullet_"):
             try:
                 idx = int(field[len("bullet_"):]) - 1
             except ValueError:
-                return ""
+                return "", False
+            if copy_row is not None:
+                cbullets = copy_row.bullets or []
+                if 0 <= idx < len(cbullets) and (cbullets[idx] or "").strip():
+                    return cbullets[idx].strip(), True
             bullets = item.bullets or []
-            return bullets[idx] if 0 <= idx < len(bullets) else ""
+            return (bullets[idx] if 0 <= idx < len(bullets) else ""), False
+        if field in COPY_ITEM_FIELDS and copy_row is not None:
+            cval = _copy_item_field(copy_row, field)
+            if (cval or "").strip():
+                return cval.strip(), True
         value = getattr(item, field, "")
         if value is None:
-            return ""
+            return "", False
         if isinstance(value, Decimal):
-            return float(value)
+            return float(value), False
         if isinstance(value, float):
-            return value
-        return str(value).strip()
-    return ""
+            return value, False
+        return str(value).strip(), False
+    return "", False
+
+
+def _is_copy_column(col: dict) -> bool:
+    """True when this template column can be filled by an approved
+    per-platform copy (title, description, bullets, tags, highlights,
+    box_contents) — never name_ru or any other field."""
+    source = col.get("source") or ""
+    if source.startswith("item:bullet_"):
+        return True
+    return source in {f"item:{f}" for f in COPY_ITEM_FIELDS}
 
 
 def build_rows(template: dict, items, price_rows: dict, category: str, batch: dict,
-               image_urls_map: dict | None = None):
+               image_urls_map: dict | None = None, copy_rows: dict | None = None,
+               platform: str = ""):
     """Build the data rows for a template.
 
     items: list of SourcingItem. price_rows: {item_id: SourcingPlatformPrice}.
-    Returns (rows, errors, warnings): rows is a list of {header: value};
-    errors is a list of human-readable problems ("SKU xxx: 缺少必填项
-    <列名>") that block the file; warnings are problems that don't block
-    it. A column with `skip_row_if_missing` drops its whole row with a
-    warning instead of an error (Fruugo / eMAG EAN), so one GTIN-less
-    item no longer blocks a whole batch.
+    copy_rows: {item_id: approved SourcingPlatformCopy} — only approved
+    copies are ever used; drafts are ignored here (get_copy_row
+    already filters by status). Returns (rows, errors, warnings): rows
+    is a list of {header: value}; errors is a list of human-readable
+    problems ("SKU xxx: 缺少必填项 <列名>") that block the file;
+    warnings are problems that don't block it. A column with
+    `skip_row_if_missing` drops its whole row with a warning instead
+    of an error (Fruugo / eMAG EAN), so one GTIN-less item no longer
+    blocks a whole batch. Copy-eligible columns that fell back to the
+    generic item fields are listed in a warning per item, so the user
+    can see which columns in the file are still generic.
     """
     rows = []
     errors = []
     warnings = []
     for item in items:
         price_row = price_rows.get(item.id)
+        copy_row = (copy_rows or {}).get(item.id)
         images = None
         if image_urls_map is not None:
             images = image_urls_map.get(item.id)
         row = {}
         skipped = False
+        fallback_cols = []
         for col in template["columns"]:
-            value = _resolve(col, item, price_row, category, batch, images)
+            value, used_copy = _resolve(
+                col, item, price_row, category, batch, images, copy_row
+            )
             if isinstance(value, str) and col.get("truncate"):
                 value = value[: int(col["truncate"])]
             row[col["header"]] = value
+            if _is_copy_column(col) and not used_copy:
+                fallback_cols.append(col["header"])
             if col.get("required") and (value is None or str(value).strip() == ""):
                 if col.get("skip_row_if_missing"):
                     warnings.append(
@@ -238,13 +272,18 @@ def build_rows(template: dict, items, price_rows: dict, category: str, batch: di
                                 break
         if skipped:
             continue
+        if fallback_cols:
+            warnings.append(
+                f"SKU {item.sku}：{platform or '目标平台'}以下各列用了通用文案"
+                f"（未批准平台文案或该项为空）：{'、'.join(fallback_cols)}"
+            )
         rows.append(row)
     return rows, errors, warnings
 
 
 # ---- file writers ----
 
-def _notes_sheet(wb: Workbook, template: dict) -> None:
+def _notes_sheet(wb: Workbook, template: dict, warnings: list | None = None) -> None:
     sheet = wb.create_sheet("说明")
     lines = [
         f"本文件由 {template['platform']} 导出模板（版本 {template.get('version', '')}）生成。",
@@ -256,12 +295,16 @@ def _notes_sheet(wb: Workbook, template: dict) -> None:
         lines.append("· " + note)
     for warning in template.get("warnings", []):
         lines.append("⚠ " + warning)
+    if warnings:
+        lines.append("本次生成提示（文案回落等）：")
+        for warning in warnings:
+            lines.append("⚠ " + warning)
     for i, line in enumerate(lines, start=1):
         sheet.cell(row=i, column=1, value=line)
     sheet.column_dimensions["A"].width = 140
 
 
-def write_xlsx(template: dict, rows: list) -> bytes:
+def write_xlsx(template: dict, rows: list, warnings: list | None = None) -> bytes:
     wb = Workbook()
     sheet = wb.active
     sheet.title = template.get("sheet", "Template")
@@ -277,7 +320,7 @@ def write_xlsx(template: dict, rows: list) -> bytes:
         sheet.column_dimensions[sheet.cell(row=1, column=j).column_letter].width = min(
             max(len(header) + 4, 14), 40
         )
-    _notes_sheet(wb, template)
+    _notes_sheet(wb, template, warnings=warnings)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -374,8 +417,19 @@ def build_export_file(db, items, target_platform: str, category: str, batch: dic
         )
         image_urls_map[item.id] = urls
         warnings.extend(image_warnings)
+    # Approved per-platform copy, one row per item (drafts never count).
+    copy_rows = {
+        item.id: get_copy_row(db, item.id, target_platform) for item in allowed
+    }
     rows, errors, skip_warnings = build_rows(
-        template, allowed, price_rows, category, batch, image_urls_map
+        template,
+        allowed,
+        price_rows,
+        category,
+        batch,
+        image_urls_map,
+        copy_rows=copy_rows,
+        platform=target_platform,
     )
     warnings.extend(skip_warnings)
     if errors:
@@ -391,7 +445,7 @@ def build_export_file(db, items, target_platform: str, category: str, batch: dic
         )
     stamp = datetime.now().strftime("%Y%m%d_%H%M")
     if template["format"] == "xlsx":
-        data = write_xlsx(template, rows)
+        data = write_xlsx(template, rows, warnings=warnings)
         filename = f"{target_platform}_upload_{stamp}.xlsx"
         media_type = (
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -428,3 +482,68 @@ def get_price_row(db, item_id: int, platform: str):
         )
         .first()
     )
+
+
+# Item fields an approved per-platform copy may override in exports.
+# Only these — never gtin/brand/weight/etc., and never name_ru (the
+# Russian title is human-filled and never AI-generated).
+COPY_ITEM_FIELDS = {"title", "description", "tags", "highlights", "box_contents"}
+
+
+def _copy_item_field(copy_row, field: str) -> str:
+    """One copy-eligible field out of an approved copy row."""
+    if field in ("title", "description"):
+        return getattr(copy_row, field, "") or ""
+    return (copy_row.attributes or {}).get(field, "") or ""
+
+
+def get_copy_row(db, item_id, platform):
+    """The APPROVED copy row for (item, platform), or None. Drafts
+    never count — only an approved copy may feed an export file."""
+    return (
+        db.query(SourcingPlatformCopy)
+        .filter(
+            SourcingPlatformCopy.sourcing_item_id == item_id,
+            SourcingPlatformCopy.platform == platform,
+            SourcingPlatformCopy.status == "approved",
+        )
+        .first()
+    )
+
+
+def get_copy_rows_for_item(db, item_id):
+    """All copy rows for one item (any status), keyed by platform."""
+    rows = (
+        db.query(SourcingPlatformCopy)
+        .filter(SourcingPlatformCopy.sourcing_item_id == item_id)
+        .all()
+    )
+    return {row.platform: row for row in rows}
+
+
+def copy_summary(db, item_ids):
+    """Per-item AI copy status for the sourcing list page, one query.
+
+    Returns {item_id: {"approved": [...platforms], "draft": [...],
+    "pending": [...]}} where "pending" means an approved copy with a
+    new draft waiting for review.
+    """
+    if not item_ids:
+        return {}
+    rows = (
+        db.query(SourcingPlatformCopy)
+        .filter(SourcingPlatformCopy.sourcing_item_id.in_(item_ids))
+        .all()
+    )
+    out = {item_id: {"approved": [], "draft": [], "pending": []} for item_id in item_ids}
+    for row in rows:
+        bucket = out.setdefault(
+            row.sourcing_item_id, {"approved": [], "draft": [], "pending": []}
+        )
+        if row.status == "approved":
+            bucket["approved"].append(row.platform)
+            if row.has_pending_draft:
+                bucket["pending"].append(row.platform)
+        else:
+            bucket["draft"].append(row.platform)
+    return out

@@ -4,6 +4,8 @@
 {% block page_title %}货源采集详情{% endblock %}
 
 {% block content %}
+{% if ok %}<div class="alert alert-info">{{ ok }}</div>{% endif %}
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
 <section class="card">
   <div class="detail-head">
     <h1>{{ item.title or "（未命名）" }}</h1>
@@ -163,6 +165,8 @@
     </div>
   </form>
 </section>
+
+{% include "sourcing/_ai_copy.html" %}
 {% endblock %}
 
 {% block scripts %}

@@ -11,6 +11,8 @@ reverse-image search happens on the search engines' own pages (links carry
 the image URL), and the user pastes back what they find.
 """
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
@@ -21,18 +23,21 @@ from app.models.platform_export import (
     FULFILLMENT_MODES,
     PLATFORM_CURRENCIES,
     TARGET_PLATFORMS,
+    SourcingPlatformCopy,
     SourcingPlatformPrice,
     allowed_targets,
 )
 from app.models.sourcing import SourcingStatus
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_query, parse_decimal, parse_int
+from app.services import agnes
 from app.services import image_store
 from app.services import pricing as pricing_service
+from app.services import sourcing_ai
 from app.services.api_tokens import verify_token
 from app.services.image_search import image_search_1688_url, image_search_links
 from app.services.og_fetch import fetch_og
-from app.services.platform_export import get_price_row
+from app.services.platform_export import copy_summary, get_copy_rows_for_item, get_price_row
 
 router = APIRouter(tags=["sourcing"])
 
@@ -217,6 +222,7 @@ def list_page(
             status=status or "",
             platform=platform or "",
             storage_usage=image_store.storage_usage(db),
+            copy_summaries=copy_summary(db, [i.id for i in items]),
         ),
     )
 
@@ -314,7 +320,8 @@ def create_page(
 
 
 @router.get("/sourcing/{item_id}")
-def detail_page(request: Request, item_id: int, db: Session = Depends(get_db)):
+def detail_page(request: Request, item_id: int, ok: str = "", error: str = "",
+                db: Session = Depends(get_db)):
     item = db.get(SourcingItem, item_id)
     if item is None:
         return RedirectResponse(url="/sourcing", status_code=303)
@@ -325,6 +332,8 @@ def detail_page(request: Request, item_id: int, db: Session = Depends(get_db)):
             request,
             "sourcing",
             item=item,
+            ok=ok,
+            error=error,
             search_links=image_search_links(
                 item.images[0] if item.images else "", item.title
             ),
@@ -337,6 +346,10 @@ def detail_page(request: Request, item_id: int, db: Session = Depends(get_db)):
                 .filter(ExportLog.sourcing_item_id == item.id)
                 .first()
             ),
+            copy_rows=get_copy_rows_for_item(db, item.id),
+            ai_targets=allowed_targets(item.source_platform),
+            ai_title_limits=sourcing_ai.PLATFORM_TITLE_LIMITS,
+            ai_copy_attrs=sourcing_ai.PLATFORM_ATTRIBUTES,
         ),
     )
 
@@ -387,6 +400,10 @@ def edit_page(request: Request, item_id: int, db: Session = Depends(get_db)):
             fulfillment_modes=FULFILLMENT_MODES,
             price_rows=price_rows,
             breakdowns=breakdowns,
+            copy_rows=get_copy_rows_for_item(db, item.id),
+            ai_targets=allowed_targets(item.source_platform),
+            ai_title_limits=sourcing_ai.PLATFORM_TITLE_LIMITS,
+            ai_copy_attrs=sourcing_ai.PLATFORM_ATTRIBUTES,
             error="",
         ),
     )
@@ -468,6 +485,139 @@ async def update_page(
     return RedirectResponse(url=f"/sourcing/{item.id}", status_code=303)
 
 
+@router.post("/sourcing/{item_id}/ai-copy/generate")
+async def generate_ai_copy_page(item_id: int, request: Request, db: Session = Depends(get_db)):
+    """Generate AI listing-copy drafts for the selected target platforms.
+
+    Generation only ever writes drafts: nothing is auto-approved, and a
+    re-generation beside an approved copy lands in the draft fields.
+    """
+    item = db.get(SourcingItem, item_id)
+    if item is None:
+        return RedirectResponse(url="/sourcing", status_code=303)
+    if not agnes.is_configured():
+        return RedirectResponse(
+            url=f"/sourcing/{item_id}?error="
+            + quote("AI 未配置：请先在「设置 → 搜索密钥」里填入 Agnes Key。"),
+            status_code=303,
+        )
+    form = await request.form()
+    platforms = [p for p in form.getlist("platforms") if p in TARGET_PLATFORMS]
+    if not platforms:
+        return RedirectResponse(
+            url=f"/sourcing/{item_id}?error=" + quote("请至少选择一个目标平台。"),
+            status_code=303,
+        )
+    rows, errors = sourcing_ai.generate_copies(db, item, platforms)
+    parts = []
+    if rows:
+        parts.append(
+            f"已生成 {len(rows)} 个平台文案草稿：{'、'.join(r.platform for r in rows)}"
+        )
+    if errors:
+        parts.append(
+            "失败：" + "；".join(f"{p}（{m}）" for p, m in errors.items())
+        )
+    msg = "；".join(parts) or "未生成任何文案。"
+    key = "ok" if rows else "error"
+    return RedirectResponse(
+        url=f"/sourcing/{item_id}?{key}=" + quote(msg), status_code=303
+    )
+
+
+def _copy_row_or_redirect(db, item_id, platform):
+    """The copy row for (item, platform), or (None, redirect response)."""
+    row = (
+        db.query(SourcingPlatformCopy)
+        .filter(
+            SourcingPlatformCopy.sourcing_item_id == item_id,
+            SourcingPlatformCopy.platform == platform,
+        )
+        .first()
+    )
+    if row is None:
+        return None, RedirectResponse(
+            url=f"/sourcing/{item_id}?error=" + quote(f"{platform} 还没有文案草稿。"),
+            status_code=303,
+        )
+    return row, None
+
+
+@router.post("/sourcing/{item_id}/ai-copy/{platform}/approve")
+def approve_ai_copy_page(item_id: int, platform: str, db: Session = Depends(get_db)):
+    item = db.get(SourcingItem, item_id)
+    if item is None:
+        return RedirectResponse(url="/sourcing", status_code=303)
+    row, redirect = _copy_row_or_redirect(db, item_id, platform)
+    if redirect is not None:
+        return redirect
+    sourcing_ai.approve_copy(db, row)
+    return RedirectResponse(
+        url=f"/sourcing/{item_id}?ok=" + quote(f"{platform} 文案已批准，导出时会使用它。"),
+        status_code=303,
+    )
+
+
+@router.post("/sourcing/{item_id}/ai-copy/{platform}/discard-draft")
+def discard_ai_copy_page(item_id: int, platform: str, db: Session = Depends(get_db)):
+    item = db.get(SourcingItem, item_id)
+    if item is None:
+        return RedirectResponse(url="/sourcing", status_code=303)
+    row, redirect = _copy_row_or_redirect(db, item_id, platform)
+    if redirect is not None:
+        return redirect
+    if not row.has_pending_draft:
+        return RedirectResponse(
+            url=f"/sourcing/{item_id}?error=" + quote(f"{platform} 没有待确认的新草稿。"),
+            status_code=303,
+        )
+    sourcing_ai.discard_draft(db, row)
+    return RedirectResponse(
+        url=f"/sourcing/{item_id}?ok=" + quote(f"{platform} 新草稿已丢弃，原批准文案未变。"),
+        status_code=303,
+    )
+
+
+@router.post("/sourcing/{item_id}/ai-copy/{platform}/save")
+async def save_ai_copy_page(item_id: int, platform: str, request: Request,
+                            db: Session = Depends(get_db)):
+    """Save the human's edits to a draft.
+
+    A draft-status row is edited in place; an approved row's edits
+    become a pending draft beside it (the approved copy is never
+    edited in place).
+    """
+    item = db.get(SourcingItem, item_id)
+    if item is None:
+        return RedirectResponse(url="/sourcing", status_code=303)
+    row, redirect = _copy_row_or_redirect(db, item_id, platform)
+    if redirect is not None:
+        return redirect
+    form = await request.form()
+    bullets = [(form.get(f"bullet_{i}") or "") for i in range(1, 6)]
+    attributes = {
+        key: form.get(f"attr_{key}") or ""
+        for key in sourcing_ai.PLATFORM_ATTRIBUTES.get(platform, [])
+    }
+    was_draft = row.status == "draft"
+    sourcing_ai.save_draft_edits(
+        db,
+        row,
+        title=form.get("title") or "",
+        description=form.get("description") or "",
+        bullets=bullets,
+        attributes=attributes,
+    )
+    msg = (
+        "已保存草稿修改。"
+        if was_draft
+        else "已保存为新草稿（待确认），原批准文案未改。"
+    )
+    return RedirectResponse(
+        url=f"/sourcing/{item_id}?ok=" + quote(msg), status_code=303
+    )
+
+
 @router.post("/sourcing/{item_id}/delete")
 def delete_page(item_id: int, db: Session = Depends(get_db)):
     item = db.get(SourcingItem, item_id)
@@ -476,13 +626,16 @@ def delete_page(item_id: int, db: Session = Depends(get_db)):
         # with the item, but the files on disk need explicit removal.
         # Per-item rows go with the item. Supplier candidates already
         # cascade via the SourcingItem.candidates relationship; price rows
-        # have no cascade, so delete them first. Export logs are an audit
-        # trail: keep the row (with its SKU) and only drop the link to the
-        # deleted item, otherwise the plain delete below hits the FK and
-        # the request 500s.
+        # and AI copy rows have no cascade, so delete them first. Export
+        # logs are an audit trail: keep the row (with its SKU) and only
+        # drop the link to the deleted item, otherwise the plain delete
+        # below hits the FK and the request 500s.
         image_store.delete_item_files(db, item)
         db.query(SourcingPlatformPrice).filter(
             SourcingPlatformPrice.sourcing_item_id == item.id
+        ).delete(synchronize_session=False)
+        db.query(SourcingPlatformCopy).filter(
+            SourcingPlatformCopy.sourcing_item_id == item.id
         ).delete(synchronize_session=False)
         db.query(ExportLog).filter(
             ExportLog.sourcing_item_id == item.id
@@ -704,11 +857,15 @@ def api_delete(item_id: int, db: Session = Depends(get_db)):
     item = db.get(SourcingItem, item_id)
     if item is None:
         return JSONResponse({"error": "not found"}, status_code=404)
-    # Same cleanup as delete_page: rehosted files first, then price rows,
-    # and keep export logs as an audit trail with the link nulled.
+    # Same cleanup as delete_page: rehosted files first, then price rows
+    # and AI copy rows, and keep export logs as an audit trail with the
+    # link nulled.
     image_store.delete_item_files(db, item)
     db.query(SourcingPlatformPrice).filter(
         SourcingPlatformPrice.sourcing_item_id == item.id
+    ).delete(synchronize_session=False)
+    db.query(SourcingPlatformCopy).filter(
+        SourcingPlatformCopy.sourcing_item_id == item.id
     ).delete(synchronize_session=False)
     db.query(ExportLog).filter(
         ExportLog.sourcing_item_id == item.id

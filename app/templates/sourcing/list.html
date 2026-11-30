@@ -34,7 +34,7 @@
   </p>
   {% if items %}
   <table class="table">
-    <thead><tr><th>商品</th><th>SKU</th><th>来源平台</th><th>状态</th><th>最优货源链接</th><th>采购成本价</th></tr></thead>
+    <thead><tr><th>商品</th><th>SKU</th><th>来源平台</th><th>状态</th><th>最优货源链接</th><th>采购成本价</th><th>AI 文案</th></tr></thead>
     <tbody>
       {% for item in items %}
       <tr>
@@ -59,6 +59,13 @@
           {% else %}—{% endif %}
         </td>
         <td>{% if item.cost_price is not none %}{{ item.cost_currency }} {{ "%.2f"|format(item.cost_price) }}{% else %}—{% endif %}</td>
+        <td>
+          {% set cs = copy_summaries.get(item.id, {"approved": [], "draft": [], "pending": []}) %}
+          {% if cs.approved %}已批准：{{ cs.approved | join("、") }}<br>{% endif %}
+          {% if cs.draft %}草稿：{{ cs.draft | join("、") }}<br>{% endif %}
+          {% if cs.pending %}<span class="badge badge-warn">新草稿待确认：{{ cs.pending | join("、") }}</span>{% endif %}
+          {% if not cs.approved and not cs.draft %}—{% endif %}
+        </td>
       </tr>
       {% endfor %}
     </tbody>

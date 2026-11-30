@@ -181,6 +181,121 @@ class SourcingPlatformPrice(Base):
     item: Mapped["SourcingItem"] = relationship("SourcingItem")  # noqa: F821
 
 
+class SourcingPlatformCopy(Base):
+    """One per-platform AI listing-copy version for a sourcing item.
+
+    Mirrors SourcingPlatformPrice: one row per (item, platform). The row
+    holds the APPROVED copy in its main fields; a regeneration while an
+    approved copy exists stores the new version in the draft_* fields
+    instead of overwriting it — the user reviews it and approves (or
+    discards) it on the item detail page. A row whose status is "draft"
+    has no approved copy yet: its main fields ARE the draft.
+
+    Only approved copies are ever used by exports (see
+    app/services/platform_export.py); drafts never leak into a file.
+    The Russian title (name_ru, OZON) is never stored here and never
+    generated — it stays a human-filled item field.
+    """
+
+    __tablename__ = "sourcing_platform_copies"
+    __table_args__ = (
+        UniqueConstraint("sourcing_item_id", "platform", name="uq_item_platform_copy"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sourcing_item_id: Mapped[int] = mapped_column(
+        ForeignKey("sourcing_items.id"), nullable=False
+    )
+    platform: Mapped[str] = mapped_column(String(50), nullable=False)
+    # Approved copy (or the draft itself while status == "draft").
+    title: Mapped[str] = mapped_column(String(500), default="")
+    bullets_json: Mapped[str] = mapped_column(Text, default="[]")
+    description: Mapped[str] = mapped_column(Text, default="")
+    # Platform attributes/tags as a JSON object, e.g. {"tags": "..."}
+    # (Etsy), {"highlights": "...", "box_contents": "..."} (Lazada).
+    # Only keys the platform's template actually reads as item fields
+    # belong here (Amazon's generic_keywords column is a const, so it
+    # is not a copy attribute).
+    attributes_json: Mapped[str] = mapped_column(Text, default="{}")
+    # draft / approved.
+    status: Mapped[str] = mapped_column(String(20), default="draft", nullable=False)
+    # Model/engine that generated the current copy (e.g. agnes-3.0-flash).
+    model: Mapped[str] = mapped_column(String(100), default="")
+    # Pending re-generation: only set while status == "approved". The
+    # approved fields above are left untouched until the user approves
+    # this draft (or discards it).
+    draft_title: Mapped[str] = mapped_column(String(500), default="")
+    draft_bullets_json: Mapped[str] = mapped_column(Text, default="[]")
+    draft_description: Mapped[str] = mapped_column(Text, default="")
+    draft_attributes_json: Mapped[str] = mapped_column(Text, default="{}")
+    draft_model: Mapped[str] = mapped_column(String(100), default="")
+    draft_created_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+    item: Mapped["SourcingItem"] = relationship("SourcingItem")  # noqa: F821
+
+    @property
+    def bullets(self) -> list:
+        try:
+            parsed = json.loads(self.bullets_json or "[]")
+            return parsed if isinstance(parsed, list) else []
+        except (ValueError, TypeError):
+            return []
+
+    @bullets.setter
+    def bullets(self, value: list) -> None:
+        self.bullets_json = json.dumps([str(v) for v in value if v][:5])
+
+    @property
+    def draft_bullets(self) -> list:
+        try:
+            parsed = json.loads(self.draft_bullets_json or "[]")
+            return parsed if isinstance(parsed, list) else []
+        except (ValueError, TypeError):
+            return []
+
+    @draft_bullets.setter
+    def draft_bullets(self, value: list) -> None:
+        self.draft_bullets_json = json.dumps([str(v) for v in value if v][:5])
+
+    @property
+    def attributes(self) -> dict:
+        try:
+            parsed = json.loads(self.attributes_json or "{}")
+            return parsed if isinstance(parsed, dict) else {}
+        except (ValueError, TypeError):
+            return {}
+
+    @attributes.setter
+    def attributes(self, value: dict) -> None:
+        self.attributes_json = json.dumps(
+            {str(k): str(v) for k, v in (value or {}).items()}, ensure_ascii=False
+        )
+
+    @property
+    def draft_attributes(self) -> dict:
+        try:
+            parsed = json.loads(self.draft_attributes_json or "{}")
+            return parsed if isinstance(parsed, dict) else {}
+        except (ValueError, TypeError):
+            return {}
+
+    @draft_attributes.setter
+    def draft_attributes(self, value: dict) -> None:
+        self.draft_attributes_json = json.dumps(
+            {str(k): str(v) for k, v in (value or {}).items()}, ensure_ascii=False
+        )
+
+    @property
+    def has_pending_draft(self) -> bool:
+        """True when a re-generation is waiting for review beside an
+        approved copy."""
+        return self.status == "approved" and self.draft_created_at is not None
+
+
 class ExportLog(Base):
     __tablename__ = "export_logs"
 

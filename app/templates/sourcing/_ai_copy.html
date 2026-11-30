@@ -1,0 +1,102 @@
+{# AI 上架文案（sourcing detail / edit 共用）。
+   上下文：item, copy_rows（{platform: SourcingPlatformCopy}）, ai_targets,
+   ai_title_limits, ai_copy_attrs, agnes_enabled（全局）。
+   生成只产草稿，批准才进导出；已批准文案的重生成并列放在 draft_* 字段里等人挑。 #}
+<section class="card" style="margin-top:16px">
+  <div class="card-head">
+    <h2>AI 上架文案</h2>
+    {% if agnes_enabled %}<span class="badge badge-ok">AI 已配置</span>
+    {% else %}<span class="badge badge-warn">AI 未配置</span>{% endif %}
+  </div>
+  <p class="text-muted">按目标平台生成标题、卖点、描述与属性（英文）。只用商品上已有的真实资料，缺的留空不编造；生成后是草稿，需人工确认批准，导出才用。已批准的文案重新生成也不会被覆盖——新版本并列放着，人挑了再替换。OZON 俄语标题仍需人工填写，不自动翻译；MercadoLibre 文案为英文，上传前请人工翻译为西语。</p>
+  {% if agnes_enabled %}
+  {% if ai_targets %}
+  <form method="post" action="/sourcing/{{ item.id }}/ai-copy/generate">
+    <div class="form-grid">
+      {% for platform in ai_targets %}
+      <label><input type="checkbox" name="platforms" value="{{ platform }}"> {{ platform }}</label>
+      {% endfor %}
+    </div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">生成文案草稿</button></div>
+  </form>
+  {% else %}
+  <p class="text-muted">此商品没有可生成文案的目标平台（来源平台不能作为目标平台）。</p>
+  {% endif %}
+  {% else %}
+  <p class="text-muted">AI 未配置：请先在「设置 → 搜索密钥」里填入 Agnes Key。</p>
+  {% endif %}
+  {% if copy_rows %}
+  <div class="cand-list" style="margin-top:16px">
+  {% for platform, row in copy_rows.items() %}
+    <div class="cand-card card">
+      <div class="cand-top">
+        <div class="cand-id">
+          <h3 class="cand-name">{{ platform }}</h3>
+          <span class="cand-loc">
+            {% if row.status == "approved" and row.has_pending_draft %}
+            已批准 · 有新草稿待确认（{{ row.draft_model or "人工编辑" }}）
+            {% elif row.status == "approved" %}
+            已批准（{{ row.model or "人工编辑" }}）
+            {% else %}
+            草稿（{{ row.model or "人工编辑" }}）
+            {% endif %}
+          </span>
+        </div>
+        <div class="cand-scores">
+          {% if row.status == "approved" and row.has_pending_draft %}
+          <span class="badge badge-warn">已批准 · 新草稿待确认</span>
+          {% elif row.status == "approved" %}
+          <span class="badge badge-ok">已批准</span>
+          {% else %}
+          <span class="badge badge-warn">草稿</span>
+          {% endif %}
+        </div>
+      </div>
+      {% if row.has_pending_draft %}
+      <p class="text-muted">下方是新生成的草稿（待确认）；批准前原批准文案不受影响，丢弃则保留原批准文案。</p>
+      {% set show_title = row.draft_title %}
+      {% set show_description = row.draft_description %}
+      {% set show_bullets = row.draft_bullets %}
+      {% set show_attrs = row.draft_attributes %}
+      {% else %}
+      {% set show_title = row.title %}
+      {% set show_description = row.description %}
+      {% set show_bullets = row.bullets %}
+      {% set show_attrs = row.attributes %}
+      {% endif %}
+      <form method="post" action="/sourcing/{{ item.id }}/ai-copy/{{ platform }}/save">
+        <div class="form-grid">
+          <div class="field full"><label>标题（{{ platform }}，≤ {{ ai_title_limits.get(platform, 200) }} 字符）</label><input type="text" name="title" value="{{ show_title }}" maxlength="{{ ai_title_limits.get(platform, 200) }}"></div>
+          <div class="field full"><label>描述</label><textarea name="description">{{ show_description }}</textarea></div>
+          {% if platform == "Amazon" %}
+          {% for i in range(1, 6) %}
+          <div class="field full"><label>卖点 {{ i }}</label><input type="text" name="bullet_{{ i }}" value="{{ show_bullets[i-1] if show_bullets|length >= i else '' }}"></div>
+          {% endfor %}
+          {% endif %}
+          {% for key in ai_copy_attrs.get(platform, []) %}
+          {% if key == "tags" %}
+          <div class="field full"><label>标签 Tags（Etsy：逗号分隔，最多 13 个、每个 ≤20 字符）</label><input type="text" name="attr_tags" value="{{ show_attrs.get('tags', '') }}"></div>
+          {% elif key == "highlights" %}
+          <div class="field full"><label>要点 Highlights（Lazada）</label><textarea name="attr_highlights">{{ show_attrs.get('highlights', '') }}</textarea></div>
+          {% elif key == "box_contents" %}
+          <div class="field full"><label>What's in the box（Lazada）</label><textarea name="attr_box_contents">{{ show_attrs.get('box_contents', '') }}</textarea></div>
+          {% endif %}
+          {% endfor %}
+        </div>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">保存修改</button></div>
+      </form>
+      <div class="cand-actions">
+        <form method="post" action="/sourcing/{{ item.id }}/ai-copy/{{ platform }}/approve">
+          <button class="btn btn-primary" type="submit">{% if row.has_pending_draft %}批准新草稿（替换原批准文案）{% else %}批准文案{% endif %}</button>
+        </form>
+        {% if row.has_pending_draft %}
+        <form method="post" action="/sourcing/{{ item.id }}/ai-copy/{{ platform }}/discard-draft">
+          <button class="btn" type="submit">丢弃新草稿</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+  {% endif %}
+</section>

@@ -37,6 +37,7 @@ from app.models.platform_export import (  # noqa: F401
     ApiToken,
     ExportLog,
     FeeRate,
+    SourcingPlatformCopy,
     SourcingPlatformPrice,
 )
 from app.models.sourcing import (  # noqa: F401

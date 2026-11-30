@@ -56,6 +56,9 @@
       </div>
       <dl class="kv">
         <dt>来源平台</dt><dd>{{ item.source_platform or "—" }}</dd>
+        {% if entry.copy_note %}
+        <dt>AI 文案</dt><dd>{{ entry.copy_note }}</dd>
+        {% endif %}
         <dt>采购成本价</dt><dd>{% if item.cost_price is not none %}{{ item.cost_currency }} {{ "%.2f"|format(item.cost_price) }}{% else %}—（未填，定价算不出）{% endif %}</dd>
         {% if entry.breakdown %}
         <dt>按现价算</dt><dd>

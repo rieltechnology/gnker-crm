@@ -92,14 +92,22 @@ def _batch_from_form(form, template: dict) -> dict:
     return batch
 
 
-def _missing_fields(template: dict, item, price_row, category: str, batch: dict) -> list:
-    """Required columns that are still empty for one item (by column key).
+def _missing_and_copy_note(template: dict, item, price_row, category: str, batch: dict,
+                           copy_row=None, platform: str = "") -> tuple[list, str | None]:
+    """Required columns that are still empty for one item (by column
+    key), plus a note about which copy-eligible columns fall back to
+    the generic fields.
 
-    Batch-level columns are excluded: they are filled once at the top of
-    the prepare page, not per item.
+    Batch-level columns are excluded from `missing`: they are filled
+    once at the top of the prepare page, not per item. The fallback
+    note never contains "缺少必填项", so it cannot pollute `missing`.
+    An approved copy fills required fields here, exactly as it does in
+    the file itself.
     """
     rows, errors, warnings = export_service.build_rows(
-        template, [item], {item.id: price_row}, category, batch
+        template, [item], {item.id: price_row}, category, batch,
+        copy_rows={item.id: copy_row} if copy_row is not None else None,
+        platform=platform,
     )
     batch_keys = {
         c["key"] for c in template["columns"]
@@ -112,7 +120,15 @@ def _missing_fields(template: dict, item, price_row, category: str, batch: dict)
             for col in template["columns"]:
                 if col["header"] == header and col["key"] not in batch_keys:
                     missing.append(col["key"])
-    return missing
+    fallback = next((w for w in warnings if "用了通用文案" in w), None)
+    if fallback is not None:
+        note = fallback.split("：", 1)[1] if "：" in fallback else fallback
+        copy_note = "AI 文案：" + note
+    elif copy_row is not None:
+        copy_note = "AI 文案：已批准，用平台文案导出"
+    else:
+        copy_note = None
+    return missing, copy_note
 
 
 def _prepare_ctx(db: Session, items, target: str, category: str, batch: dict,
@@ -146,14 +162,26 @@ def _prepare_ctx(db: Session, items, target: str, category: str, batch: dict,
                 )
             except Exception:
                 breakdown = None
+        copy_row = (
+            export_service.get_copy_row(db, item.id, target)
+            if item.id not in blocked_ids
+            else None
+        )
+        missing, copy_note = (
+            _missing_and_copy_note(
+                template, item, price_row, category, batch,
+                copy_row=copy_row, platform=target,
+            )
+            if item.id not in blocked_ids
+            else ([], None)
+        )
         entries.append(
             {
                 "item": item,
                 "blocked": item.id in blocked_ids,
                 "price_row": price_row,
-                "missing": _missing_fields(
-                    template, item, price_row, category, batch
-                ) if item.id not in blocked_ids else [],
+                "missing": missing,
+                "copy_note": copy_note,
                 "breakdown": breakdown,
             }
         )
