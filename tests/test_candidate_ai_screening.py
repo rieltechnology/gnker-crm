@@ -897,8 +897,8 @@ def test_rescreen_non_pending_ignored(client, monkeypatch):
 
 def test_migration_adds_ai_columns(tmp_path, monkeypatch):
     """Upgrade to head, single head, and a downgrade/upgrade round trip
-    on a throwaway SQLite file. Head is now 5452c841b869 (candidate AI
-    deep research)."""
+    on a throwaway SQLite file. Head is now 903028129261 (app
+    settings)."""
     from pathlib import Path
 
     from alembic import command
@@ -909,7 +909,7 @@ def test_migration_adds_ai_columns(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/ai-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["5452c841b869"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["903028129261"]
     command.upgrade(cfg, "head")
     inspector = inspect(create_engine(db_url))
     assert "acquisition_candidates" in inspector.get_table_names()

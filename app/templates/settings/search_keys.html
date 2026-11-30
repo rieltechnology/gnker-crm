@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}搜索源密钥 · {{ app_name }}{% endblock %}
+{% block page_title %}搜索源密钥{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>海外获客挖矿用的搜索源</h2></div>
+  <p class="text-muted">
+    每天定时挖矿靠搜索找新的分销商/零售商候选。以前 key 只能写在服务器的环境变量里，
+    现在可以在这里填，换 key 不用重新部署。挖矿按这个顺序试：Serper 主 key →
+    Serper 备用 key → Serper 环境变量 → Brave key → Brave 环境变量 → DuckDuckGo（无 key）。
+    某个 key 失效时（比如额度用完、被封），当轮挖矿会自动试下一个，不会整轮作废。
+  </p>
+  <p>
+    当前生效的搜索源：<strong>{{ active_source }}</strong>
+  </p>
+  {% if saved %}
+  <div class="alert">已保存。下次挖矿就用新的配置。</div>
+  {% endif %}
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>API 密钥</h2></div>
+  <p class="text-muted">
+    key 只显示后 4 位。输入框留空 = 保持原来的值不变；填了新值才覆盖。
+    Serper 免费额度是每个账号 2500 次，用完可以再注册一个账号，把新 key 填到“备用 key”里。
+  </p>
+  <form method="post" action="/settings/search-keys">
+    <div class="form-grid">
+      <div class="field">
+        <label>Serper 主 key {% if configured.serper_api_key %}（已设置：{{ masked.serper_api_key }}）{% else %}（未设置）{% endif %}</label>
+        <input type="password" name="serper_api_key" autocomplete="off" placeholder="{{ masked.serper_api_key or '未设置' }}">
+      </div>
+      <div class="field">
+        <label>Serper 备用 key {% if configured.serper_api_key_2 %}（已设置：{{ masked.serper_api_key_2 }}）{% else %}（未设置）{% endif %}</label>
+        <input type="password" name="serper_api_key_2" autocomplete="off" placeholder="{{ masked.serper_api_key_2 or '未设置' }}">
+      </div>
+      <div class="field">
+        <label>Brave key {% if configured.brave_api_key %}（已设置：{{ masked.brave_api_key }}）{% else %}（未设置）{% endif %}</label>
+        <input type="password" name="brave_api_key" autocomplete="off" placeholder="{{ masked.brave_api_key or '未设置' }}">
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

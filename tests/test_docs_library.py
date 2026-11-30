@@ -443,7 +443,7 @@ def test_migration_adds_library_columns(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/lib-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["5452c841b869"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["903028129261"]
     command.upgrade(cfg, "head")
     inspector = inspect(create_engine(db_url))
     cols = {c["name"] for c in inspector.get_columns("documents")}

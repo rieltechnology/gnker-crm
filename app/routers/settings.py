@@ -16,11 +16,13 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import ApiToken, FeeRate
+from app.models import ApiToken, FeeRate, User
 from app.models.platform_export import TARGET_PLATFORMS, generate_api_token
 from app.rendering import templates
 from app.routers.common import page_ctx, parse_date, parse_decimal
+from app.services import app_settings
 from app.services.api_tokens import hash_token
+from app.services.auth import get_admin_user
 
 router = APIRouter(tags=["settings"])
 
@@ -184,3 +186,61 @@ def tokens_revoke(
         token.revoked = True
         db.commit()
     return RedirectResponse(url="/settings/api-tokens", status_code=303)
+
+
+# ---- Search-source API keys (admin only) ----
+#
+# Candidate mining used to read its keys only from the deployment
+# .env. The admin now sets them here instead, so swapping a key
+# never needs a redeploy. A DB key always beats the env key of the
+# same provider; the env key stays as a fallback. Keys are shown
+# masked (last 4 chars only) and an empty input keeps the stored
+# value — the mask is never written back as a value.
+
+@router.get("/settings/search-keys")
+def search_keys_page(
+    request: Request,
+    saved: str = "",
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    from app.services import candidate_mining
+
+    masked = {
+        key: app_settings.mask_key(app_settings.get_setting(db, key))
+        for key in app_settings.SEARCH_SETTING_KEYS
+    }
+    configured = {
+        key: bool(app_settings.get_setting(db, key))
+        for key in app_settings.SEARCH_SETTING_KEYS
+    }
+    return templates.TemplateResponse(
+        request, "settings/search_keys.html",
+        page_ctx(
+            request, "search_keys",
+            saved=saved == "1",
+            active_source=candidate_mining.active_source_display(db),
+            masked=masked,
+            configured=configured,
+        ),
+    )
+
+
+@router.post("/settings/search-keys")
+def search_keys_save(
+    request: Request,
+    serper_api_key: str = Form(""),
+    serper_api_key_2: str = Form(""),
+    brave_api_key: str = Form(""),
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    for key, value in (
+        ("serper_api_key", serper_api_key),
+        ("serper_api_key_2", serper_api_key_2),
+        ("brave_api_key", brave_api_key),
+    ):
+        value = (value or "").strip()
+        if value:
+            app_settings.set_setting(db, key, value)
+    return RedirectResponse(url="/settings/search-keys?saved=1", status_code=303)

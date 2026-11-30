@@ -11,6 +11,7 @@ from app.models.acquisition import (  # noqa: F401
     OutreachTemplate,
     SequenceStatus,
 )
+from app.models.app_settings import AppSetting  # noqa: F401
 from app.models.company import Company  # noqa: F401
 from app.models.document import Document, DocumentCategory, DocumentFolder  # noqa: F401
 from app.models.documents import (  # noqa: F401
@@ -51,6 +52,7 @@ __all__ = [
     "Company",
     "Person",
     "Opportunity",
+    "AppSetting",
     "AcquisitionCandidate",
     "AcquisitionLead",
     "CandidateAIFit",

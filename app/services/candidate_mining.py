@@ -11,6 +11,20 @@ the free route only:
 - Fallback provider: Brave Search API when BRAVE_API_KEY is set
   ($5/1000 requests, $5 free credit/month, card required — the old
   2000-queries/month free tier was retired in 2026).
+
+Keys live in the workbench now, not only in the deployment .env:
+the admin sets serper_api_key / serper_api_key_2 / brave_api_key on
+/settings/search-keys (stored in the `app_settings` table, see
+app/services/app_settings.py). A DB key always beats the env key of
+the same provider; the env key stays as a fallback. Resolution
+order per run: Serper DB key 1, Serper DB key 2, Serper env key,
+Brave DB key, Brave env key, Google (env key + cx), DuckDuckGo.
+When a provider fails mid-run (bad key, 4xx/5xx, connection
+error), the run tries the next provider in the chain for that
+query instead of failing the query, and a provider that failed
+once is skipped for the rest of the run. Failures are recorded in
+stats["provider_failures"] by provider label only — key values are
+never written to logs or stats.
 - Google Programmable Search (Custom Search JSON API) is DEAD and
   kept only as a fallback branch: new projects get 403
   PERMISSION_DENIED, the API is discontinued 2027-01-01, and new
@@ -339,6 +353,8 @@ def parse_ddg_html(html: str) -> list[dict]:
 class DuckDuckGoProvider:
     """Free provider: DuckDuckGo HTML, no key, no account."""
 
+    label = "duckduckgo"
+
     def search(self, query: str) -> list[dict]:
         try:
             resp = httpx.get(
@@ -359,12 +375,13 @@ class BraveProvider:
 
     $5/1000 requests with $5 free credit/month; a card is required
     at signup (the old 2000-queries/month free tier was retired in
-    2026). The key lives only in the deployment .env, never in the
-    repo.
+    2026). The key lives in the deployment .env or in the workbench
+    settings (DB), never in the repo.
     """
 
-    def __init__(self, api_key: str):
+    def __init__(self, api_key: str, label: str = "brave"):
         self.api_key = api_key
+        self.label = label
 
     def search(self, query: str) -> list[dict]:
         try:
@@ -418,9 +435,10 @@ class GoogleProvider:
     never in the repo.
     """
 
-    def __init__(self, api_key: str, cx: str):
+    def __init__(self, api_key: str, cx: str, label: str = "google"):
         self.api_key = api_key
         self.cx = cx
+        self.label = label
 
     def search(self, query: str) -> list[dict]:
         try:
@@ -473,12 +491,14 @@ class SerperProvider:
     The current default free source: 2500 free queries on signup,
     no card required (one-time allowance; after that, prepaid
     credit packs from $50/50,000). One query returning up to 10
-    results costs 1 credit. Needs an API key (SERPER_API_KEY);
-    the key lives only in the deployment .env, never in the repo.
+    results costs 1 credit. Needs an API key (SERPER_API_KEY); the
+    key lives in the deployment .env or in the workbench settings
+    (DB), never in the repo.
     """
 
-    def __init__(self, api_key: str):
+    def __init__(self, api_key: str, label: str = "serper"):
         self.api_key = api_key
+        self.label = label
 
     def search(self, query: str) -> list[dict]:
         try:
@@ -521,24 +541,76 @@ class SerperProvider:
         return out
 
 
-def get_provider():
-    """Serper when a key is configured, else Brave when a key is
-    configured, else Google when key + cx are both configured
-    (kept only as a branch — the Google API is dead, see
-    GoogleProvider), else DuckDuckGo HTML. A missing key never
-    selects Serper/Brave; a missing cx never selects Google (both
-    fall back)."""
-    serper_key = (settings.serper_api_key or "").strip()
-    if serper_key:
-        return SerperProvider(serper_key)
-    brave_key = (settings.brave_api_key or "").strip()
-    if brave_key:
-        return BraveProvider(brave_key)
+# Friendly names for the settings page ("当前生效的搜索源").
+PROVIDER_DISPLAY_NAMES = {
+    "serper#1 (DB)": "Serper（主 key，工作台）",
+    "serper#2 (DB)": "Serper（备用 key，工作台）",
+    "serper (env)": "Serper（环境变量）",
+    "brave (DB)": "Brave（工作台）",
+    "brave (env)": "Brave（环境变量）",
+    "google": "Google（环境变量，仅作兜底——API 已停用）",
+    "duckduckgo": "DuckDuckGo（无 key，最后兜底）",
+}
+
+
+def resolve_providers(db: Session | None = None) -> list:
+    """Ordered search providers for one mining run.
+
+    Serper keys first (DB key 1, DB key 2, env key), then Brave keys
+    (DB, env), then Google (env key + cx — dead branch, kept), then
+    DuckDuckGo (no key). A DB key always beats the env key of the
+    same provider; identical key values are tried only once per
+    provider. With db=None only env keys are considered (keeps the
+    old get_provider() behaviour for callers without a session).
+    """
+    from app.services import app_settings
+
+    chain: list = []
+    seen_serper: set[str] = set()
+    seen_brave: set[str] = set()
+
+    def _serper(key_value: str, label: str) -> None:
+        value = (key_value or "").strip()
+        if value and value not in seen_serper:
+            seen_serper.add(value)
+            chain.append(SerperProvider(value, label=label))
+
+    def _brave(key_value: str, label: str) -> None:
+        value = (key_value or "").strip()
+        if value and value not in seen_brave:
+            seen_brave.add(value)
+            chain.append(BraveProvider(value, label=label))
+
+    if db is not None:
+        _serper(app_settings.get_setting(db, "serper_api_key"), "serper#1 (DB)")
+        _serper(app_settings.get_setting(db, "serper_api_key_2"), "serper#2 (DB)")
+    _serper(settings.serper_api_key, "serper (env)")
+    if db is not None:
+        _brave(app_settings.get_setting(db, "brave_api_key"), "brave (DB)")
+    _brave(settings.brave_api_key, "brave (env)")
     google_key = (settings.google_search_api_key or "").strip()
     google_cx = (settings.google_search_cx or "").strip()
     if google_key and google_cx:
-        return GoogleProvider(google_key, google_cx)
-    return DuckDuckGoProvider()
+        chain.append(GoogleProvider(google_key, google_cx))
+    chain.append(DuckDuckGoProvider())
+    return chain
+
+
+def get_provider(db: Session | None = None):
+    """First provider of the resolution chain (Serper with a key,
+    else Brave with a key, else Google with key + cx, else
+    DuckDuckGo). `db` lets DB-stored keys (set on
+    /settings/search-keys) beat the env keys; without a session
+    only env keys are considered."""
+    return resolve_providers(db)[0]
+
+
+def active_source_display(db: Session | None = None) -> str:
+    """Friendly name of the provider the next mining run would use
+    (for the settings page)."""
+    provider = get_provider(db)
+    label = getattr(provider, "label", "")
+    return PROVIDER_DISPLAY_NAMES.get(label, label or type(provider).__name__)
 
 
 # ---------------------------------------------------------------------
@@ -609,14 +681,16 @@ def mine_candidates(
 ) -> dict:
     """Run one mining pass: N queries, store only new candidates.
 
-    `provider` defaults to get_provider() (Serper with a key,
-    else Brave with a key, else Google with key + cx, else
-    DuckDuckGo). `queries` defaults to the next rotation slice.
-    `sleep_fn` defaults to time.sleep (tests pass a no-op). Never
-    raises: a failed query is recorded in stats["errors"] and the run
-    continues; a run that fails on every query returns skipped=True.
-    Nothing is imported and no mail is sent — candidates are pending
-    until a human approves them.
+    `provider` defaults to the resolution chain from
+    resolve_providers(db) (Serper DB keys, Serper env key, Brave DB
+    key, Brave env key, Google, DuckDuckGo); an explicitly passed
+    provider is used exactly as given, with no failover. `queries`
+    defaults to the next rotation slice. `sleep_fn` defaults to
+    time.sleep (tests pass a no-op). Never raises: a failed query is
+    recorded in stats["errors"] and the run continues; a run that
+    fails on every query returns skipped=True. Nothing is imported
+    and no mail is sent — candidates are pending until a human
+    approves them.
     """
     now = now or datetime.utcnow()
     if not settings.candidate_mining_enabled:
@@ -628,7 +702,10 @@ def mine_candidates(
             "errors": ["candidate mining disabled (CANDIDATE_MINING_ENABLED=false)"],
         }
     sleep_fn = sleep_fn or time.sleep
-    provider = provider or get_provider()
+    # An explicitly passed provider is used exactly as given (tests);
+    # otherwise resolve the failover chain (DB keys first, env keys
+    # as fallback) from this run's session.
+    chain = [provider] if provider is not None else resolve_providers(db)
     if queries is None:
         queries = next_queries(settings.candidate_mining_queries_per_run)
     stats: dict = {
@@ -639,19 +716,54 @@ def mine_candidates(
         "ai_failed": 0,
         "skipped": False,
         "errors": [],
+        # Label of the provider that served the first successful
+        # query ("" when none did); per-provider failures below
+        # carry labels only — key values are never recorded.
+        "provider": "",
+        "provider_failures": [],
     }
     if not queries:
         stats["skipped"] = True
         return stats
     known = _existing_domains(db)
     new_rows: list[AcquisitionCandidate] = []
+    # Providers that failed once are skipped for the rest of the run
+    # — but only when another provider remains after them (see the
+    # loop below): a bad key fails every query the same way, so
+    # retrying it would only burn the remaining queries' time, while
+    # the last provider in the chain is retried every query exactly
+    # as a single-provider run used to behave.
+    dead: set[int] = set()
     for i, (country, query) in enumerate(queries):
-        try:
-            results = provider.search(query)
-            stats["queries_run"] += 1
-        except Exception as e:  # noqa: BLE001 — one bad query must not kill the run
-            stats["errors"].append(f"{query}: {e}")
+        results = None
+        for idx, candidate_provider in enumerate(chain):
+            if idx in dead:
+                continue
+            try:
+                results = candidate_provider.search(query)
+                break
+            except Exception as e:  # noqa: BLE001 — try the next provider
+                # Only when another provider remains in the chain: a
+                # failed provider is skipped for the rest of the run
+                # (a bad key fails every query the same way; retrying
+                # it would only burn the remaining queries' time).
+                # The last provider is never marked dead, so a
+                # single-provider run retries it every query exactly
+                # as before.
+                if idx < len(chain) - 1:
+                    dead.add(idx)
+                label = getattr(
+                    candidate_provider, "label", type(candidate_provider).__name__
+                )
+                stats["provider_failures"].append(f"{label}: {e}")
+        if results is None:
+            stats["errors"].append(f"{query}: 全部搜索源失败")
             continue
+        stats["queries_run"] += 1
+        if not stats["provider"]:
+            stats["provider"] = getattr(
+                candidate_provider, "label", type(candidate_provider).__name__
+            )
         stats["results"] += len(results)
         for result in results:
             row = _result_to_candidate(db, result, country, query, known, now)
