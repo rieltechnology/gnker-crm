@@ -86,7 +86,7 @@
     </div>
     {% if c.ai_screened_at %}
     <div class="cand-verdict">
-      <span class="cand-engine">{{ "DeepSeek" if c.ai_engine == "deepseek" else ("自定义 AI" if c.ai_engine == "custom" else "Agnes") }}</span>
+      <span class="cand-engine">{{ ai_engine_labels.get(c.ai_engine, "Agnes") }}</span>
       {% if c.ai_reason %}<span class="cand-reason">{{ c.ai_reason }}</span>{% endif %}
     </div>
     {% else %}

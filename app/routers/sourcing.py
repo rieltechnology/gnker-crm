@@ -30,7 +30,7 @@ from app.models.platform_export import (
 from app.models.sourcing import SourcingStatus
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_query, parse_decimal, parse_int
-from app.services import agnes
+from app.services import ai_chain
 from app.services import image_store
 from app.services import pricing as pricing_service
 from app.services import sourcing_ai
@@ -495,10 +495,10 @@ async def generate_ai_copy_page(item_id: int, request: Request, db: Session = De
     item = db.get(SourcingItem, item_id)
     if item is None:
         return RedirectResponse(url="/sourcing", status_code=303)
-    if not agnes.is_configured():
+    if not ai_chain.is_configured():
         return RedirectResponse(
             url=f"/sourcing/{item_id}?error="
-            + quote("AI 未配置：请先在「设置 → 搜索密钥」里填入 Agnes Key。"),
+            + quote("AI 未配置：请先在「设置 → 搜索密钥」里填入一个 AI 的 Key（如 Gemini）。"),
             status_code=303,
         )
     form = await request.form()

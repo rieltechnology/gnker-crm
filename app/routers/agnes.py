@@ -1,4 +1,4 @@
-"""Agnes AI draft endpoints (JSON, authenticated).
+"""AI draft endpoints (JSON, authenticated).
 
 One-click AI drafting, embedded where the user writes — modeled on
 Twenty's built-in AI. Every endpoint returns a draft as text; the
@@ -6,8 +6,11 @@ draft is inserted into the composer for the user to review and edit.
 Nothing here ever sends anything (no mail, no WhatsApp message, no
 template creation).
 
-When AGNES_API_KEY is not configured the endpoints answer 503 and the
-UI renders the buttons disabled with a hint.
+Drafting runs through the AI chain (app/services/ai_chain.py):
+custom slots 1-5, then Agnes, then DeepSeek when its key is set —
+so one provider's rate limit no longer kills drafting. When no
+provider at all is configured the endpoints answer 503 and the UI
+renders the buttons disabled with a hint.
 """
 
 import re
@@ -19,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Message, Person, Product, WhatsappAccount, WhatsappMessage
-from app.services import agnes
+from app.services import ai_chain
 from app.services.auth import get_current_user
 
 router = APIRouter(tags=["ai"])
@@ -29,12 +32,12 @@ _TAG_RE = re.compile(r"<[^>]+>")
 
 def _not_configured():
     return JSONResponse(
-        {"ok": False, "error": "未配置 Agnes API Key：请在服务器 .env 里设置 AGNES_API_KEY 后重启。"},
+        {"ok": False, "error": "未配置任何 AI：请在设置页填一个 AI 的 Key（如 Gemini），或在服务器 .env 里设置 AGNES_API_KEY 后重启。"},
         status_code=503,
     )
 
 
-def _ai_error(exc: agnes.AgnesError):
+def _ai_error(exc: ai_chain.AIChainError):
     return JSONResponse({"ok": False, "error": str(exc)}, status_code=502)
 
 
@@ -52,7 +55,7 @@ def _mail_body_text(message: Message) -> str:
 
 @router.post("/api/ai/mail-reply")
 def ai_mail_reply(payload: dict, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    if not agnes.is_configured():
+    if not ai_chain.is_configured():
         return _not_configured()
     try:
         message_id = int(payload.get("message_id") or 0)
@@ -85,8 +88,8 @@ def ai_mail_reply(payload: dict, db: Session = Depends(get_db), user=Depends(get
         for m in thread
     ]
     try:
-        draft = agnes.draft_mail_reply(blocks)
-    except agnes.AgnesError as e:
+        draft = ai_chain.draft_mail_reply(blocks)
+    except ai_chain.AIChainError as e:
         return _ai_error(e)
     return JSONResponse({"ok": True, "draft": draft, "ai": True})
 
@@ -95,7 +98,7 @@ def ai_mail_reply(payload: dict, db: Session = Depends(get_db), user=Depends(get
 
 @router.post("/api/ai/product-description")
 def ai_product_description(payload: dict, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    if not agnes.is_configured():
+    if not ai_chain.is_configured():
         return _not_configured()
     product = None
     product_id = payload.get("product_id")
@@ -115,10 +118,10 @@ def ai_product_description(payload: dict, db: Session = Depends(get_db), user=De
     if style not in ("full", "line"):
         style = "full"
     try:
-        draft = agnes.draft_product_description(
+        draft = ai_chain.draft_product_description(
             name, sku=sku, category=category, spec=spec, notes=notes, style=style
         )
-    except agnes.AgnesError as e:
+    except ai_chain.AIChainError as e:
         return _ai_error(e)
     return JSONResponse({"ok": True, "draft": draft, "ai": True})
 
@@ -176,7 +179,7 @@ def _wa_blocks(messages) -> list[dict]:
 
 @router.post("/api/ai/whatsapp-reply")
 def ai_whatsapp_reply(payload: dict, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    if not agnes.is_configured():
+    if not ai_chain.is_configured():
         return _not_configured()
     account, messages, person_name = _conversation(
         db, payload.get("account_id"), payload.get("wa_id")
@@ -184,15 +187,15 @@ def ai_whatsapp_reply(payload: dict, db: Session = Depends(get_db), user=Depends
     if account is None:
         raise HTTPException(status_code=404, detail="account not found")
     try:
-        draft = agnes.draft_whatsapp_reply(_wa_blocks(messages), person_name=person_name)
-    except agnes.AgnesError as e:
+        draft = ai_chain.draft_whatsapp_reply(_wa_blocks(messages), person_name=person_name)
+    except ai_chain.AIChainError as e:
         return _ai_error(e)
     return JSONResponse({"ok": True, "draft": draft, "ai": True})
 
 
 @router.post("/api/ai/template-wording")
 def ai_template_wording(payload: dict, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    if not agnes.is_configured():
+    if not ai_chain.is_configured():
         return _not_configured()
     account, messages, person_name = _conversation(
         db, payload.get("account_id"), payload.get("wa_id")
@@ -200,7 +203,7 @@ def ai_template_wording(payload: dict, db: Session = Depends(get_db), user=Depen
     if account is None:
         raise HTTPException(status_code=404, detail="account not found")
     try:
-        draft = agnes.draft_template_wording(_wa_blocks(messages), person_name=person_name)
-    except agnes.AgnesError as e:
+        draft = ai_chain.draft_template_wording(_wa_blocks(messages), person_name=person_name)
+    except ai_chain.AIChainError as e:
         return _ai_error(e)
     return JSONResponse({"ok": True, "draft": draft, "ai": True})

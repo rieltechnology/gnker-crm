@@ -212,6 +212,7 @@ def search_keys_page(
         + app_settings.AI_SETTING_KEYS
         + app_settings.ENRICHMENT_SETTING_KEYS
         + ("custom_ai_api_key",)
+        + app_settings.CUSTOM_AI_EXTRA_SETTING_KEYS
     )
     masked = {
         key: app_settings.mask_key(app_settings.get_setting(db, key))
@@ -232,6 +233,14 @@ def search_keys_page(
             configured=configured,
             custom_ai_base_url=custom_ai.resolve_base_url(db),
             custom_ai_model=custom_ai.resolve_model(db),
+            custom_ai_2_base_url=custom_ai.resolve_base_url(db, slot=2),
+            custom_ai_2_model=custom_ai.resolve_model(db, slot=2),
+            custom_ai_3_base_url=custom_ai.resolve_base_url(db, slot=3),
+            custom_ai_3_model=custom_ai.resolve_model(db, slot=3),
+            custom_ai_4_base_url=custom_ai.resolve_base_url(db, slot=4),
+            custom_ai_4_model=custom_ai.resolve_model(db, slot=4),
+            custom_ai_5_base_url=custom_ai.resolve_base_url(db, slot=5),
+            custom_ai_5_model=custom_ai.resolve_model(db, slot=5),
             guide_sections=_SEARCH_KEYS_GUIDE_SECTIONS,
         ),
     )
@@ -362,6 +371,10 @@ _KEPT_LABELS = {
     "ai_max": "每轮预审上限",
     "enrich_max": "每轮富化上限",
     "custom_ai_base_url": "自定义 AI 地址",
+    "custom_ai_2_base_url": "自定义 AI 2 地址",
+    "custom_ai_3_base_url": "自定义 AI 3 地址",
+    "custom_ai_4_base_url": "自定义 AI 4 地址",
+    "custom_ai_5_base_url": "自定义 AI 5 地址",
 }
 
 
@@ -403,13 +416,47 @@ def _parse_int_or_none(raw: str) -> int | None:
         return None
 
 
-# ---- Custom AI (generic OpenAI-compatible entry) ----
+# ---- Custom AI (generic OpenAI-compatible entries, slots 1-5) ----
 #
 # Same page as the search keys, its own card and its own save route
 # (separate from /settings/search-keys): the base URL and model are
 # visible text fields, so "empty" means "clear the override, back
 # to the default" — which the shared search-keys handler cannot
-# express (its empty fields mean "keep the stored value").
+# express (its empty fields mean "keep the stored value"). All five
+# slots submit in ONE form so saving one slot never clears another.
+
+def _save_custom_ai_slot(db, slot: int, key: str, base_url: str, model: str,
+                         env_settings, kept: list) -> None:
+    """Save one custom-AI slot: a filled key overwrites (empty keeps
+    the stored key); a filled base URL / model is stored unless it
+    equals the env default (then the override row is deleted); an
+    empty base URL / model deletes the override (back to the
+    default); a base URL without http(s) is kept (old value stays).
+    ``key`` / ``base_url`` / ``model`` are already stripped."""
+    from app.services import custom_ai
+
+    key_setting, base_setting, model_setting = custom_ai.slot_keys(slot)
+    env_key, env_base, env_model = custom_ai.slot_env(slot)
+    if key:
+        app_settings.set_setting(db, key_setting, key)
+    if base_url:
+        if base_url.startswith(("http://", "https://")):
+            _save_or_clear(
+                db, base_setting, base_url,
+                env_base.strip() or custom_ai.CUSTOM_AI_DEFAULT_BASE,
+            )
+        else:
+            kept.append(base_setting)
+    else:
+        app_settings.delete_setting(db, base_setting)
+    if model:
+        _save_or_clear(
+            db, model_setting, model,
+            env_model.strip() or custom_ai.CUSTOM_AI_DEFAULT_MODEL,
+        )
+    else:
+        app_settings.delete_setting(db, model_setting)
+
 
 @router.post("/settings/search-keys/custom-ai")
 def search_keys_custom_ai_save(
@@ -417,37 +464,38 @@ def search_keys_custom_ai_save(
     custom_ai_api_key: str = Form(""),
     custom_ai_base_url: str = Form(""),
     custom_ai_model: str = Form(""),
+    custom_ai_2_api_key: str = Form(""),
+    custom_ai_2_base_url: str = Form(""),
+    custom_ai_2_model: str = Form(""),
+    custom_ai_3_api_key: str = Form(""),
+    custom_ai_3_base_url: str = Form(""),
+    custom_ai_3_model: str = Form(""),
+    custom_ai_4_api_key: str = Form(""),
+    custom_ai_4_base_url: str = Form(""),
+    custom_ai_4_model: str = Form(""),
+    custom_ai_5_api_key: str = Form(""),
+    custom_ai_5_base_url: str = Form(""),
+    custom_ai_5_model: str = Form(""),
     db: Session = Depends(get_db),
     _admin: User = Depends(get_admin_user),
 ):
     from app.config import settings as env_settings
-    from app.services import custom_ai
 
     kept: list[str] = []
-    key = (custom_ai_api_key or "").strip()
-    if key:
-        app_settings.set_setting(db, "custom_ai_api_key", key)
-    base_url = (custom_ai_base_url or "").strip()[:500]
-    if base_url:
-        if base_url.startswith(("http://", "https://")):
-            _save_or_clear(
-                db, "custom_ai_base_url", base_url,
-                (env_settings.custom_ai_base_url or "").strip()
-                or custom_ai.CUSTOM_AI_DEFAULT_BASE,
-            )
-        else:
-            kept.append("custom_ai_base_url")
-    else:
-        app_settings.delete_setting(db, "custom_ai_base_url")
-    model = (custom_ai_model or "").strip()[:200]
-    if model:
-        _save_or_clear(
-            db, "custom_ai_model", model,
-            (env_settings.custom_ai_model or "").strip()
-            or custom_ai.CUSTOM_AI_DEFAULT_MODEL,
+    for slot, key, base_url, model in (
+        (1, custom_ai_api_key, custom_ai_base_url, custom_ai_model),
+        (2, custom_ai_2_api_key, custom_ai_2_base_url, custom_ai_2_model),
+        (3, custom_ai_3_api_key, custom_ai_3_base_url, custom_ai_3_model),
+        (4, custom_ai_4_api_key, custom_ai_4_base_url, custom_ai_4_model),
+        (5, custom_ai_5_api_key, custom_ai_5_base_url, custom_ai_5_model),
+    ):
+        _save_custom_ai_slot(
+            db, slot,
+            (key or "").strip(),
+            (base_url or "").strip()[:500],
+            (model or "").strip()[:200],
+            env_settings, kept,
         )
-    else:
-        app_settings.delete_setting(db, "custom_ai_model")
     url = "/settings/search-keys?saved=1"
     if kept:
         url += "&kept=" + ",".join(kept)
@@ -660,7 +708,7 @@ async def acquisition_settings_save(
         if engine in candidate_ai.ENGINES:
             _save_or_clear(
                 db, "candidate_ai_engine", engine,
-                (env_settings.candidate_ai_engine or "agnes").strip().lower(),
+                (env_settings.candidate_ai_engine or "auto").strip().lower(),
             )
         else:
             kept.append("ai_engine")

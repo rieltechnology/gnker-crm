@@ -16,6 +16,18 @@ MAX_PAGE_SIZE = 100
 PAGE_WINDOW = 7  # max page numbers shown in the pager (besides first/last)
 
 
+def _ai_enabled() -> bool:
+    """True when any AI chain leg is configured. Falls back to the
+    Agnes env key alone if the chain check itself fails, so a page
+    never breaks on this flag."""
+    try:
+        from app.services import ai_chain
+
+        return ai_chain.is_configured()
+    except Exception:
+        return bool(settings.agnes_api_key)
+
+
 def page_ctx(request: Request, active: str, **extra):
     """Template context every page needs: request, names, active nav item."""
     ctx = {
@@ -29,10 +41,13 @@ def page_ctx(request: Request, active: str, **extra):
             request.state, "sequence_replies_unread_total", 0
         ),
         "whatsapp_unread_total": getattr(request.state, "whatsapp_unread_total", 0),
-        # Agnes AI availability (key present in the deployment .env).
-        # Templates show the AI buttons only when True; otherwise they
-        # render disabled with a hint. Never exposes the key itself.
-        "agnes_enabled": bool(settings.agnes_api_key),
+        # AI availability: any leg of the AI chain configured (a
+        # custom slot key in the settings store, the Agnes key, or
+        # the DeepSeek key). Templates show the AI buttons only when
+        # True; otherwise they render disabled with a hint. Never
+        # exposes any key itself. The name stays `agnes_enabled`
+        # because the templates use it; it now means "any AI".
+        "agnes_enabled": _ai_enabled(),
     }
     ctx.update(extra)
     return ctx

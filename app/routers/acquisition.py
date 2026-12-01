@@ -117,6 +117,7 @@ def candidates_page(
             candidate_labels=CandidateStatus.LABELS,
             ai_filter=ai_filter,
             ai_labels=CandidateAIFit.LABELS,
+            ai_engine_labels=candidate_ai.ENGINE_DISPLAY,
             notice=notice,
         ),
     )

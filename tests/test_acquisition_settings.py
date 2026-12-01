@@ -408,8 +408,8 @@ def test_pick_engine_custom(monkeypatch):
     name, module = candidate_ai._pick_engine("custom")
     assert name == "custom"
     assert module is custom_ai
-    # Unknown engine still falls back to Agnes.
-    assert candidate_ai._pick_engine("bogus")[0] == "agnes"
+    # Unknown engine still falls back to auto (the new default).
+    assert candidate_ai._pick_engine("bogus")[0] == "auto"
 
 
 def test_effective_screening_engine(monkeypatch):
@@ -422,7 +422,7 @@ def test_effective_screening_engine(monkeypatch):
     app_settings.set_setting(db, "candidate_ai_engine", "bogus")
     assert candidate_ai.effective_screening_engine(db) == "deepseek"
     monkeypatch.setattr(settings, "candidate_ai_engine", "bogus")
-    assert candidate_ai.effective_screening_engine(db) == "agnes"
+    assert candidate_ai.effective_screening_engine(db) == "auto"
 
 
 def test_effective_screening_enabled_and_max(monkeypatch):
@@ -777,9 +777,10 @@ def test_acquisition_page_shows_engine_options_and_key_hints(client, monkeypatch
     _clear_env(monkeypatch)
     resp = client.get("/settings/acquisition")
     assert resp.status_code == 200
+    assert "自动轮换（免费优先）" in resp.text
     assert "Agnes（免费）" in resp.text
     assert "DeepSeek（付费）" in resp.text
-    assert "自定义 AI（OpenAI 兼容）" in resp.text
+    assert "自定义 AI 1（OpenAI 兼容）" in resp.text
     assert "/settings/search-keys" in resp.text
     assert "DeepSeek 未配置 key" in resp.text
     assert "自定义 AI 未配置 key" in resp.text
@@ -903,7 +904,7 @@ def test_acquisition_save_invalid_engine_kept(client):
     assert resp.status_code == 303
     assert "kept=ai_engine" in resp.headers["location"]
     db = _db()
-    assert candidate_ai.effective_screening_engine(db) == "agnes"
+    assert candidate_ai.effective_screening_engine(db) == "auto"
 
 
 def test_acquisition_reset_template(client):

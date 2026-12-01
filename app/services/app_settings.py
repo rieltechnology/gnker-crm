@@ -43,6 +43,25 @@ CUSTOM_AI_SETTING_KEYS = (
     "custom_ai_model",
 )
 
+# Custom AI slots 2-5 — four more generic OpenAI-compatible
+# entries for the AI chain, same shape as slot 1 (key + base URL +
+# model each). Read by app/services/custom_ai.py with slot=2..5
+# (DB setting first, CUSTOM_AI_{N}_* env fallback).
+CUSTOM_AI_EXTRA_SETTING_KEYS = (
+    "custom_ai_2_api_key",
+    "custom_ai_2_base_url",
+    "custom_ai_2_model",
+    "custom_ai_3_api_key",
+    "custom_ai_3_base_url",
+    "custom_ai_3_model",
+    "custom_ai_4_api_key",
+    "custom_ai_4_base_url",
+    "custom_ai_4_model",
+    "custom_ai_5_api_key",
+    "custom_ai_5_base_url",
+    "custom_ai_5_model",
+)
+
 # Enrichment keys, managed on the same settings page: Hunter is
 # the email-finding + verification provider for the customs
 # enrichment pipeline (free 50 credits/month). hunter_api_key is

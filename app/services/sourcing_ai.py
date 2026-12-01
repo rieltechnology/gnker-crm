@@ -30,7 +30,7 @@ import json
 from datetime import datetime
 
 from app.models.platform_export import TARGET_PLATFORMS
-from app.services import agnes
+from app.services import ai_chain
 from app.services.platform_export import load_template
 
 # Title character limits per platform. Template-declared first; the
@@ -164,12 +164,12 @@ def _item_facts(item) -> str:
 def build_copy_messages(item, platform: str) -> list[dict]:
     """Prompt (OpenAI-style messages) for one item + target platform.
 
-    Raises AgnesError when the item has too little to work with.
+    Raises AIChainError when the item has too little to work with.
     """
     template = load_template(platform)
     facts = _item_facts(item)
     if not (item.title or "").strip() and not (item.description or "").strip():
-        raise agnes.AgnesError("请先填写商品标题或描述，AI 才能生成上架文案。")
+        raise ai_chain.AIChainError("请先填写商品标题或描述，AI 才能生成上架文案。")
     title_limit = _title_limit(template, platform)
     desc_limit = _description_limit(template)
     bullet_count = _bullet_count(template)
@@ -271,9 +271,9 @@ def parse_copy_response(text: str, platform: str) -> dict:
     try:
         data = json.loads(raw)
     except (ValueError, TypeError):
-        raise agnes.AgnesError("AI 返回的内容无法解析为文案，请重试。")
+        raise ai_chain.AIChainError("AI 返回的内容无法解析为文案，请重试。")
     if not isinstance(data, dict):
-        raise agnes.AgnesError("AI 返回的内容无法解析为文案，请重试。")
+        raise ai_chain.AIChainError("AI 返回的内容无法解析为文案，请重试。")
     limit = _title_limit(load_template(platform), platform)
     title = str(data.get("title") or "").strip()
     if len(title) > limit:
@@ -321,7 +321,6 @@ def generate_copies(db, item, platforms: list[str]) -> tuple[list, dict]:
 
     results: list = []
     errors: dict = {}
-    model = (agnes.settings.agnes_model or agnes.AGNES_DEFAULT_MODEL).strip()
     for platform in platforms or []:
         platform = (platform or "").strip()
         if platform not in TARGET_PLATFORMS:
@@ -332,9 +331,13 @@ def generate_copies(db, item, platforms: list[str]) -> tuple[list, dict]:
             continue
         try:
             messages = build_copy_messages(item, platform)
-            text = agnes.complete(messages, max_tokens=1500)
+            # The chain reports which leg served; the copy row keeps
+            # that leg's model name (was always Agnes's model).
+            text, _provider, model = ai_chain.complete_with_provider(
+                messages, max_tokens=1500
+            )
             data = parse_copy_response(text, platform)
-        except agnes.AgnesError as e:
+        except ai_chain.AIChainError as e:
             errors[platform] = str(e)
             continue
         row = (

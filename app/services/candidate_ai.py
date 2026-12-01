@@ -8,16 +8,20 @@ a structured verdict. Fetching lives in app/services/page_fetch.py
 as the fallback for JS-rendered sites — the user decided
 2026-11-30; ego lite has no Linux build).
 
-Engines: Agnes is the built-in default (free). DeepSeek is an
-optional paid engine for precision tests later: the same candidate
-can be researched once per engine and the two verdicts compared.
-"custom" is the generic OpenAI-compatible entry configured on
-/settings/search-keys (key + base URL + model, defaults OpenAI):
-any compatible provider can be used as a screening engine without
-a code change. The engine is chosen per call (default from
-CANDIDATE_AI_ENGINE, default "agnes"); DeepSeek or custom without
-a key falls back to Agnes with a warning. The engine that produced
-the verdict is stored on the candidate (ai_engine).
+Engines: "auto" is the default — the AI chain (custom slots 1-5,
+then Agnes, then DeepSeek when its key is set), so one provider's
+rate limit no longer kills screening. "agnes" is the built-in
+default (free). DeepSeek is an optional paid engine for precision
+tests later: the same candidate can be researched once per engine
+and the two verdicts compared. "custom" is the generic
+OpenAI-compatible slot 1 configured on /settings/search-keys (key
++ base URL + model, defaults OpenAI): any compatible provider can
+be used as a screening engine without a code change. The engine is
+chosen per call (default from CANDIDATE_AI_ENGINE, default "auto");
+DeepSeek or custom without a key falls back to Agnes with a
+warning. The engine that produced the verdict is stored on the
+candidate (ai_engine) — for "auto" that is the leg that actually
+served ("custom", "custom_2" ... "custom_5", "agnes", "deepseek").
 
 The verdict is a *proposal* for the human reviewer, never a fact:
 the engine only judges the fetched page text. It cannot verify
@@ -76,20 +80,38 @@ SKIP_EXTENSIONS = {
     ".mp4", ".mp3", ".avi", ".mov", ".css", ".js", ".json", ".xml",
 }
 
-ENGINES = ("agnes", "deepseek", "custom")
+ENGINES = ("auto", "agnes", "deepseek", "custom")
 
 # Short engine names for error messages (no parentheticals).
 ENGINE_SHORT_LABELS = {
+    "auto": "自动轮换",
     "agnes": "Agnes",
     "deepseek": "DeepSeek",
     "custom": "自定义 AI",
+    "custom_2": "自定义 AI 2",
+    "custom_3": "自定义 AI 3",
+    "custom_4": "自定义 AI 4",
+    "custom_5": "自定义 AI 5",
 }
 
 # Full engine names for the settings-page select (with cost/compat hints).
 ENGINE_LABELS = {
+    "auto": "自动轮换（免费优先）",
     "agnes": "Agnes（免费）",
     "deepseek": "DeepSeek（付费）",
-    "custom": "自定义 AI（OpenAI 兼容）",
+    "custom": "自定义 AI 1（OpenAI 兼容）",
+}
+
+# Display names for the engine that served a verdict, shown on the
+# candidates review page (ai_engine stores the serving leg).
+ENGINE_DISPLAY = {
+    "agnes": "Agnes",
+    "deepseek": "DeepSeek",
+    "custom": "自定义 AI 1",
+    "custom_2": "自定义 AI 2",
+    "custom_3": "自定义 AI 3",
+    "custom_4": "自定义 AI 4",
+    "custom_5": "自定义 AI 5",
 }
 
 
@@ -122,15 +144,15 @@ def effective_screening_engine(db: Session | None = None) -> str:
     """Default screening engine: the workbench override
     (candidate_ai_engine, set on /settings/acquisition) wins when
     it names a known engine; without one the env default
-    (CANDIDATE_AI_ENGINE, default "agnes") applies. Unknown values
-    fall back to "agnes" (same rule as _pick_engine)."""
+    (CANDIDATE_AI_ENGINE, default "auto") applies. Unknown values
+    fall back to "auto" (same rule as _pick_engine)."""
     from app.services import app_settings
 
     stored = app_settings.get_setting(db, "candidate_ai_engine").strip().lower()
     if stored in ENGINES:
         return stored
-    env = (settings.candidate_ai_engine or "agnes").strip().lower()
-    return env if env in ENGINES else "agnes"
+    env = (settings.candidate_ai_engine or "auto").strip().lower()
+    return env if env in ENGINES else "auto"
 
 
 class ScreeningError(Exception):
@@ -433,15 +455,19 @@ def _parse_analysis(raw: str) -> dict | None:
 def _pick_engine(requested=None):
     """Return (engine_name, client_module).
 
-    Default engine comes from CANDIDATE_AI_ENGINE (default "agnes").
-    DeepSeek or custom without a key falls back to Agnes with a
-    warning — the screening still runs, just on the free engine.
+    Default engine comes from CANDIDATE_AI_ENGINE (default "auto").
+    "auto" returns the AI chain (custom slots 1-5 -> Agnes ->
+    DeepSeek when its key is set). DeepSeek or custom without a key
+    falls back to Agnes with a warning — the screening still runs,
+    just on the free engine.
     """
-    from app.services import custom_ai
+    from app.services import ai_chain, custom_ai
 
-    engine = (requested or settings.candidate_ai_engine or "agnes").strip().lower()
+    engine = (requested or settings.candidate_ai_engine or "auto").strip().lower()
     if engine not in ENGINES:
-        engine = "agnes"
+        engine = "auto"
+    if engine == "auto":
+        return "auto", ai_chain
     if engine == "deepseek" and not deepseek.is_configured():
         print(
             "[candidate_ai] DeepSeek 未配置 API Key，回退到 Agnes",
@@ -473,8 +499,8 @@ def screen_candidate(
 ) -> dict:
     """Deep-research one candidate. Never raises: any fetch/AI/
     parse failure returns screened=False with the keyword score kept
-    (the caller leaves the AI fields empty). `engine` is "agnes",
-    "deepseek" or "custom" (default from CANDIDATE_AI_ENGINE)."""
+    (the caller leaves the AI fields empty). `engine` is "auto",
+    "agnes", "deepseek" or "custom" (default from CANDIDATE_AI_ENGINE)."""
     result: dict = {
         "screened": False,
         "fit": "",
@@ -520,14 +546,28 @@ def screen_candidate(
         '"risks": ["..."], "reason": "..."}'
     )
     try:
-        raw = client.complete(
-            [
-                {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": user_prompt},
-            ],
-            max_tokens=1200,
-            temperature=0.2,
-        )
+        if engine_name == "auto":
+            # The chain reports which leg actually served, so the
+            # stored ai_engine names the real provider (e.g.
+            # "custom_2"), not "auto".
+            raw, served, _model = client.complete_with_provider(
+                [
+                    {"role": "system", "content": _SYSTEM_PROMPT},
+                    {"role": "user", "content": user_prompt},
+                ],
+                max_tokens=1200,
+                temperature=0.2,
+            )
+            result["engine"] = served
+        else:
+            raw = client.complete(
+                [
+                    {"role": "system", "content": _SYSTEM_PROMPT},
+                    {"role": "user", "content": user_prompt},
+                ],
+                max_tokens=1200,
+                temperature=0.2,
+            )
     except Exception as e:  # noqa: BLE001 -- AI failure is a soft fail
         label = ENGINE_SHORT_LABELS.get(engine_name, "Agnes")
         result["error"] = f"{label} 调用失败：{e}"
@@ -573,18 +613,14 @@ def screen_new_candidates(
     env defaults; an explicit `max_per_run` / `engine` argument
     (tests, manual calls) wins over both.
     """
-    from app.services import custom_ai
+    from app.services import ai_chain
 
     sleep_fn = sleep_fn or time.sleep
     stats: dict = {"screened": 0, "failed": 0, "skipped": False}
     if not effective_screening_enabled(db):
         stats["skipped"] = True
         return stats
-    if (
-        not agnes.is_configured()
-        and not deepseek.is_configured()
-        and not custom_ai.is_configured(db)
-    ):
+    if not ai_chain.is_configured(db):
         stats["skipped"] = True
         return stats
     limit = (

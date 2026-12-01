@@ -129,7 +129,7 @@
       <button class="btn" type="button" id="ai-reply-btn" {% if not window_open %}disabled{% endif %}>✨ AI 起草回复</button>
       {% else %}
       <button class="btn" type="button" disabled title="未配置 Agnes API Key">✨ AI 起草回复</button>
-      <span class="text-muted">AI 未配置（需设置 AGNES_API_KEY）</span>
+      <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
       {% endif %}
       <button class="btn btn-primary" type="submit" {% if not window_open %}disabled{% endif %}>发送</button>
     </p>
@@ -153,7 +153,7 @@
       <button class="btn" type="button" id="ai-template-btn">✨ AI 起草模板正文</button>
       {% else %}
       <button class="btn" type="button" disabled title="未配置 Agnes API Key">✨ AI 起草模板正文</button>
-      <span class="text-muted">AI 未配置（需设置 AGNES_API_KEY）</span>
+      <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
       {% endif %}
     </div>
     <div class="field" id="ai-template-wrap" style="display:none">

@@ -26,7 +26,7 @@
     <a class="btn" href="/mail/compose?reply_to={{ message.id }}&ai=1">✨ AI 起草回复</a>
     {% else %}
     <button class="btn" type="button" disabled title="未配置 Agnes API Key">✨ AI 起草回复</button>
-    <span class="text-muted">AI 未配置（需设置 AGNES_API_KEY）</span>
+    <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
     {% endif %}
     {% if message.is_read %}
     <form method="post" action="/mail/{{ message.id }}/read" style="display:inline">

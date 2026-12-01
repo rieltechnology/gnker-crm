@@ -182,7 +182,7 @@
             {% endfor %}
           </tbody>
         </table>
-        <span class="hint">选产品自动带出描述、SKU 和单价（可再改）；不选产品就是手工行，全部手动填写。{% if not agnes_enabled %} AI 未配置（需设置 AGNES_API_KEY），行描述需手动填写。{% endif %}</span>
+        <span class="hint">选产品自动带出描述、SKU 和单价（可再改）；不选产品就是手工行，全部手动填写。{% if not agnes_enabled %} AI 未配置（需在设置页填一个 AI 的 Key），行描述需手动填写。{% endif %}</span>
         <div style="margin-top:8px"><button type="button" class="btn" id="line-add">+ 加一行</button></div>
         <span class="hint">有明细行时报价总额为各行合计；没有明细行时使用上面填的金额。</span>
       </div>

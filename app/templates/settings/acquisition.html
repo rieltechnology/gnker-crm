@@ -99,6 +99,7 @@
   <div class="card-head"><h2>AI 预审</h2></div>
   <p class="text-muted">
     新候选进队列后，AI 会抓官网多页做深度调研给结论。换引擎后，下一轮预审就用新引擎；已经出过结论的不重跑。
+    默认是“自动轮换”：按自定义 1 → 2 → 3 → 4 → 5 → Agnes → DeepSeek 的顺序试，某家限流就自动换下一家。
     DeepSeek 和自定义 AI 的 key 在<a href="/settings/search-keys">搜索源密钥页</a>填。
     {% if not agnes_configured %}Agnes 未配置 key。{% endif %}
     {% if not deepseek_configured %}DeepSeek 未配置 key（选了也会回退到 Agnes）。{% endif %}

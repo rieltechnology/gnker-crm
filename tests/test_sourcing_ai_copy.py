@@ -19,7 +19,7 @@ from app.database import SessionLocal
 from app.models import SourcingItem, SourcingPlatformCopy
 from app.models.sourcing import SourcingStatus
 from app.routers.platform_export import _missing_and_copy_note
-from app.services import agnes, sourcing_ai
+from app.services import ai_chain, sourcing_ai
 from app.services import platform_export as export_service
 
 AMAZON_REPLY = json.dumps(
@@ -141,18 +141,19 @@ def _get_copy(db, item_id, platform):
 
 
 @pytest.fixture()
-def fake_agnes(monkeypatch):
-    """Agnes returns the canned Amazon reply for every call."""
+def fake_ai(monkeypatch):
+    """The AI chain returns the canned Amazon reply for every call
+    (as if served by the Agnes leg)."""
 
-    def _complete(messages, max_tokens=800, temperature=0.7):
-        return AMAZON_REPLY
+    def _complete(messages, max_tokens=800, temperature=0.7, db=None):
+        return AMAZON_REPLY, "agnes", "agnes-3.0-flash"
 
     monkeypatch.setattr(settings, "agnes_api_key", "test-key")
-    monkeypatch.setattr(sourcing_ai.agnes, "complete", _complete)
+    monkeypatch.setattr(sourcing_ai.ai_chain, "complete_with_provider", _complete)
     return _complete
 
 
-def test_generate_stores_draft_not_approved(client, fake_agnes):
+def test_generate_stores_draft_not_approved(client, fake_ai):
     db = SessionLocal()
     item = make_item(db, source_platform="Walmart")
     db.close()
@@ -173,9 +174,9 @@ def test_generate_stores_draft_not_approved(client, fake_agnes):
     db.close()
 
 
-def test_generate_requires_agnes_configured(client, monkeypatch):
-    """No Agnes key -> the generate endpoint refuses with an error,
-    and no copy row is created."""
+def test_generate_requires_ai_configured(client, monkeypatch):
+    """No AI provider configured -> the generate endpoint refuses
+    with an error, and no copy row is created."""
     monkeypatch.setattr(settings, "agnes_api_key", "")
     db = SessionLocal()
     item = make_item(db, source_platform="Walmart")
@@ -192,7 +193,7 @@ def test_generate_requires_agnes_configured(client, monkeypatch):
     db.close()
 
 
-def test_generate_skips_source_platform(client, fake_agnes):
+def test_generate_skips_source_platform(client, fake_ai):
     """The iron rule applies to copy too: the source platform is never
     a generation target."""
     db = SessionLocal()
@@ -326,15 +327,19 @@ def test_regenerate_does_not_overwrite_approved(monkeypatch):
     )
     monkeypatch.setattr(settings, "agnes_api_key", "test-key")
     monkeypatch.setattr(
-        sourcing_ai.agnes,
-        "complete",
-        lambda messages, max_tokens=800, temperature=0.7: json.dumps(
-            {
-                "title": "New AI Title",
-                "description": "New AI description.",
-                "bullets": ["New bullet"],
-                "attributes": {},
-            }
+        sourcing_ai.ai_chain,
+        "complete_with_provider",
+        lambda messages, max_tokens=800, temperature=0.7, db=None: (
+            json.dumps(
+                {
+                    "title": "New AI Title",
+                    "description": "New AI description.",
+                    "bullets": ["New bullet"],
+                    "attributes": {},
+                }
+            ),
+            "agnes",
+            "agnes-3.0-flash",
         ),
     )
     rows, errors = sourcing_ai.generate_copies(db, item, ["Amazon"])
@@ -427,17 +432,21 @@ def test_ozon_never_translates_name_ru(monkeypatch):
     make_price(db, item.id, "OZON")
     monkeypatch.setattr(settings, "agnes_api_key", "test-key")
     monkeypatch.setattr(
-        sourcing_ai.agnes,
-        "complete",
-        lambda messages, max_tokens=800, temperature=0.7: json.dumps(
-            {
-                "title": "Test Widget Pro - English OZON Title",
-                "description": "English OZON description.",
-                "bullets": [],
-                "attributes": {},
-                "name_ru": "Машинный перевод виджета",
-            },
-            ensure_ascii=False,
+        sourcing_ai.ai_chain,
+        "complete_with_provider",
+        lambda messages, max_tokens=800, temperature=0.7, db=None: (
+            json.dumps(
+                {
+                    "title": "Test Widget Pro - English OZON Title",
+                    "description": "English OZON description.",
+                    "bullets": [],
+                    "attributes": {},
+                    "name_ru": "Машинный перевод виджета",
+                },
+                ensure_ascii=False,
+            ),
+            "agnes",
+            "agnes-3.0-flash",
         ),
     )
     rows, errors = sourcing_ai.generate_copies(db, item, ["OZON"])
@@ -486,7 +495,7 @@ def test_prompt_rules():
     # Nothing to work with -> a clear error, not a hallucinated draft.
     db = SessionLocal()
     empty = make_item(db, sku="AI-EMPTY", title="", description="")
-    with pytest.raises(agnes.AgnesError):
+    with pytest.raises(ai_chain.AIChainError):
         sourcing_ai.build_copy_messages(empty, "Amazon")
     db.close()
 
@@ -508,7 +517,7 @@ def test_parse_truncates_long_title_and_drops_name_ru():
     assert len(parsed["title"]) == 200  # Amazon limit
     assert "name_ru" not in parsed
     assert "name_ru" not in parsed["attributes"]
-    with pytest.raises(agnes.AgnesError):
+    with pytest.raises(ai_chain.AIChainError):
         sourcing_ai.parse_copy_response("not json at all", "Amazon")
 
 

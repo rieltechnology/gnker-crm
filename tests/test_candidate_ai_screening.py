@@ -622,7 +622,7 @@ def test_screen_new_candidates_cap_and_sleep(monkeypatch):
         c for c in db.query(AcquisitionCandidate).all() if c.ai_screened_at
     ]
     assert len(screened) == 5
-    assert all(c.ai_engine == "agnes" for c in screened)
+    assert all(c.ai_engine == "auto" for c in screened)
     assert all(c.ai_score == 88 for c in screened)
 
 
@@ -687,7 +687,7 @@ def test_apply_result_writes_engine_and_analysis():
 
 def test_default_max_per_run_is_five():
     assert settings.candidate_ai_max_per_run == 5
-    assert settings.candidate_ai_engine == "agnes"
+    assert settings.candidate_ai_engine == "auto"
 
 
 # ---------------------------------------------------------------------
@@ -724,7 +724,7 @@ def test_mine_candidates_screens_new(monkeypatch):
     row = db.query(AcquisitionCandidate).first()
     assert row is not None
     assert row.ai_score == 88
-    assert row.ai_engine == "agnes"
+    assert row.ai_engine == "auto"
     assert row.ai_screened_at is not None
 
 

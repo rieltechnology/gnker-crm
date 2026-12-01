@@ -191,6 +191,27 @@ class Settings:
     custom_ai_base_url: str = _get("CUSTOM_AI_BASE_URL", "")
     custom_ai_model: str = _get("CUSTOM_AI_MODEL", "")
 
+    # Custom AI slots 2-5 — four more generic OpenAI-compatible
+    # entries, same shape as slot 1 (key + base URL + model,
+    # DB-first with these env vars as fallback). Together with slot
+    # 1 they form the AI chain's free legs (slot 1 -> 2 -> 3 -> 4
+    # -> 5 -> Agnes -> DeepSeek); a slot with an empty key is
+    # skipped. No provider names are hardcoded anywhere — each
+    # slot just points at whatever compatible endpoint the admin
+    # fills in (e.g. slot 1 Gemini, slot 2 Groq).
+    custom_ai_2_api_key: str = _get("CUSTOM_AI_2_API_KEY", "")
+    custom_ai_2_base_url: str = _get("CUSTOM_AI_2_BASE_URL", "")
+    custom_ai_2_model: str = _get("CUSTOM_AI_2_MODEL", "")
+    custom_ai_3_api_key: str = _get("CUSTOM_AI_3_API_KEY", "")
+    custom_ai_3_base_url: str = _get("CUSTOM_AI_3_BASE_URL", "")
+    custom_ai_3_model: str = _get("CUSTOM_AI_3_MODEL", "")
+    custom_ai_4_api_key: str = _get("CUSTOM_AI_4_API_KEY", "")
+    custom_ai_4_base_url: str = _get("CUSTOM_AI_4_BASE_URL", "")
+    custom_ai_4_model: str = _get("CUSTOM_AI_4_MODEL", "")
+    custom_ai_5_api_key: str = _get("CUSTOM_AI_5_API_KEY", "")
+    custom_ai_5_base_url: str = _get("CUSTOM_AI_5_BASE_URL", "")
+    custom_ai_5_model: str = _get("CUSTOM_AI_5_MODEL", "")
+
     # Acquisition (outbound cold-outreach sequences). The dedicated
     # sending mailbox for development mail — a subdomain mailbox,
     # deliberately separate from the main sales@ address so cold mail
@@ -270,13 +291,13 @@ class Settings:
     candidate_enrichment_max_per_run: int = int(
         _get("CANDIDATE_ENRICHMENT_MAX_PER_RUN", "5") or "5"
     )
-    # Default engine for candidate deep research: "agnes" (free,
-    # built-in), "deepseek" (paid, for precision tests) or "custom"
-    # (the generic OpenAI-compatible entry configured on
-    # /settings/search-keys). A per-call engine (e.g. the review
-    # page's rescreen buttons) overrides this. An unknown value
-    # falls back to "agnes".
-    candidate_ai_engine: str = _get("CANDIDATE_AI_ENGINE", "agnes")
+    # Default engine for candidate deep research: "auto" (the AI
+    # chain — custom slots 1-5, then Agnes, then DeepSeek when its
+    # key is set), "agnes" (free, built-in), "deepseek" (paid, for
+    # precision tests) or "custom" (slot 1 only). A per-call engine
+    # (e.g. the review page's rescreen buttons) overrides this. An
+    # unknown value falls back to "auto".
+    candidate_ai_engine: str = _get("CANDIDATE_AI_ENGINE", "auto")
 
     # Headless browser for candidate deep research (Playwright +
     # Chromium). False skips the browser entirely — static fetch only.

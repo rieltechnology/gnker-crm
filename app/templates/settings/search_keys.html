@@ -61,7 +61,7 @@
 <section class="card form-card">
   <div class="card-head"><h2>AI 引擎密钥</h2></div>
   <p class="text-muted">
-    DeepSeek 是候选 AI 深度调研的可选引擎（默认走免费的 Agnes；同一家候选可以两个引擎各跑一次，对比精度）。
+    DeepSeek 是 AI 链的最后一环（付费）：只有前面五家自定义 + Agnes 都没配或都失败时才用到它；同一家候选可以两个引擎各跑一次，对比精度。
     key 只显示后 4 位。输入框留空 = 保持原来的值不变；填了新值才覆盖。填好后 DeepSeek 重跑就能用，不用重启。
     注意：DeepSeek 按量计费，不是免费额度。
   </p>
@@ -122,17 +122,19 @@
 </section>
 
 <section class="card form-card">
-  <div class="card-head"><h2>自定义 AI（OpenAI 兼容）</h2></div>
+  <div class="card-head"><h2>自定义 AI（OpenAI 兼容）× 5</h2></div>
   <p class="text-muted">
-    第三个预审引擎：填 key + API 地址 + 模型名，就能把任何 OpenAI 兼容的 AI 接进来当预审引擎。
-    默认指 OpenAI（api.openai.com，gpt-4o-mini）；改地址和模型名可以指到别的兼容服务。
-    key 只显示后 4 位，留空 = 不变；地址和模型留空 = 恢复默认值。填好后在<a href="/settings/acquisition">获客设置</a>里把默认预审引擎切到“自定义 AI”就生效，不用重启。
-    注意：按各家服务的计费方式收费，不是免费额度。
+    AI 自动轮换的五个通用入口：每个填 key + API 地址 + 模型名，就能把任何 OpenAI 兼容的 AI 接进来。
+    轮换顺序固定：自定义 1 → 2 → 3 → 4 → 5 → Agnes → DeepSeek（有 key 的才进队）；某家限流/报错就自动试下一家，全部失败才报错。
+    建议：1 号填 Gemini（gemini-3.5-flash-lite，免费）、2 号填 Groq（openai/gpt-oss-120b，免费）、3 号填智谱 GLM（glm-4.7-flash，免费）、4 号填 OpenRouter 免费档、5 号备用。
+    key 只显示后 4 位，留空 = 不变；地址和模型留空 = 恢复默认值。默认预审引擎就是“自动轮换”，填好即生效，不用重启。
+    注意：按各家服务的计费方式收费，DeepSeek 是付费的、放最后。
   </p>
   <form method="post" action="/settings/search-keys/custom-ai">
+    <h3>自定义 AI 1</h3>
     <div class="form-grid">
       <div class="field">
-        <label>自定义 AI key {% if configured.custom_ai_api_key %}（已设置：{{ masked.custom_ai_api_key }}）{% else %}（未设置）{% endif %}</label>
+        <label>自定义 AI 1 key {% if configured.custom_ai_api_key %}（已设置：{{ masked.custom_ai_api_key }}）{% else %}（未设置）{% endif %}</label>
         <input type="password" name="custom_ai_api_key" autocomplete="off" placeholder="{{ masked.custom_ai_api_key or '未设置' }}">
       </div>
       <div class="field">
@@ -142,6 +144,70 @@
       <div class="field">
         <label>模型名</label>
         <input type="text" name="custom_ai_model" autocomplete="off" value="{{ custom_ai_model }}">
+      </div>
+    </div>
+    <hr>
+    <h3>自定义 AI 2</h3>
+    <div class="form-grid">
+      <div class="field">
+        <label>自定义 AI 2 key {% if configured.custom_ai_2_api_key %}（已设置：{{ masked.custom_ai_2_api_key }}）{% else %}（未设置）{% endif %}</label>
+        <input type="password" name="custom_ai_2_api_key" autocomplete="off" placeholder="{{ masked.custom_ai_2_api_key or '未设置' }}">
+      </div>
+      <div class="field">
+        <label>API 地址</label>
+        <input type="text" name="custom_ai_2_base_url" autocomplete="off" value="{{ custom_ai_2_base_url }}">
+      </div>
+      <div class="field">
+        <label>模型名</label>
+        <input type="text" name="custom_ai_2_model" autocomplete="off" value="{{ custom_ai_2_model }}">
+      </div>
+    </div>
+    <hr>
+    <h3>自定义 AI 3</h3>
+    <div class="form-grid">
+      <div class="field">
+        <label>自定义 AI 3 key {% if configured.custom_ai_3_api_key %}（已设置：{{ masked.custom_ai_3_api_key }}）{% else %}（未设置）{% endif %}</label>
+        <input type="password" name="custom_ai_3_api_key" autocomplete="off" placeholder="{{ masked.custom_ai_3_api_key or '未设置' }}">
+      </div>
+      <div class="field">
+        <label>API 地址</label>
+        <input type="text" name="custom_ai_3_base_url" autocomplete="off" value="{{ custom_ai_3_base_url }}">
+      </div>
+      <div class="field">
+        <label>模型名</label>
+        <input type="text" name="custom_ai_3_model" autocomplete="off" value="{{ custom_ai_3_model }}">
+      </div>
+    </div>
+    <hr>
+    <h3>自定义 AI 4</h3>
+    <div class="form-grid">
+      <div class="field">
+        <label>自定义 AI 4 key {% if configured.custom_ai_4_api_key %}（已设置：{{ masked.custom_ai_4_api_key }}）{% else %}（未设置）{% endif %}</label>
+        <input type="password" name="custom_ai_4_api_key" autocomplete="off" placeholder="{{ masked.custom_ai_4_api_key or '未设置' }}">
+      </div>
+      <div class="field">
+        <label>API 地址</label>
+        <input type="text" name="custom_ai_4_base_url" autocomplete="off" value="{{ custom_ai_4_base_url }}">
+      </div>
+      <div class="field">
+        <label>模型名</label>
+        <input type="text" name="custom_ai_4_model" autocomplete="off" value="{{ custom_ai_4_model }}">
+      </div>
+    </div>
+    <hr>
+    <h3>自定义 AI 5</h3>
+    <div class="form-grid">
+      <div class="field">
+        <label>自定义 AI 5 key {% if configured.custom_ai_5_api_key %}（已设置：{{ masked.custom_ai_5_api_key }}）{% else %}（未设置）{% endif %}</label>
+        <input type="password" name="custom_ai_5_api_key" autocomplete="off" placeholder="{{ masked.custom_ai_5_api_key or '未设置' }}">
+      </div>
+      <div class="field">
+        <label>API 地址</label>
+        <input type="text" name="custom_ai_5_base_url" autocomplete="off" value="{{ custom_ai_5_base_url }}">
+      </div>
+      <div class="field">
+        <label>模型名</label>
+        <input type="text" name="custom_ai_5_model" autocomplete="off" value="{{ custom_ai_5_model }}">
       </div>
     </div>
     <div class="form-actions">

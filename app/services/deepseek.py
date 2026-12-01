@@ -26,7 +26,14 @@ DEEPSEEK_DEFAULT_MODEL = "deepseek-chat"
 
 
 class DeepSeekError(Exception):
-    """DeepSeek call failed. The message is user-facing (Chinese)."""
+    """DeepSeek call failed. The message is user-facing (Chinese).
+
+    ``status_code`` is the HTTP status (None for a network error,
+    200 for an unparseable 200 body)."""
+
+    def __init__(self, message: str, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def _resolve_key() -> str:
@@ -95,12 +102,15 @@ def complete(messages: list[dict], max_tokens: int = 800, temperature: float = 0
         except ValueError:
             detail = ""
         suffix = f"：{detail[:200]}" if detail else "，请稍后重试。"
-        raise DeepSeekError(f"DeepSeek 返回错误（HTTP {resp.status_code}）{suffix}")
+        raise DeepSeekError(
+            f"DeepSeek 返回错误（HTTP {resp.status_code}）{suffix}",
+            status_code=resp.status_code,
+        )
     try:
         data = resp.json()
         text = (data["choices"][0]["message"]["content"] or "").strip()
     except (KeyError, IndexError, TypeError, ValueError):
-        raise DeepSeekError("DeepSeek 返回了无法解析的结果，请稍后重试。")
+        raise DeepSeekError("DeepSeek 返回了无法解析的结果，请稍后重试。", status_code=200)
     if not text:
-        raise DeepSeekError("DeepSeek 返回了空内容，请稍后重试。")
+        raise DeepSeekError("DeepSeek 返回了空内容，请稍后重试。", status_code=200)
     return text

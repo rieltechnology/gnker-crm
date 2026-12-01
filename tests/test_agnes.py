@@ -1,7 +1,8 @@
 """Agnes AI tests: service client + draft endpoints + UI wiring.
 
 The live Agnes API is never called: service tests monkeypatch
-``httpx.post``; endpoint tests monkeypatch ``agnes.complete``.
+``httpx.post``; endpoint and draft-builder tests monkeypatch
+``ai_chain.complete`` (drafting runs through the AI chain now).
 """
 
 import uuid
@@ -21,7 +22,7 @@ from app.models import (
     WhatsappAccount,
     WhatsappMessage,
 )
-from app.services import agnes
+from app.services import agnes, ai_chain
 
 
 # ---- Helpers ----
@@ -208,8 +209,8 @@ def test_is_configured(monkeypatch):
 
 def test_draft_mail_reply_uses_thread(monkeypatch):
     capture = {}
-    monkeypatch.setattr(agnes, "complete", _fake_complete(capture))
-    text = agnes.draft_mail_reply([
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete(capture))
+    text = ai_chain.draft_mail_reply([
         {"sender": "alice@example.com", "subject": "K400 order", "body": "Please send the quotation."},
         {"sender": "sales@example.com", "subject": "Re: K400 order", "body": "Here is the quote."},
     ])
@@ -222,34 +223,34 @@ def test_draft_mail_reply_uses_thread(monkeypatch):
 
 
 def test_draft_mail_reply_empty_thread_raises(monkeypatch):
-    monkeypatch.setattr(agnes, "complete", _fake_complete({}))
-    with pytest.raises(agnes.AgnesError):
-        agnes.draft_mail_reply([{"sender": "a", "subject": "", "body": "  "}])
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete({}))
+    with pytest.raises(ai_chain.AIChainError):
+        ai_chain.draft_mail_reply([{"sender": "a", "subject": "", "body": "  "}])
 
 
 def test_draft_product_description_full_and_line(monkeypatch):
     capture = {}
-    monkeypatch.setattr(agnes, "complete", _fake_complete(capture))
-    text = agnes.draft_product_description("K400", sku="K400", category="Remote",
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete(capture))
+    text = ai_chain.draft_product_description("K400", sku="K400", category="Remote",
                                            spec="100m range", style="full")
     assert text == "CANNED DRAFT"
     assert "K400" in capture["messages"][1]["content"]
     assert "100m range" in capture["messages"][1]["content"]
-    text = agnes.draft_product_description("K400", sku="K400", style="line")
+    text = ai_chain.draft_product_description("K400", sku="K400", style="line")
     assert text == "CANNED DRAFT"
     assert "ONE concise sentence" in capture["messages"][1]["content"]
 
 
 def test_draft_product_description_needs_name(monkeypatch):
-    monkeypatch.setattr(agnes, "complete", _fake_complete({}))
-    with pytest.raises(agnes.AgnesError):
-        agnes.draft_product_description("   ")
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete({}))
+    with pytest.raises(ai_chain.AIChainError):
+        ai_chain.draft_product_description("   ")
 
 
 def test_draft_whatsapp_reply_uses_conversation(monkeypatch):
     capture = {}
-    monkeypatch.setattr(agnes, "complete", _fake_complete(capture))
-    text = agnes.draft_whatsapp_reply([
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete(capture))
+    text = ai_chain.draft_whatsapp_reply([
         {"direction": "incoming", "body": "Do you have K400 in stock?"},
         {"direction": "outgoing", "body": "Yes, we do."},
     ], person_name="Alice")
@@ -259,15 +260,15 @@ def test_draft_whatsapp_reply_uses_conversation(monkeypatch):
 
 
 def test_draft_whatsapp_reply_empty_raises(monkeypatch):
-    monkeypatch.setattr(agnes, "complete", _fake_complete({}))
-    with pytest.raises(agnes.AgnesError):
-        agnes.draft_whatsapp_reply([{"direction": "incoming", "body": ""}])
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete({}))
+    with pytest.raises(ai_chain.AIChainError):
+        ai_chain.draft_whatsapp_reply([{"direction": "incoming", "body": ""}])
 
 
 def test_draft_template_wording_uses_placeholders(monkeypatch):
     capture = {}
-    monkeypatch.setattr(agnes, "complete", _fake_complete(capture))
-    text = agnes.draft_template_wording([
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete(capture))
+    text = ai_chain.draft_template_wording([
         {"direction": "incoming", "body": "Please follow up on the K400 quote."},
     ])
     assert text == "CANNED DRAFT"
@@ -287,7 +288,7 @@ def test_api_mail_reply_returns_draft(client, monkeypatch):
     m1_id = m1.id
     db.close()
     capture = {}
-    monkeypatch.setattr(agnes, "complete", _fake_complete(capture))
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete(capture))
     r = client.post("/api/ai/mail-reply", json={"message_id": m1_id})
     assert r.status_code == 200
     data = r.json()
@@ -305,29 +306,29 @@ def test_api_mail_reply_returns_draft(client, monkeypatch):
 
 
 def test_api_mail_reply_404(client, monkeypatch):
-    monkeypatch.setattr(agnes, "complete", _fake_complete({}))
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete({}))
     r = client.post("/api/ai/mail-reply", json={"message_id": 99999})
     assert r.status_code == 404
 
 
 def test_api_mail_reply_not_configured_503(client, monkeypatch):
     monkeypatch.setattr(settings, "agnes_api_key", "")
-    monkeypatch.setattr(agnes, "complete", _fake_complete({}))
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete({}))
     r = client.post("/api/ai/mail-reply", json={"message_id": 1})
     assert r.status_code == 503
     assert r.json()["ok"] is False
 
 
-def test_api_mail_reply_agnes_error_502(client, monkeypatch):
+def test_api_mail_reply_ai_error_502(client, monkeypatch):
     db = SessionLocal()
     account = _make_account(db)
     m1 = _make_message(db, account)
     db.close()
 
     def boom(messages, max_tokens=800, temperature=0.7):
-        raise agnes.AgnesError("Agnes 暂时不可用")
+        raise ai_chain.AIChainError("Agnes 暂时不可用")
 
-    monkeypatch.setattr(agnes, "complete", boom)
+    monkeypatch.setattr(ai_chain, "complete", boom)
     r = client.post("/api/ai/mail-reply", json={"message_id": m1.id})
     assert r.status_code == 502
     assert "Agnes 暂时不可用" in r.json()["error"]
@@ -340,7 +341,7 @@ def test_api_product_description_by_id(client, monkeypatch):
     p = _make_product(db)
     db.close()
     capture = {}
-    monkeypatch.setattr(agnes, "complete", _fake_complete(capture))
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete(capture))
     r = client.post("/api/ai/product-description", json={"product_id": p.id})
     assert r.status_code == 200
     assert r.json()["draft"] == "CANNED DRAFT"
@@ -349,7 +350,7 @@ def test_api_product_description_by_id(client, monkeypatch):
 
 def test_api_product_description_raw_fields_line_style(client, monkeypatch):
     capture = {}
-    monkeypatch.setattr(agnes, "complete", _fake_complete(capture))
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete(capture))
     r = client.post("/api/ai/product-description", json={
         "name": "K500", "sku": "K500", "category": "Remote", "style": "line",
     })
@@ -358,20 +359,20 @@ def test_api_product_description_raw_fields_line_style(client, monkeypatch):
 
 
 def test_api_product_description_404(client, monkeypatch):
-    monkeypatch.setattr(agnes, "complete", _fake_complete({}))
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete({}))
     r = client.post("/api/ai/product-description", json={"product_id": 99999})
     assert r.status_code == 404
 
 
 def test_api_product_description_no_name_502(client, monkeypatch):
-    monkeypatch.setattr(agnes, "complete", _fake_complete({}))
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete({}))
     r = client.post("/api/ai/product-description", json={"name": "   "})
     assert r.status_code == 502
 
 
 def test_api_product_description_not_configured_503(client, monkeypatch):
     monkeypatch.setattr(settings, "agnes_api_key", "")
-    monkeypatch.setattr(agnes, "complete", _fake_complete({}))
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete({}))
     r = client.post("/api/ai/product-description", json={"name": "K400"})
     assert r.status_code == 503
 
@@ -387,7 +388,7 @@ def test_api_whatsapp_reply_returns_draft(client, monkeypatch):
     account_id = account.id
     db.close()
     capture = {}
-    monkeypatch.setattr(agnes, "complete", _fake_complete(capture))
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete(capture))
     r = client.post("/api/ai/whatsapp-reply",
                     json={"account_id": account_id, "wa_id": "8613800000000"})
     assert r.status_code == 200
@@ -402,14 +403,14 @@ def test_api_whatsapp_reply_returns_draft(client, monkeypatch):
 
 
 def test_api_whatsapp_reply_404(client, monkeypatch):
-    monkeypatch.setattr(agnes, "complete", _fake_complete({}))
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete({}))
     r = client.post("/api/ai/whatsapp-reply", json={"account_id": 99999, "wa_id": "1"})
     assert r.status_code == 404
 
 
 def test_api_whatsapp_reply_not_configured_503(client, monkeypatch):
     monkeypatch.setattr(settings, "agnes_api_key", "")
-    monkeypatch.setattr(agnes, "complete", _fake_complete({}))
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete({}))
     r = client.post("/api/ai/whatsapp-reply", json={"account_id": 1, "wa_id": "1"})
     assert r.status_code == 503
 
@@ -418,7 +419,7 @@ def test_api_whatsapp_reply_empty_conversation_502(client, monkeypatch):
     db = SessionLocal()
     account = _make_wa_account(db)
     db.close()
-    monkeypatch.setattr(agnes, "complete", _fake_complete({}))
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete({}))
     r = client.post("/api/ai/whatsapp-reply",
                     json={"account_id": account.id, "wa_id": "8613800000000"})
     assert r.status_code == 502
@@ -431,7 +432,7 @@ def test_api_template_wording_returns_draft(client, monkeypatch):
     account_id = account.id
     db.close()
     capture = {}
-    monkeypatch.setattr(agnes, "complete", _fake_complete(capture))
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete(capture))
     r = client.post("/api/ai/template-wording",
                     json={"account_id": account_id, "wa_id": "8613800000000"})
     assert r.status_code == 200
@@ -441,7 +442,7 @@ def test_api_template_wording_returns_draft(client, monkeypatch):
 
 def test_api_template_wording_not_configured_503(client, monkeypatch):
     monkeypatch.setattr(settings, "agnes_api_key", "")
-    monkeypatch.setattr(agnes, "complete", _fake_complete({}))
+    monkeypatch.setattr(ai_chain, "complete", _fake_complete({}))
     r = client.post("/api/ai/template-wording", json={"account_id": 1, "wa_id": "1"})
     assert r.status_code == 503
 
