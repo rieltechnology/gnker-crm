@@ -16,9 +16,21 @@
       body: JSON.stringify(payload || {}),
     })
       .then(function (resp) {
-        return resp.json().then(function (data) {
+        // Parse as text first: when the origin answers 5xx, Cloudflare
+        // replaces the JSON body with its own HTML error page, and a
+        // bare resp.json() would throw a raw SyntaxError ("Unexpected
+        // token '<' ... is not valid JSON") instead of the real reason.
+        return resp.text().then(function (text) {
+          var data = null;
+          try {
+            data = JSON.parse(text);
+          } catch (e) {
+            data = null;
+          }
           if (!resp.ok || !data || !data.ok) {
-            var msg = (data && data.error) || ("请求失败（HTTP " + resp.status + "）");
+            var msg =
+              (data && data.error) ||
+              "请求失败（HTTP " + resp.status + "），请稍后重试。";
             throw new Error(msg);
           }
           return data.draft || "";
