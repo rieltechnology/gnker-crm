@@ -30,6 +30,13 @@ from alembic import op
 
 
 def upgrade() -> None:
+    # Postgres needs the enum type to exist before the column can use
+    # it; Alembic does not create it for add_column. SQLite has no
+    # native enums, so create it only on Postgres (the test round-trip
+    # runs on SQLite and must stay untouched).
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        sa.Enum("CSOMALL", "GNKER", name="linksite").create(bind)
     op.add_column(
         "external_link_platforms",
         sa.Column(
@@ -51,3 +58,6 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_column("external_link_platforms", "site")
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        sa.Enum("CSOMALL", "GNKER", name="linksite").drop(bind)
