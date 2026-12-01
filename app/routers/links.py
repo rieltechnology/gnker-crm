@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import ExternalLinkPlatform
-from app.models.external_link import LinkStatus, LinkValue
+from app.models.external_link import LinkSite, LinkStatus, LinkValue
 from app.rendering import templates
 from app.routers.common import page_ctx
 
@@ -14,6 +14,15 @@ router = APIRouter(tags=["links"])
 
 STATUSES = list(LinkStatus)
 VALUES = list(LinkValue)
+SITES = list(LinkSite)
+
+
+def _parse_site(raw: str | None) -> LinkSite:
+    """Form/API site value -> LinkSite; unknown or empty means CSOMALL."""
+    try:
+        return LinkSite(raw) if raw else LinkSite.CSOMALL
+    except ValueError:
+        return LinkSite.CSOMALL
 
 
 def _serialize(p: ExternalLinkPlatform) -> dict:
@@ -23,12 +32,19 @@ def _serialize(p: ExternalLinkPlatform) -> dict:
         "url": p.url,
         "status": p.status.value,
         "value": p.value.value,
+        "site": p.site.value,
         "notes": p.notes,
         "created_at": p.created_at.isoformat() if p.created_at else None,
     }
 
 
-def _apply_filters(db: Session, q: str | None, status: str | None, value: str | None):
+def _apply_filters(
+    db: Session,
+    q: str | None,
+    status: str | None,
+    value: str | None,
+    site: str | None = None,
+):
     query = db.query(ExternalLinkPlatform)
     if q:
         like = f"%{q}%"
@@ -46,6 +62,11 @@ def _apply_filters(db: Session, q: str | None, status: str | None, value: str | 
             query = query.filter(ExternalLinkPlatform.value == LinkValue(value))
         except ValueError:
             pass
+    if site:
+        try:
+            query = query.filter(ExternalLinkPlatform.site == LinkSite(site))
+        except ValueError:
+            pass
     return query.order_by(ExternalLinkPlatform.name.asc())
 
 
@@ -57,9 +78,10 @@ def list_page(
     q: str | None = None,
     status: str | None = None,
     value: str | None = None,
+    site: str | None = None,
     db: Session = Depends(get_db),
 ):
-    platforms = _apply_filters(db, q, status, value).all()
+    platforms = _apply_filters(db, q, status, value, site).all()
     # Header stat cards show global counts, not the filtered list's counts,
     # so filtering by one status never zeroes the other cards.
     counts = {
@@ -67,6 +89,14 @@ def list_page(
         .filter(ExternalLinkPlatform.status == s)
         .count()
         for s in STATUSES
+    }
+    # Same for the site cards: global per-site counts, so filtering by
+    # one site never hides the other site's total.
+    site_counts = {
+        s.value: db.query(ExternalLinkPlatform)
+        .filter(ExternalLinkPlatform.site == s)
+        .count()
+        for s in SITES
     }
     return templates.TemplateResponse(
         request,
@@ -76,11 +106,14 @@ def list_page(
             "links",
             platforms=platforms,
             counts=counts,
+            site_counts=site_counts,
             statuses=STATUSES,
             values=VALUES,
+            sites=SITES,
             q=q or "",
             status=status or "",
             value=value or "",
+            site=site or "",
         ),
     )
 
@@ -91,7 +124,8 @@ def new_page(request: Request):
         request,
         "links/form.html",
         page_ctx(
-            request, "links", platform=None, statuses=STATUSES, values=VALUES
+            request, "links", platform=None, statuses=STATUSES, values=VALUES,
+            sites=SITES,
         ),
     )
 
@@ -102,6 +136,7 @@ def create_page(
     url: str = Form(""),
     status: str = Form(LinkStatus.QUEUED.value),
     value: str = Form(LinkValue.MEDIUM.value),
+    site: str = Form(LinkSite.CSOMALL.value),
     notes: str = Form(""),
     db: Session = Depends(get_db),
 ):
@@ -118,6 +153,7 @@ def create_page(
         url=url.strip(),
         status=status_value,
         value=value_value,
+        site=_parse_site(site),
         notes=notes.strip(),
     )
     db.add(platform)
@@ -134,7 +170,8 @@ def edit_page(request: Request, platform_id: int, db: Session = Depends(get_db))
         request,
         "links/form.html",
         page_ctx(
-            request, "links", platform=platform, statuses=STATUSES, values=VALUES
+            request, "links", platform=platform, statuses=STATUSES, values=VALUES,
+            sites=SITES,
         ),
     )
 
@@ -146,6 +183,7 @@ def update_page(
     url: str = Form(""),
     status: str = Form(...),
     value: str = Form(...),
+    site: str = Form(...),
     notes: str = Form(""),
     db: Session = Depends(get_db),
 ):
@@ -160,6 +198,7 @@ def update_page(
         platform.value = LinkValue(value)
     except ValueError:
         pass
+    platform.site = _parse_site(site)
     platform.name = name.strip()
     platform.url = url.strip()
     platform.notes = notes.strip()
@@ -183,9 +222,10 @@ def api_list(
     q: str | None = None,
     status: str | None = None,
     value: str | None = None,
+    site: str | None = None,
     db: Session = Depends(get_db),
 ):
-    return [_serialize(p) for p in _apply_filters(db, q, status, value).all()]
+    return [_serialize(p) for p in _apply_filters(db, q, status, value, site).all()]
 
 
 @router.get("/api/links/{platform_id}")
@@ -217,6 +257,7 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
         url=(payload.get("url") or "").strip(),
         status=status_value,
         value=value_value,
+        site=_parse_site(payload.get("site")),
         notes=(payload.get("notes") or "").strip(),
     )
     db.add(platform)
@@ -242,6 +283,11 @@ def api_update(platform_id: int, payload: dict, db: Session = Depends(get_db)):
     if "value" in payload:
         try:
             platform.value = LinkValue(payload["value"])
+        except ValueError:
+            pass
+    if "site" in payload:
+        try:
+            platform.site = LinkSite(payload["site"])
         except ValueError:
             pass
     if "notes" in payload:

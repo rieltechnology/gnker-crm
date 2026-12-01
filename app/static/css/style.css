@@ -816,6 +816,7 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
    .cand-details and .cand-actions. Only two links-specific rules here:
    a 5-column stat grid (5 statuses, not 4) and the active stat state. */
 .link-stats-5 { grid-template-columns: repeat(5, 1fr); }
+.link-stats-2 { grid-template-columns: repeat(2, 1fr); }
 .cand-stat.active {
   border-color: var(--accent); background: var(--accent-soft);
 }

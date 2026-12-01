@@ -9,35 +9,53 @@
 {% set queued_count = counts["排队中"] %}
 {% set toregister_count = counts["待注册"] %}
 {% set skipped_count = counts["已跳过"] %}
+{% set csomall_count = site_counts["csomall.com"] %}
+{% set gnker_count = site_counts["gnker.com"] %}
 <section class="card cand-filter">
   <div class="card-head">
     <h2>外链平台</h2>
-    <span class="card-hint">已登记的目录和外链渠道；点状态卡片按状态筛选，点网址打开对方网站核对</span>
+    <span class="card-hint">已登记的目录和外链渠道；点状态卡片按状态筛选，点站点卡片按所属站点筛选，点网址打开对方网站核对</span>
   </div>
   <div class="cand-stats link-stats-5">
-    <a class="cand-stat{% if status == '已上线' %} active{% endif %}" href="/links?status={{ '已上线' | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}">
+    <a class="cand-stat{% if status == '已上线' %} active{% endif %}" href="/links?status={{ '已上线' | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}{% if site %}&site={{ site | urlencode }}{% endif %}">
       <span class="cand-stat-num">{{ live_count }}</span>
       <span class="cand-stat-label">已上线</span>
     </a>
-    <a class="cand-stat{% if status == '待审核' %} active{% endif %}" href="/links?status={{ '待审核' | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}">
+    <a class="cand-stat{% if status == '待审核' %} active{% endif %}" href="/links?status={{ '待审核' | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}{% if site %}&site={{ site | urlencode }}{% endif %}">
       <span class="cand-stat-num">{{ pending_count }}</span>
       <span class="cand-stat-label">待审核</span>
     </a>
-    <a class="cand-stat{% if status == '排队中' %} active{% endif %}" href="/links?status={{ '排队中' | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}">
+    <a class="cand-stat{% if status == '排队中' %} active{% endif %}" href="/links?status={{ '排队中' | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}{% if site %}&site={{ site | urlencode }}{% endif %}">
       <span class="cand-stat-num">{{ queued_count }}</span>
       <span class="cand-stat-label">排队中</span>
     </a>
-    <a class="cand-stat{% if status == '待注册' %} active{% endif %}" href="/links?status={{ '待注册' | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}">
+    <a class="cand-stat{% if status == '待注册' %} active{% endif %}" href="/links?status={{ '待注册' | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}{% if site %}&site={{ site | urlencode }}{% endif %}">
       <span class="cand-stat-num">{{ toregister_count }}</span>
       <span class="cand-stat-label">待注册</span>
     </a>
-    <a class="cand-stat{% if status == '已跳过' %} active{% endif %}" href="/links?status={{ '已跳过' | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}">
+    <a class="cand-stat{% if status == '已跳过' %} active{% endif %}" href="/links?status={{ '已跳过' | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}{% if site %}&site={{ site | urlencode }}{% endif %}">
       <span class="cand-stat-num">{{ skipped_count }}</span>
       <span class="cand-stat-label">已跳过</span>
     </a>
   </div>
+  <div class="cand-stats link-stats-2">
+    <a class="cand-stat{% if site == 'csomall.com' %} active{% endif %}" href="/links?site=csomall.com{% if q %}&q={{ q | urlencode }}{% endif %}{% if status %}&status={{ status | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}">
+      <span class="cand-stat-num">{{ csomall_count }}</span>
+      <span class="cand-stat-label">CSOMALL · csomall.com</span>
+    </a>
+    <a class="cand-stat{% if site == 'gnker.com' %} active{% endif %}" href="/links?site=gnker.com{% if q %}&q={{ q | urlencode }}{% endif %}{% if status %}&status={{ status | urlencode }}{% endif %}{% if value %}&value={{ value | urlencode }}{% endif %}">
+      <span class="cand-stat-num">{{ gnker_count }}</span>
+      <span class="cand-stat-label">GNKER · gnker.com</span>
+    </a>
+  </div>
   <form class="toolbar" method="get" action="/links">
     <input type="text" name="q" value="{{ q }}" placeholder="搜索平台名 / 网址…">
+    <select name="site">
+      <option value="">全部站点</option>
+      {% for s in sites %}
+      <option value="{{ s.value }}" {% if site == s.value %}selected{% endif %}>{{ s.value }}</option>
+      {% endfor %}
+    </select>
     <select name="status">
       <option value="">全部状态</option>
       {% for s in statuses %}
@@ -70,6 +88,7 @@
         {% if p.url %}<a class="cand-url" href="{{ p.url }}" target="_blank" rel="noopener">{{ p.url }}</a>{% else %}<span class="cand-loc">未填网址</span>{% endif %}
       </div>
       <div class="cand-scores">
+        <span class="cand-chip">站点：{{ p.site.value }}</span>
         <span class="cand-chip">价值：{{ p.value.value }}</span>
         {% if p.status.value == "已上线" %}<span class="badge badge-ok">{{ p.status.value }}</span>
         {% elif p.status.value == "已跳过" %}<span class="badge">{{ p.status.value }}</span>

@@ -32,6 +32,22 @@ class LinkValue(str, enum.Enum):
     NONE = "无"
 
 
+class LinkSite(str, enum.Enum):
+    """Which of our sites this platform listing promotes.
+
+    Twenty kept this as a structured field (suoShuZhanDian:
+    CSOMALL / GNKER / QI_TA); the migration to gnker-crm folded it
+    into the notes text ("所属站点：…"), so the /links page could
+    not tell a CSOMALL listing from a GNKER one. The value is the
+    site's domain, which is what the /links page shows. Stored in
+    Postgres as the member name (CSOMALL / GNKER), like
+    LinkStatus / LinkValue.
+    """
+
+    CSOMALL = "csomall.com"
+    GNKER = "gnker.com"
+
+
 class ExternalLinkPlatform(Base):
     __tablename__ = "external_link_platforms"
 
@@ -43,6 +59,9 @@ class ExternalLinkPlatform(Base):
     )
     value: Mapped[LinkValue] = mapped_column(
         Enum(LinkValue), default=LinkValue.MEDIUM, nullable=False
+    )
+    site: Mapped[LinkSite] = mapped_column(
+        Enum(LinkSite), default=LinkSite.CSOMALL, nullable=False
     )
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

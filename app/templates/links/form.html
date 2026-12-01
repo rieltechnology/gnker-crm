@@ -31,6 +31,14 @@
           {% endfor %}
         </select>
       </div>
+      <div class="field">
+        <label>所属站点</label>
+        <select name="site">
+          {% for s in sites %}
+          <option value="{{ s.value }}" {% if platform and platform.site == s %}selected{% elif not platform and s.value == 'csomall.com' %}selected{% endif %}>{{ s.value }}</option>
+          {% endfor %}
+        </select>
+      </div>
       <div class="field full">
         <label>备注</label>
         <textarea name="notes">{{ platform.notes if platform else '' }}</textarea>

@@ -583,12 +583,12 @@ def test_effective_enrichment_max_per_run_clamps_and_defaults():
 
 
 # ---------------------------------------------------------------------------
-# Migration: single head is abcd486cbf97, columns round-trip
+# Migration: single head is 7f85bab6e70c, columns round-trip
 # ---------------------------------------------------------------------------
 
 
 def test_migration_enrichment_columns_round_trip(tmp_path, monkeypatch):
-    """The abcd486cbf97 migration: upgrade to head, single head, and a
+    """The 7f85bab6e70c migration: upgrade to head, single head, and a
     downgrade/upgrade round trip on a throwaway SQLite file."""
     from pathlib import Path
 
@@ -599,7 +599,7 @@ def test_migration_enrichment_columns_round_trip(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/enrich-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["abcd486cbf97"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["7f85bab6e70c"]
     command.upgrade(cfg, "head")
     inspector = inspect(create_engine(db_url))
     cols = {c["name"] for c in inspector.get_columns("acquisition_candidates")}

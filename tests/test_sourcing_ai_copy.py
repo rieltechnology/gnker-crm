@@ -592,7 +592,7 @@ def test_detail_and_list_pages_show_ai_copy(client):
 
 def test_migration_creates_sourcing_platform_copies(tmp_path, monkeypatch):
     """The sourcing-platform-copies table: upgrade to head (now
-    abcd486cbf97), single head, and a downgrade/upgrade round trip
+    7f85bab6e70c), single head, and a downgrade/upgrade round trip
     on a throwaway SQLite file."""
     from pathlib import Path
 
@@ -604,7 +604,7 @@ def test_migration_creates_sourcing_platform_copies(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/ai-copy-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["abcd486cbf97"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["7f85bab6e70c"]
     command.upgrade(cfg, "head")
     inspector = inspect(create_engine(db_url))
     assert "sourcing_platform_copies" in inspector.get_table_names()
