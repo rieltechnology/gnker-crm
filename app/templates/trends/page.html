@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+
+{% block title %}趋势面板 · {{ app_name }}{% endblock %}
+{% block page_title %}趋势面板{% endblock %}
+
+{% block content %}
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+
+<section class="card">
+  <div class="card-head">
+    <h2>查关键词</h2>
+    <span class="card-hint">实时查看 Google Trends 关键词热度：兴趣曲线、相关搜索、地区分布、增长指标与搜索量估算。数据来自公开的 Google Trends，实时拉取并缓存 6 小时。</span>
+  </div>
+  <form class="toolbar" method="get" action="/trends">
+    <input type="text" name="keywords" value="{{ keywords_raw }}" placeholder="关键词，最多 5 个，用逗号分隔，例如：dog bed, orthopedic dog bed" style="flex:2;min-width:280px">
+    <select name="geo" title="地区">
+      {% for code, label in geo_options.items() %}
+      <option value="{{ code }}" {% if geo == code %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <select name="time" title="时间范围">
+      {% for code, label in time_options.items() %}
+      <option value="{{ code }}" {% if time == code %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <select name="category" title="分类">
+      {% for code, label in cat_options.items() %}
+      <option value="{{ code }}" {% if category == code %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn btn-primary" type="submit">查询趋势</button>
+    {% if result %}<a class="btn" href="/trends/export?{{ export_qs }}">导出 CSV</a>{% endif %}
+  </form>
+  <p class="card-hint" style="margin-top:10px">指数 0–100 为相对值：100 是所选时间段内的峰值；最后一点可能是未完整的一周/一月。{% if cached %}本次结果来自缓存（6 小时内）。{% endif %}{% if anchor_configured %}已设锚点“{{ anchor_keyword }}”，查询时自动加入对比，占 1 个对比位。{% endif %}</p>
+</section>
+
+{% if result %}
+<section class="card">
+  <div class="card-head">
+    <h2>兴趣变化</h2>
+    <span class="card-hint">{{ result.keywords | join(' / ') }} · {{ time_options[time] }} · {{ geo_options[geo] }} · {{ cat_options[category] }}{% if result.resolution %} · 粒度 {{ result.resolution }}{% endif %}</span>
+  </div>
+  <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px">
+    {% for kw in result.keywords %}
+    <span style="display:inline-flex;align-items:center;gap:6px;font-size:13px">
+      <span style="display:inline-block;width:16px;height:3px;background:{{ chart_colors[loop.index0] }}"></span>{{ kw }}{% if anchor_index == loop.index0 %}（锚点）{% endif %}
+    </span>
+    {% endfor %}
+  </div>
+  {% if chart_svg %}{{ chart_svg | safe }}{% else %}<p class="empty">该词暂无兴趣曲线数据。</p>{% endif %}
+  {% if metrics %}
+  <table class="table" style="margin-top:12px">
+    <thead><tr><th>关键词</th><th>峰值</th><th>峰值日期</th><th>平均指数</th><th>近期变化</th><th>同比</th></tr></thead>
+    <tbody>
+      {% for m in metrics %}
+      <tr>
+        <td><b>{{ m.keyword }}</b></td>
+        <td>{{ m.peak if m.peak is not none else '—' }}</td>
+        <td>{{ m.peak_date or '—' }}</td>
+        <td>{{ m.avg if m.avg is not none else '—' }}</td>
+        <td>{% if m.recent_change is not none %}<span class="pill {% if m.recent_change > 0 %}pill-up{% elif m.recent_change < 0 %}pill-down{% else %}pill-flat{% endif %}">{{ m.recent_change_text }}</span>{% else %}—{% endif %}</td>
+        <td>{% if m.yoy is not none %}<span class="pill {% if m.yoy > 0 %}pill-up{% elif m.yoy < 0 %}pill-down{% else %}pill-flat{% endif %}">{{ m.yoy_text }}</span>{% else %}—{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="card-hint" style="margin-top:8px">近期变化：最近 4 个点均值 vs 之前 4 个点均值；同比：按时间粒度回看一周年/一月数/一日数（周 52、月 12、日 365）。</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>相关搜索 · 热门</h2></div>
+  {% if result.related_top %}
+  <table class="table">
+    <thead><tr><th>关键词</th><th>指数</th></tr></thead>
+    <tbody>
+      {% for item in result.related_top %}
+      <tr><td>{{ item.query }}</td><td>{{ item.value }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="empty">暂无数据</p>{% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>相关搜索 · 上升</h2></div>
+  {% if result.related_rising %}
+  <table class="table">
+    <thead><tr><th>关键词</th><th>指数</th><th>变化</th></tr></thead>
+    <tbody>
+      {% for item in result.related_rising %}
+      <tr><td>{{ item.query }}</td><td>{{ item.value }}</td><td>{{ item.formatted or '—' }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="empty">暂无数据</p>{% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>地区分布</h2></div>
+  {% if result.regions %}
+  <table class="table">
+    <thead><tr><th>地区</th><th>地区代码</th><th>指数</th></tr></thead>
+    <tbody>
+      {% for r in result.regions %}
+      <tr><td>{{ r.name }}</td><td>{{ r.code }}</td><td>{{ r.value }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="empty">暂无数据</p>{% endif %}
+</section>
+
+{% if estimates is not none %}
+<section class="card">
+  <div class="card-head"><h2>搜索量估算 <span class="badge badge-accent">估算值</span></h2></div>
+  <p class="card-hint">估算方法：同一请求里所有词共享同一条 0–100 指数刻度，指数平均值与实际搜索量成正比；用锚点词的已知月均搜索量换算：估算量 = 锚点月均搜索量 ×（该词平均指数 ÷ 锚点平均指数）。仅供参考，不是官方数据。</p>
+  <table class="table">
+    <thead><tr><th>关键词</th><th>平均指数</th><th>估算月均搜索量</th></tr></thead>
+    <tbody>
+      {% for e in estimates %}
+      <tr>
+        <td><b>{{ e.keyword }}</b>{% if e.is_anchor %} <span class="badge badge-ok">锚点</span>{% endif %}</td>
+        <td>{{ e.avg_index }}</td>
+        <td>{{ e.volume_text }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% elif keywords_raw %}
+<p class="empty">未查到数据，请换个关键词再试。</p>
+{% endif %}
+
+<section class="card">
+  <div class="card-head">
+    <h2>设置 · 搜索量估算锚点</h2>
+    <span class="card-hint">填一个你已经知道月均搜索量的关键词（例如从 Google Keyword Planner 查到的），查询时把它作为同一请求的对比词，用它的指数平均值换算其他词的搜索量。不填则只显示 0–100 指数。</span>
+  </div>
+  <p style="font-size:14px">当前锚点：{% if anchor_configured %}<b>{{ anchor_keyword }}</b>（月均搜索量 {{ anchor_volume }}）{% else %}未设置 — 只显示 0–100 指数{% endif %}</p>
+  <p class="card-hint">在服务器 .env 里设置 <code>TRENDS_ANCHOR_KEYWORD</code>（锚点关键词）和 <code>TRENDS_ANCHOR_MONTHLY_SEARCHES</code>（月均搜索量，来自 Keyword Planner；若规划师给的是区间，可填区间中点）后重启生效。</p>
+  <p>
+    <button class="btn" type="button" id="trends-test-btn">测试连接</button>
+    {% if result %}<a class="btn" href="/trends?{{ export_qs }}&refresh=1">清除缓存 / 重新拉取</a>{% endif %}
+    <span id="trends-test-status" class="card-hint"></span>
+  </p>
+  <p class="card-hint">数据说明：Google Trends 不提供官方 API，本页使用其公开的非官方接口实时拉取。查询结果缓存 6 小时；遇到“请求过于频繁”提示时请等几分钟再试，或点“清除缓存”后重试。</p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('trends-test-btn').addEventListener('click', function () {
+  var status = document.getElementById('trends-test-status');
+  status.textContent = '正在测试…';
+  fetch('/trends/test').then(function (resp) { return resp.json(); }).then(function (data) {
+    status.textContent = data.message + '（HTTP ' + data.status + '）';
+  }).catch(function () { status.textContent = '测试失败：无法连接。'; });
+});
+</script>
+{% endblock %}
