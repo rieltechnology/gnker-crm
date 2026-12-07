@@ -435,10 +435,10 @@ class TrendsClient:
 
     # ---- API calls ----
 
-    def explore(self, keywords, geo, time, category):
+    def explore(self, keywords, geo, time_range, category):
         req = {
             "comparisonItem": [
-                {"keyword": kw, "geo": geo, "time": time} for kw in keywords
+                {"keyword": kw, "geo": geo, "time": time_range} for kw in keywords
             ],
             "category": int(category),
             "property": "",
@@ -457,10 +457,10 @@ class TrendsClient:
         )
         return self._get_json(url)
 
-    def fetch_all(self, keywords, geo, time, category):
+    def fetch_all(self, keywords, geo, time_range, category):
         """Fetch timeline + related queries + regions for up to 5
         keywords. Raises TrendsError on failure."""
-        explore = self.explore(keywords, geo, time, category)
+        explore = self.explore(keywords, geo, time_range, category)
         widgets = {}
         for widget in explore.get("widgets") or []:
             if widget.get("id"):

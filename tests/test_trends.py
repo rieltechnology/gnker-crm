@@ -265,3 +265,42 @@ def test_fetch_cached_time_param_does_not_shadow_time_module(monkeypatch):
     assert data2 == {"keywords": ["presentation clicker"]}
     assert cached2 is True
     assert len(calls) == 1
+
+
+def test_fetch_all_time_param_does_not_shadow_time_module(monkeypatch):
+    """Regression (2026-12-07): fetch_all's `time` argument also shadowed
+    the time module, so time.sleep() raised AttributeError once the
+    fetch_cached fix let the query reach it. Stub explore/_widgetdata;
+    no network. The single sleep(2) before the multiline call runs."""
+    client = trends_svc.TrendsClient()
+    monkeypatch.setattr(
+        client,
+        "explore",
+        lambda keywords, geo, time, category: {
+            "widgets": [
+                {"id": "TIMESERIES", "request": {"resolution": "WEEK"}, "token": "t"},
+            ]
+        },
+    )
+    monkeypatch.setattr(
+        client,
+        "_widgetdata",
+        lambda path, widget: {
+            "default": {
+                "timelineData": [
+                    {
+                        "time": "1700000000",
+                        "formattedTime": "2025-01",
+                        "formattedAxisTime": "2025-01",
+                        "value": [42],
+                        "hasData": [True],
+                        "isPartial": False,
+                    },
+                ]
+            }
+        },
+    )
+    data = client.fetch_all(["presentation clicker"], "", "today 12-m", 0)
+    assert data["keywords"] == ["presentation clicker"]
+    assert data["timeline"][0]["values"] == [42]
+    assert data["resolution"] == "WEEK"
