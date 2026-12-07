@@ -242,3 +242,26 @@ def test_sidebar_contains_trends_link(client):
     resp = client.get("/dashboard")
     assert resp.status_code == 200
     assert 'href="/trends"' in resp.text
+
+
+def test_fetch_cached_time_param_does_not_shadow_time_module(monkeypatch):
+    """Regression (2026-12-07): fetch_cached's `time` argument shadowed
+    the time module, so time.monotonic() raised AttributeError and every
+    keyword query 500'd. The parameter is now `time_range`."""
+    client = trends_svc.TrendsClient()
+    calls = []
+
+    def fake_fetch_all(keywords, geo, time, category):
+        calls.append((list(keywords), geo, time, category))
+        return {"keywords": list(keywords)}
+
+    monkeypatch.setattr(client, "fetch_all", fake_fetch_all)
+    data, cached = client.fetch_cached(["presentation clicker"], "", "today 12-m", 0)
+    assert data == {"keywords": ["presentation clicker"]}
+    assert cached is False
+    assert calls == [(["presentation clicker"], "", "today 12-m", 0)]
+    # Second call hits the 6h cache without calling fetch_all again.
+    data2, cached2 = client.fetch_cached(["presentation clicker"], "", "today 12-m", 0)
+    assert data2 == {"keywords": ["presentation clicker"]}
+    assert cached2 is True
+    assert len(calls) == 1

@@ -562,17 +562,17 @@ class TrendsClient:
 
     # ---- cache ----
 
-    def fetch_cached(self, keywords, geo, time, category, force=False):
+    def fetch_cached(self, keywords, geo, time_range, category, force=False):
         """fetch_all with a 6h in-process cache keyed by the query.
         Returns (data, cached_bool)."""
-        key = (tuple(keywords), geo, time, int(category))
+        key = (tuple(keywords), geo, time_range, int(category))
         now = time.monotonic()
         if not force:
             with self._lock:
                 entry = self._cache.get(key)
             if entry and now - entry[0] < RESULT_TTL_SECONDS:
                 return entry[1], True
-        data = self.fetch_all(keywords, geo, time, category)
+        data = self.fetch_all(keywords, geo, time_range, category)
         with self._lock:
             self._cache[key] = (now, data)
         return data, False
