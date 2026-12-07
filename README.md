@@ -42,6 +42,12 @@ own business.
   due dates and overdue highlighting.
 - **External link platforms** — the backlink / directory registry with
   status （已上线 / 待审核 / 待注册 / 排队中 / 已跳过） and value （高 / 中 / 低 / 无）.
+- **Trends panel (趋势面板）** — Google Trends keyword tool at `/trends`:
+  interest-over-time chart, related Top/Rising queries, top regions,
+  growth metrics and anchor-based estimated search volume (set
+  `TRENDS_ANCHOR_KEYWORD` / `TRENDS_ANCHOR_MONTHLY_SEARCHES` in
+  `.env`, from Keyword Planner); results cached 6h. Uses Trends'
+  unofficial public endpoints (same as pytrends) — no API key.
 - **Sourcing (货源采集）** — paste a marketplace link, prefill title/image
   from the page, reverse-image-search to find a supplier on 1688 /
   Pinduoduo / Taobao, pick the best supplier link. Each item also carries

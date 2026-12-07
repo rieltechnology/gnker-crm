@@ -308,5 +308,14 @@ class Settings:
     # Demo seed is off by default; see seed_demo.py.
     seed_demo: bool = _get("SEED_DEMO", "false").lower() in ("1", "true", "yes")
 
+    # Google Trends panel (see app/services/trends.py): the anchor
+    # keyword + its known monthly searches (e.g. from Keyword Planner)
+    # used to estimate other keywords' search volume. Empty = the
+    # panel shows only the 0–100 index, no estimates.
+    trends_anchor_keyword: str = _get("TRENDS_ANCHOR_KEYWORD", "")
+    trends_anchor_monthly_searches: int = int(
+        _get("TRENDS_ANCHOR_MONTHLY_SEARCHES", "0") or "0"
+    )
+
 
 settings = Settings()
