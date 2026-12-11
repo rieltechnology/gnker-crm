@@ -90,7 +90,10 @@ def test_spec_and_binding_crud(client, uploads):
     assert detail.status_code == 200
     assert "post" in detail.text and "Intel N100" in detail.text
     listing = client.get("/product-assets")
-    assert "已绑定" in listing.text and "3/12" in listing.text
+    # Remote category + a filled AIO field (cpu_options) makes both
+    # spec groups count toward the denominator: 7 shared + 7 presenter
+    # + 5 AIO = 19.
+    assert "已绑定" in listing.text and "3/19" in listing.text
     api = client.get(f"/api/products/{pid}")
     assert api.json()["wp_page_id"] == 77
     assert api.json()["moq"] == 10
@@ -434,7 +437,7 @@ def test_migration_single_head_backfill_and_roundtrip(tmp_path, monkeypatch):
     db_file = tmp_path / "mig.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
     cfg = Config("alembic.ini")
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["d2f7a91c4b03"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["b8e4f2a6c913"]
 
     # Start from the previous head and seed the known models.
     command.upgrade(cfg, "7f85bab6e70c")
@@ -482,3 +485,88 @@ def test_migration_single_head_backfill_and_roundtrip(tmp_path, monkeypatch):
     assert "wp_page_id" not in cols and "screen_size" not in cols
     command.upgrade(cfg, "head")
     assert "product_assets" in inspect(engine).get_table_names()
+
+
+def test_presenter_spec_fields_form_api_and_completeness(client, uploads):
+    with SessionLocal() as db:
+        pid = _product(db).id  # category="Remote"
+    resp = client.post(
+        f"/product-assets/{pid}/specs",
+        data={
+            "wireless_range": "Up to 39 ft (12 m)",
+            "laser_range": "Up to 328 ft (100 m)",
+            "controls": "Slide forward/back\nRed laser",
+            "power_battery": "2 AAA batteries (not included)",
+            "connectivity": "2.4 GHz USB receiver",
+            "warranty": "1-year warranty",
+            "certifications": "CE/FCC/RoHS per customer requirement",
+            "moq": "10",
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303
+    with SessionLocal() as db:
+        product = db.get(Product, pid)
+        assert product.wireless_range == "Up to 39 ft (12 m)"
+        assert product.controls == "Slide forward/back\nRed laser"
+        assert product.certifications.startswith("CE/FCC/RoHS")
+        assert product.specs_filled == 8
+        # Remote: shared 7 + presenter 7; empty AIO fields don't count.
+        assert product.specs_total == 14
+        info = asset_service.completeness_for(product, [])
+        assert info["specs_filled"] == 8 and info["specs_total"] == 14
+    detail = client.get(f"/product-assets/{pid}")
+    assert detail.status_code == 200
+    assert "无线控制距离" in detail.text and "8/14" in detail.text
+    api = client.get(f"/api/products/{pid}")
+    assert api.json()["laser_range"] == "Up to 328 ft (100 m)"
+    assert api.json()["warranty"] == "1-year warranty"
+
+
+def test_specs_total_category_aware_denominator():
+    remote = Product(sku="R1", name="R1", category="Remote")
+    assert remote.specs_total == 14  # shared 7 + presenter 7
+    aio = Product(sku="A1", name="A1", category="All-in-One PC")
+    assert aio.specs_total == 12  # shared 7 + AIO 5
+    unknown = Product(sku="U1", name="U1", category="")
+    assert unknown.specs_total == 19  # no signal: both groups
+    # Filling a group makes it count even without a category.
+    unknown.wireless_range = "12 m"
+    assert unknown.specs_total == 14
+    # A stray cross-group value pulls that group in too, so
+    # filled can never exceed total.
+    remote.cpu_options = "Intel N100"
+    assert remote.specs_total == 19
+
+
+def test_migration_presenter_columns_roundtrip(tmp_path, monkeypatch):
+    from alembic import command
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import create_engine, inspect
+
+    db_file = tmp_path / "mig.db"
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
+    cfg = Config("alembic.ini")
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["b8e4f2a6c913"]
+
+    presenter_cols = {
+        "wireless_range", "laser_range", "controls", "power_battery",
+        "connectivity", "warranty", "certifications",
+    }
+    command.upgrade(cfg, "d2f7a91c4b03")
+    engine = create_engine(f"sqlite:///{db_file}")
+    cols = {c["name"] for c in inspect(engine).get_columns("products")}
+    assert not (presenter_cols & cols)
+
+    command.upgrade(cfg, "head")
+    cols = {c["name"] for c in inspect(engine).get_columns("products")}
+    assert presenter_cols <= cols
+
+    command.downgrade(cfg, "d2f7a91c4b03")
+    cols = {c["name"] for c in inspect(engine).get_columns("products")}
+    assert not (presenter_cols & cols)
+
+    command.upgrade(cfg, "head")
+    cols = {c["name"] for c in inspect(engine).get_columns("products")}
+    assert presenter_cols <= cols

@@ -20,7 +20,6 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import Product
-from app.models.product import SPEC_FIELDS
 from app.models.product_asset import (
     TRACKED_CERT_TYPES,
     CertificateType,
@@ -294,7 +293,9 @@ def completeness_for(product: Product, assets: list[ProductAsset],
         "expired": expired,
         "expiring": expiring,
         "specs_filled": product.specs_filled,
-        "specs_total": len(SPEC_FIELDS),
+        # Category/group-aware denominator (see Product.specs_total):
+        # presenters are not penalized for empty AIO fields or vice versa.
+        "specs_total": product.specs_total,
         "wp_bound": product.wp_bound,
     }
 

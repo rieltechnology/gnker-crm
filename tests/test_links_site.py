@@ -145,7 +145,7 @@ def test_create_and_edit_site_via_html_form(client):
     assert len(client.get("/api/links?site=csomall.com").json()) == 1
 
 
-# Migration: single head is d2f7a91c4b03, site column round-trip
+# Migration: single head is b8e4f2a6c913, site column round-trip
 # ---------------------------------------------------------------------------
 
 
@@ -165,7 +165,7 @@ def test_migration_links_site_column_round_trip(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/links-site-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["d2f7a91c4b03"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["b8e4f2a6c913"]
     command.upgrade(cfg, "head")
     cols = {
         c["name"]

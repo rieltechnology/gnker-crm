@@ -421,7 +421,7 @@ def test_migration_single_head_and_roundtrip(tmp_path, monkeypatch):
     db_file = tmp_path / "mig.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
     cfg = Config("alembic.ini")
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["d2f7a91c4b03"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["b8e4f2a6c913"]
 
     command.upgrade(cfg, "c4a91f2e8b73")
     engine = create_engine(f"sqlite:///{db_file}")
@@ -442,3 +442,45 @@ def test_migration_single_head_and_roundtrip(tmp_path, monkeypatch):
     assert "wp_media_id" not in cols
     command.upgrade(cfg, "head")
     assert "wp_sync_log" in inspect(engine).get_table_names()
+
+
+# ---- presenter spec fields in the managed block ----
+
+def test_managed_block_presenter_fields_english_labels(client, uploads):
+    with SessionLocal() as db:
+        product = _product(
+            db,
+            wireless_range="Up to 39 ft (12 m)",
+            laser_range="Up to 328 ft (100 m)",
+            controls="Slide forward/back\nRed laser",
+            power_battery="2 AAA batteries (not included)",
+            connectivity="2.4 GHz USB receiver",
+            warranty="1-year warranty",
+            certifications="CE, FCC and RoHS can be arranged per "
+                           "customer requirement",
+        )
+        block = wp_sync.render_managed_block(product, [])
+    for label in ("Wireless control range", "Laser pointer range",
+                  "Controls", "Power", "Connectivity", "Warranty",
+                  "Certifications"):
+        assert f"<th>{label}</th>" in block, label
+    assert "Up to 39 ft (12 m)" in block
+    assert "Slide forward/back<br>Red laser" in block
+    # Presenter rows render before the commercial MOQ row.
+    assert block.index("Wireless control range") < block.index("<th>MOQ</th>")
+    # Empty AIO fields stay omitted.
+    assert "Display size" not in block and "Processor" not in block
+
+
+def test_managed_block_aio_unchanged_no_presenter_rows(client, uploads):
+    with SessionLocal() as db:
+        product = _product(
+            db, screen_size='23.8"', cpu_options="Intel N100",
+        )
+        block = wp_sync.render_managed_block(product, [])
+    assert "<th>Display size</th>" in block
+    assert "<th>Processor options</th>" in block
+    for label in ("Wireless control range", "Laser pointer range",
+                  "Controls", "Power", "Connectivity", "Warranty",
+                  "Certifications"):
+        assert label not in block, label
