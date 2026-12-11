@@ -25,12 +25,14 @@ from app.models import (
     Quote,
     Company,
 )
+from app.models.product_asset import ProductAsset, ProductAssetType
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_list, paginate_query
 from app.services import gmail as gmail_api
 from app.services import imap_client
 from app.services.auth import current_user_from_request, get_current_user
 from app.services.crypto import decrypt_str, encrypt_str
+from app.services import product_assets as asset_service
 from app.services.mail_send import default_from_account, send_mail
 from app.services.sequence_replies import (
     count_unread_sequence_replies,
@@ -439,6 +441,7 @@ def compose_page(
     account_id: int | None = None,
     reply_to: int | None = None,
     ai: str = "",
+    error: str = "",
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -478,6 +481,14 @@ def compose_page(
             to=to,
             subject=subject,
             quotes=quotes,
+            asset_groups=asset_service.current_asset_groups(
+                db,
+                types=(
+                    ProductAssetType.DATASHEET,
+                    ProductAssetType.CERTIFICATE,
+                ),
+            ),
+            error=error,
             default_from=settings.mail_default_from,
             # ai=1 (from the detail page's "AI 起草回复") auto-drafts the
             # reply on load; the draft lands in the body textarea,
@@ -497,6 +508,7 @@ def send_page(
     body: str = Form(...),
     reply_to: str = Form(""),
     quote_id: str = Form(""),
+    asset_ids: list[str] = Form([]),
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -542,6 +554,38 @@ def send_page(
                 company_website=company_website,
             )
             quote_pdf = (f"quotation-{quote.quote_number}.pdf", pdf_bytes)
+    # Product assets: only current datasheets/certificates may ride
+    # along; a stale selection or missing file aborts the send rather
+    # than silently dropping the attachment the user picked.
+    attachments = []
+    seen_asset_ids = set()
+    for raw_id in asset_ids or []:
+        try:
+            asset_id = int(str(raw_id).strip())
+        except ValueError:
+            return RedirectResponse(
+                url="/mail/compose?error=asset", status_code=303
+            )
+        if asset_id in seen_asset_ids:
+            continue
+        seen_asset_ids.add(asset_id)
+        asset = db.get(ProductAsset, asset_id)
+        if (
+            asset is None
+            or not asset.is_current
+            or asset.asset_type
+            not in (ProductAssetType.DATASHEET, ProductAssetType.CERTIFICATE)
+        ):
+            return RedirectResponse(
+                url="/mail/compose?error=asset", status_code=303
+            )
+        try:
+            data = asset_service.read_asset_bytes(asset)
+        except (ValueError, OSError):
+            return RedirectResponse(
+                url="/mail/compose?error=asset", status_code=303
+            )
+        attachments.append((asset.original_filename, data, asset.mime))
     try:
         sent = send_mail(
             db,
@@ -552,6 +596,7 @@ def send_page(
             body,
             in_reply_to_msg=reply_msg,
             quote_pdf=quote_pdf,
+            attachments=attachments,
         )
     except Exception:
         return RedirectResponse(url="/mail/compose", status_code=303)

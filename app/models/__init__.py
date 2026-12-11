@@ -31,6 +31,11 @@ from app.models.note import Note, NoteType  # noqa: F401
 from app.models.opportunity import Opportunity  # noqa: F401
 from app.models.person import Person  # noqa: F401
 from app.models.product import Product  # noqa: F401
+from app.models.product_asset import (  # noqa: F401
+    CertificateType,
+    ProductAsset,
+    ProductAssetType,
+)
 from app.models.quote import Quote, QuoteLineItem  # noqa: F401
 from app.models.sample import Sample  # noqa: F401
 from app.models.platform_export import (  # noqa: F401
@@ -79,6 +84,9 @@ __all__ = [
     "SalesContract",
     "DocSequence",
     "Product",
+    "ProductAsset",
+    "ProductAssetType",
+    "CertificateType",
     "Note",
     "NoteType",
     "Sample",

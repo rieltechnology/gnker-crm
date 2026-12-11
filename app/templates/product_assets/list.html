@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block title %}产品资料与认证库 · {{ app_name }}{% endblock %}
+{% block page_title %}产品资料与认证库{% endblock %}
+
+{% block content %}
+<section class="card">
+  <form class="toolbar" method="get" action="/product-assets">
+    <input type="text" name="q" value="{{ q }}" placeholder="搜索名称 / SKU…">
+    <select name="category">
+      <option value="">全部分类</option>
+      {% for c in categories %}
+      <option value="{{ c }}" {% if category == c %}selected{% endif %}>{{ c }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="submit">筛选</button>
+  </form>
+  <p class="card-hint">每个型号的结构化参数、Datasheet 与 ISO / CE / FCC / RoHS / UN38.3 证书都在这里维护；空缺显示为待补，不会用猜测值填充。证书过期或 90 天内到期会在这里标红/标黄。</p>
+</section>
+
+<section class="card">
+  {% if products %}
+  <table class="table">
+    <thead>
+      <tr>
+        <th>产品</th><th>官网绑定</th><th>参数</th><th>Datasheet</th>
+        {% for cert in tracked_certs %}<th>{{ cert_labels[cert] }}</th>{% endfor %}
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in products %}
+      {% set c = completeness[p.id] %}
+      <tr>
+        <td><strong>{{ p.name }}</strong><div class="sub mono">{{ p.sku }}{% if p.category %} · {{ p.category }}{% endif %}</div></td>
+        <td>
+          {% if p.wp_page_id or p.wp_slug %}
+          <span class="badge badge-ok">已绑定</span>
+          <div class="sub">{% if p.wp_page_id %}post={{ p.wp_page_id }}{% endif %}{% if p.wp_slug %} · {{ p.wp_slug }}{% endif %}</div>
+          {% else %}<span class="badge badge-warn">未绑定</span>{% endif %}
+        </td>
+        <td>{{ c.specs_filled }}/{{ c.specs_total }}{% if c.specs_filled < c.specs_total %} <span class="sub">待补</span>{% endif %}</td>
+        <td>
+          {% if c.datasheet %}<a href="/product-assets/assets/{{ c.datasheet.id }}/download">当前版{% if c.datasheet.version %} {{ c.datasheet.version }}{% endif %}</a>
+          {% else %}<span class="badge badge-warn">缺</span>{% endif %}
+        </td>
+        {% for cert in tracked_certs %}
+        {% set item = c.certs[cert] %}
+        <td>
+          {% if item.status == "missing" %}<span class="badge badge-warn">缺</span>
+          {% elif item.status == "expired" %}<a class="text-danger" href="/product-assets/assets/{{ item.asset.id }}/download">已过期</a>
+          {% elif item.status == "expiring" %}<a href="/product-assets/assets/{{ item.asset.id }}/download"><span class="badge badge-warn">90天内到期</span></a>
+          {% else %}<a href="/product-assets/assets/{{ item.asset.id }}/download"><span class="badge badge-ok">有效</span></a>{% endif %}
+        </td>
+        {% endfor %}
+        <td><a class="btn-ghost" href="/product-assets/{{ p.id }}">维护</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% include "_pagination.html" %}
+  {% else %}
+  <p class="empty">还没有产品。产品会从官网自动同步到产品库，之后出现在这里。</p>
+  {% endif %}
+</section>
+{% endblock %}

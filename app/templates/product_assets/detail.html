@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+
+{% block title %}{{ product.name }} 资料与认证 · {{ app_name }}{% endblock %}
+{% block page_title %}产品资料与认证{% endblock %}
+
+{% macro expiry_badge(asset) %}
+  {% set status = asset.expiry_status(today) %}
+  {% if status == "expired" %}<span class="badge badge-danger">已过期 {{ -asset.days_to_expiry(today) }} 天</span>
+  {% elif status == "expiring" %}<span class="badge badge-warn">{{ asset.days_to_expiry(today) }} 天后到期</span>
+  {% elif status == "valid" %}<span class="badge badge-ok">有效</span>
+  {% else %}<span class="badge">无有效期</span>{% endif %}
+{% endmacro %}
+
+{% macro asset_table(rows, empty_text) %}
+  {% if rows %}
+  <table class="table">
+    <thead><tr><th>类型</th><th>标题 / 文件</th><th>版本</th><th>签发 / 有效期</th><th>状态</th><th>上传</th><th></th></tr></thead>
+    <tbody>
+      {% for a in rows %}
+      <tr>
+        <td>{{ a.type_label }}</td>
+        <td><strong>{{ a.title }}</strong><div class="sub">{{ a.original_filename }} · {{ "%.1f"|format(a.file_size / 1024) }} KB</div>{% if a.notes %}<div class="sub">{{ a.notes }}</div>{% endif %}</td>
+        <td>{{ a.version or "—" }}</td>
+        <td>{{ a.issued_date or "—" }} / {{ a.expiry_date or "—" }}</td>
+        <td>{{ expiry_badge(a) }}{% if not a.is_current %} <span class="badge">历史版</span>{% endif %}</td>
+        <td>{{ a.created_at | shanghai('%Y-%m-%d') if a.created_at else "—" }}{% if a.uploader %}<div class="sub">{{ a.uploader.display_name or a.uploader.email }}</div>{% endif %}</td>
+        <td><a class="btn-ghost" href="/product-assets/assets/{{ a.id }}/download">下载</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">{{ empty_text }}</p>
+  {% endif %}
+{% endmacro %}
+
+{% block content %}
+<section class="card">
+  <div class="detail-head">
+    <h1>{{ product.name }}</h1>
+    <span class="mono">{{ product.sku }}</span>
+    {% if product.category %}<span class="badge">{{ product.category }}</span>{% endif %}
+    <span class="spacer" style="flex:1"></span>
+    <a class="btn" href="/product-assets">返回列表</a>
+    <a class="btn" href="/products/{{ product.id }}/edit">编辑产品库</a>
+  </div>
+  {% if error %}<div class="alert" style="margin-top:12px">{{ error }}</div>{% endif %}
+  {% if saved %}<div class="alert alert-info" style="margin-top:12px">已保存。</div>{% endif %}
+  <p class="card-hint">
+    参数 {{ completeness.specs_filled }}/{{ completeness.specs_total }} 已填 ·
+    Datasheet {% if completeness.datasheet %}已有当前版{% else %}缺{% endif %} ·
+    证书 {{ completeness.certs_present }}/{{ completeness.certs_total }} 已有
+    {% if completeness.expired %} · <span class="text-danger">{{ completeness.expired|length }} 份已过期</span>{% endif %}
+    {% if completeness.expiring %} · {{ completeness.expiring|length }} 份 90 天内到期{% endif %}
+  </p>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>官网绑定与结构化参数</h2><span class="card-hint">空着就是待定；选项类字段一行一个选项</span></div>
+  <form method="post" action="/product-assets/{{ product.id }}/specs">
+    <div class="form-grid">
+      <div class="field">
+        <label>官网页面 ID（post）</label>
+        <input type="number" name="wp_page_id" min="1" value="{{ product.wp_page_id if product.wp_page_id is not none else '' }}" placeholder="如 77">
+      </div>
+      <div class="field">
+        <label>官网 Slug</label>
+        <input type="text" name="wp_slug" value="{{ product.wp_slug }}" placeholder="如 k400">
+        <span class="hint">同步时会从官网产品卡链接自动补空缺；这里改过的值不会被同步覆盖。</span>
+      </div>
+      {% for attr, label, kind in spec_fields %}
+      <div class="field{% if kind == 'textarea' %} full{% endif %}">
+        <label>{{ label }}</label>
+        {% if kind == 'textarea' %}
+        <textarea name="{{ attr }}" placeholder="待定（空着即可）；一行一个选项">{{ product[attr] }}</textarea>
+        {% elif kind == 'number' %}
+        <input type="number" name="{{ attr }}" min="0" value="{{ product[attr] if product[attr] is not none else '' }}" placeholder="待定">
+        {% else %}
+        <input type="text" name="{{ attr }}" value="{{ product[attr] }}" placeholder="待定">
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存参数</button>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>当前资料</h2><span class="card-hint">报价和写邮件时调用的就是这些当前版</span></div>
+  {{ asset_table(current_assets, "还没有当前版资料。用下面的表单上传第一份 Datasheet 或证书。") }}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>上传新版资料</h2><span class="card-hint">同组旧版会自动转入历史；PDF / 图片扫描件，最大 20MB</span></div>
+  <form method="post" action="/product-assets/{{ product.id }}/assets" enctype="multipart/form-data">
+    <div class="form-grid">
+      <div class="field full">
+        <label>文件 <span class="req">*</span></label>
+        <input type="file" name="file" required accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.bmp,.tif,.tiff">
+      </div>
+      <div class="field">
+        <label>资料类型</label>
+        <select name="asset_type" id="asset-type">
+          <option value="datasheet">Datasheet</option>
+          <option value="certificate">证书</option>
+          <option value="other">其他资料</option>
+        </select>
+      </div>
+      <div class="field" id="cert-type-field">
+        <label>证书类型</label>
+        <select name="cert_type">
+          <option value="">— 选证书时必填 —</option>
+          {% for cert in tracked_certs %}<option value="{{ cert.value }}">{{ cert_labels[cert] }}</option>{% endfor %}
+          <option value="other">其他证书</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>标题</label>
+        <input type="text" name="title" placeholder="留空用文件名">
+      </div>
+      <div class="field">
+        <label>版本号</label>
+        <input type="text" name="version" placeholder="如 v2.1 / 2026-12">
+      </div>
+      <div class="field">
+        <label>签发日期</label>
+        <input type="date" name="issued_date">
+      </div>
+      <div class="field">
+        <label>有效期至</label>
+        <input type="date" name="expiry_date">
+      </div>
+      <div class="field full">
+        <label>备注</label>
+        <textarea name="notes" placeholder="如证书编号、适用型号范围"></textarea>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">上传</button>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>历史版本</h2><span class="card-hint">被新版替代的旧文件仍可下载</span></div>
+  {{ asset_table(history_assets, "还没有历史版本。") }}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var type = document.getElementById("asset-type");
+  var field = document.getElementById("cert-type-field");
+  if (!type || !field) return;
+  function sync() { field.style.display = type.value === "certificate" ? "" : "none"; }
+  type.addEventListener("change", sync);
+  sync();
+})();
+</script>
+{% endblock %}

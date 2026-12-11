@@ -28,6 +28,7 @@ from app.services.quote_options import (
     SHIPPING_METHODS,
     validate_trade_fields,
 )
+from app.services import product_assets as asset_service
 from app.services.quote_pdf import build_quote_pdf
 
 router = APIRouter(tags=["quotes"])
@@ -107,7 +108,22 @@ def _opp_map(db: Session):
     return opps, companies
 
 
-def _form_ctx(request, *, quote=None, opportunities=None, companies=None,
+def _quote_asset_groups(db, quote=None):
+    """Current datasheets/certificates for the quote form/detail.
+
+    Edit/detail: only products already on the quote. New quote: every
+    product that has current assets, so the salesperson can grab them
+    while filling the form.
+    """
+    if db is None:
+        return []
+    if quote is not None:
+        product_ids = sorted({line.product_id for line in quote.lines if line.product_id})
+        return asset_service.current_asset_groups(db, product_ids)
+    return asset_service.current_asset_groups(db)
+
+
+def _form_ctx(request, *, db=None, quote=None, opportunities=None, companies=None,
               products=None, preselect_opportunity="", error=""):
     """Template context for the quote form: the usual page context
     plus the trade-field option lists and the guidance sections."""
@@ -128,10 +144,12 @@ def _form_ctx(request, *, quote=None, opportunities=None, companies=None,
         loading_ports=LOADING_PORTS,
         destination_ports=DESTINATION_PORTS,
         guide_sections=QUOTE_GUIDE_SECTIONS,
+        quote_asset_groups=_quote_asset_groups(db, quote),
+        asset_today=date.today(),
     )
 
 
-def _form_error(request, *, quote=None, opportunities=None, companies=None,
+def _form_error(request, *, db=None, quote=None, opportunities=None, companies=None,
                 products=None, preselect_opportunity="", error=""):
     """Re-render the quote form with an error (HTTP 400), for the
     duplicate-number and invalid-option cases."""
@@ -140,6 +158,7 @@ def _form_error(request, *, quote=None, opportunities=None, companies=None,
         "quotes/form.html",
         _form_ctx(
             request,
+            db=db,
             quote=quote,
             opportunities=opportunities,
             companies=companies,
@@ -314,6 +333,7 @@ def new_page(
         "quotes/form.html",
         _form_ctx(
             request,
+            db=db,
             quote=None,
             opportunities=opps,
             companies=companies,
@@ -361,6 +381,7 @@ async def create_page(
         products = db.query(Product).order_by(Product.name.asc()).all()
         return _form_error(
             request,
+            db=db,
             opportunities=opps,
             companies=companies,
             products=products,
@@ -379,6 +400,7 @@ async def create_page(
         products = db.query(Product).order_by(Product.name.asc()).all()
         return _form_error(
             request,
+            db=db,
             opportunities=opps,
             companies=companies,
             products=products,
@@ -448,6 +470,8 @@ def detail_page(request: Request, quote_id: int, db: Session = Depends(get_db)):
             today=date.today().isoformat(),
             proforma_invoices=docs["proforma_invoices"],
             sales_contracts=docs["sales_contracts"],
+            quote_asset_groups=_quote_asset_groups(db, quote),
+            asset_today=date.today(),
         ),
     )
 
@@ -507,6 +531,7 @@ def edit_page(request: Request, quote_id: int, db: Session = Depends(get_db)):
         "quotes/form.html",
         _form_ctx(
             request,
+            db=db,
             quote=quote,
             opportunities=opps,
             companies=companies,
@@ -569,6 +594,7 @@ async def update_page(
         products = db.query(Product).order_by(Product.name.asc()).all()
         return _form_error(
             request,
+            db=db,
             quote=quote,
             opportunities=opps,
             companies=companies,

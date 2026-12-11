@@ -32,7 +32,7 @@
         <td>{{ p.category or "—" }}</td>
         <td>{{ p.spec or "—" }}</td>
         <td>{% if p.default_price is not none %}{{ money(p.default_price, p.currency) }} / {{ p.unit }}{% else %}—{% endif %}</td>
-        <td><a class="btn-ghost" href="/products/{{ p.id }}/edit">编辑</a></td>
+        <td><a class="btn-ghost" href="/product-assets/{{ p.id }}">资料与认证</a> <a class="btn-ghost" href="/products/{{ p.id }}/edit">编辑</a></td>
       </tr>
       {% endfor %}
     </tbody>

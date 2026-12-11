@@ -6,6 +6,7 @@
 {% block content %}
 <section class="card form-card">
   <div class="card-head"><h2>{% if reply_msg %}回复邮件{% else %}写邮件{% endif %}</h2></div>
+  {% if error == "asset" %}<div class="alert">所选产品资料已不是当前版或文件缺失，邮件未发送。请重新选择当前版 Datasheet / 证书。</div>{% endif %}
   <p class="text-muted">签名（{{ company_name }}、电话、邮箱）会在发送时自动附加在正文后面，回复时放在引用原文之前。</p>
   <form method="post" action="/mail/send">
     {% if reply_msg %}<input type="hidden" name="reply_to" value="{{ reply_msg.id }}">{% endif %}
@@ -46,6 +47,30 @@
         {% endif %}
       </div>
       <div class="field full">
+        <label>附产品资料（可选，当前版 Datasheet / 证书）</label>
+        {% if asset_groups %}
+        <select id="asset-product">
+          <option value="">— 先选产品 —</option>
+          {% for group in asset_groups %}
+          <option value="{{ group.product.id }}">{{ group.product.name }}（{{ group.product.sku }}）</option>
+          {% endfor %}
+        </select>
+        {% for group in asset_groups %}
+        <div class="asset-group" data-product-id="{{ group.product.id }}" style="display:none; margin-top:8px">
+          {% for a in group.assets %}
+          <label style="display:block; font-weight:400">
+            <input type="checkbox" name="asset_ids" value="{{ a.id }}">
+            {{ a.type_label }} · {{ a.title }}{% if a.version %} · {{ a.version }}{% endif %}{% if a.expiry_date %} · 有效期至 {{ a.expiry_date }}{% endif %}
+          </label>
+          {% endfor %}
+        </div>
+        {% endfor %}
+        <span class="hint">勾选后随邮件真实附件发出；只列当前版，历史版不会误发。</span>
+        {% else %}
+        <span class="hint">还没有当前版 Datasheet / 证书。先到<a href="/product-assets">产品资料与认证库</a>上传。</span>
+        {% endif %}
+      </div>
+      <div class="field full">
         <label>附报价单（可选）</label>
         <select name="quote_id">
           <option value="">不附报价单</option>
@@ -66,6 +91,23 @@
 {% block scripts %}
 <script src="{{ static_url('js/agnes.js') }}"></script>
 <script>
+(function () {
+  var picker = document.getElementById("asset-product");
+  if (picker) {
+    picker.addEventListener("change", function () {
+      document.querySelectorAll(".asset-group").forEach(function (group) {
+        var show = group.getAttribute("data-product-id") === picker.value;
+        group.style.display = show ? "" : "none";
+        if (!show) {
+          group.querySelectorAll('input[type="checkbox"]').forEach(function (box) {
+            box.checked = false;
+          });
+        }
+      });
+    });
+  }
+})();
+
 (function () {
   {% if reply_msg %}
   var btn = document.getElementById("ai-draft-btn");

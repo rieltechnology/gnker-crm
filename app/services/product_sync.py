@@ -20,6 +20,9 @@ first <p> after the <h3> is the one-line description.
 
 Rules:
 - upsert by SKU: update name/category/spec when changed, else no-op;
+- the card link's last path segment becomes wp_slug on insert and
+  fills an empty wp_slug on update (a slug edited in the CRM is
+  never overwritten); specs/binding IDs are CRM-maintained only;
 - never delete rows the site no longer lists (quotes may reference
   them) — a removed product simply stops being updated;
 - if the fetch parses zero products, raise and change nothing: a
@@ -78,11 +81,15 @@ class _CardParser(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attrs_d = dict(attrs)
         if tag == "article" and "product-card" in (attrs_d.get("class") or ""):
-            self._card = {"meta": "", "title": "", "desc": ""}
+            self._card = {"meta": "", "title": "", "desc": "", "href": ""}
             self._meta_spans = []
             return
         if self._card is None:
             return
+        if tag == "a" and not self._card.get("href"):
+            href = (attrs_d.get("href") or "").strip()
+            if href:
+                self._card["href"] = href
         if tag == "div" and attrs_d.get("class") == "product-meta":
             self._in_meta = True
             return
@@ -155,12 +162,15 @@ def parse_listing_page(slug: str, html: str) -> list[dict]:
         sku = _sku(name)
         if not sku:
             continue
+        href = (card.get("href") or "").strip().strip("/")
+        wp_slug = href.rsplit("/", 1)[-1] if href else ""
         rows.append(
             {
                 "sku": sku,
                 "name": name,
                 "category": CATEGORIES.get(slug, ""),
                 "spec": (card.get("desc") or title or "").strip(),
+                "wp_slug": wp_slug,
             }
         )
     return rows
@@ -216,6 +226,7 @@ def sync_products(db, fetch=None) -> dict:
                     spec=item["spec"],
                     unit="pc",
                     currency="USD",
+                    wp_slug=(item.get("wp_slug") or "").strip(),
                     # No public price on the site; filled in the CRM
                     # or at quote time. Never default to a guess.
                     default_price=None,
@@ -228,6 +239,12 @@ def sync_products(db, fetch=None) -> dict:
             if getattr(row, field) != item[field]:
                 setattr(row, field, item[field])
                 changed = True
+        # Fill an empty website slug from the card link; an edited
+        # slug (and wp_page_id / specs) is the user's own master data.
+        slug = (item.get("wp_slug") or "").strip()
+        if slug and not (row.wp_slug or "").strip():
+            row.wp_slug = slug
+            changed = True
         # default_price / notes / unit are the user's own data in the
         # CRM — the site has no prices, so the sync never touches them.
         if changed:

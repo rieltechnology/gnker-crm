@@ -31,6 +31,7 @@ def build_mime(
     references: str = "",
     quote_pdf: tuple[str, bytes] | None = None,
     quoted_original: str = "",
+    attachments: list[tuple[str, bytes, str]] | None = None,
 ) -> EmailMessage:
     """Build the outgoing message. Signature is always appended; in a
     reply it goes before the quoted original."""
@@ -65,6 +66,14 @@ def build_mime(
             subtype="pdf",
             filename=filename,
         )
+    for filename, data, mime in attachments or []:
+        maintype, _, subtype = (mime or "application/octet-stream").partition("/")
+        msg.add_attachment(
+            data,
+            maintype=maintype or "application",
+            subtype=subtype or "octet-stream",
+            filename=filename,
+        )
     return msg
 
 
@@ -78,6 +87,7 @@ def send_mail(
     body_html: str | None = None,
     in_reply_to_msg: Message | None = None,
     quote_pdf: tuple[str, bytes] | None = None,
+    attachments: list[tuple[str, bytes, str]] | None = None,
 ) -> Message:
     """Send and store the outgoing copy. Raises on provider failure."""
     in_reply_to = ""
@@ -104,7 +114,16 @@ def send_mail(
         references=references,
         quote_pdf=quote_pdf,
         quoted_original=quoted_original,
+        attachments=attachments,
     )
+    attachment_meta = (
+        [{"filename": quote_pdf[0], "size": len(quote_pdf[1]),
+          "content_type": "application/pdf"}]
+        if quote_pdf else []
+    ) + [
+        {"filename": filename, "size": len(data), "content_type": mime}
+        for filename, data, mime in attachments or []
+    ]
     if account.provider == MailProvider.GMAIL:
         creds = get_credentials(account)
         access = _gmail_access_token(db, account, creds)
@@ -150,6 +169,7 @@ def send_mail(
             existing.is_read = True
             existing.is_deleted = False
             existing.thread_id = thread_id
+            existing.attachments_json = json.dumps(attachment_meta)
             db.add(existing)
             db.commit()
             db.refresh(existing)
@@ -171,11 +191,7 @@ def send_mail(
         message_id_header=mime["Message-ID"] or "",
         in_reply_to=in_reply_to[:255],
         references_header=references[:2000],
-        attachments_json=json.dumps(
-            [{"filename": quote_pdf[0], "size": len(quote_pdf[1]), "content_type": "application/pdf"}]
-            if quote_pdf
-            else []
-        ),
+        attachments_json=json.dumps(attachment_meta),
     )
     db.add(outgoing)
     db.commit()

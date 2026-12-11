@@ -11,7 +11,9 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Product
 from app.rendering import templates
-from app.routers.common import page_ctx, parse_decimal
+from app.models.product import SPEC_FIELDS
+from app.routers.common import page_ctx, parse_decimal, parse_int
+from app.services.product_assets import delete_product_asset_files
 
 router = APIRouter(tags=["products"])
 
@@ -27,8 +29,30 @@ def _serialize(p: Product) -> dict:
         "default_price": float(p.default_price) if p.default_price is not None else None,
         "currency": p.currency,
         "notes": p.notes,
+        "wp_page_id": p.wp_page_id,
+        "wp_slug": p.wp_slug,
+        **{attr: getattr(p, attr) for attr, _label, _kind in SPEC_FIELDS},
         "created_at": p.created_at.isoformat() if p.created_at else None,
     }
+
+
+def _apply_master_data(product: Product, payload: dict) -> None:
+    """Optional website binding + structured specs from an API payload."""
+    if "wp_page_id" in payload:
+        product.wp_page_id = parse_int(str(payload.get("wp_page_id") or ""))
+    if "wp_slug" in payload:
+        product.wp_slug = (payload.get("wp_slug") or "").strip().strip("/")[:255]
+    for attr, _label, kind in SPEC_FIELDS:
+        if attr not in payload:
+            continue
+        if attr == "moq":
+            product.moq = parse_int(str(payload.get("moq") or ""))
+        else:
+            value = str(payload.get(attr) or "").strip()
+            if kind != "textarea":
+                length = getattr(Product.__table__.c[attr].type, "length", None)
+                value = value[: length or 255]
+            setattr(product, attr, value)
 
 
 def _apply_filters(db: Session, q: str | None, category: str | None):
@@ -155,6 +179,7 @@ def update_page(
 def delete_page(product_id: int, db: Session = Depends(get_db)):
     product = db.get(Product, product_id)
     if product is not None:
+        delete_product_asset_files(product)
         db.delete(product)
         db.commit()
     return RedirectResponse(url="/products", status_code=303)
@@ -197,6 +222,7 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
         currency=(payload.get("currency") or "USD").strip().upper()[:3],
         notes=(payload.get("notes") or "").strip(),
     )
+    _apply_master_data(product, payload)
     db.add(product)
     db.commit()
     db.refresh(product)
@@ -224,6 +250,7 @@ def api_update(product_id: int, payload: dict, db: Session = Depends(get_db)):
         product.currency = (payload["currency"] or "USD").strip().upper()[:3]
     if "notes" in payload:
         product.notes = (payload["notes"] or "").strip()
+    _apply_master_data(product, payload)
     db.commit()
     return _serialize(product)
 
@@ -233,6 +260,7 @@ def api_delete(product_id: int, db: Session = Depends(get_db)):
     product = db.get(Product, product_id)
     if product is None:
         raise HTTPException(status_code=404, detail="not found")
+    delete_product_asset_files(product)
     db.delete(product)
     db.commit()
     return {"deleted": product_id}
