@@ -24,7 +24,7 @@
         <td>{{ a.issued_date or "—" }} / {{ a.expiry_date or "—" }}</td>
         <td>{{ expiry_badge(a) }}{% if not a.is_current %} <span class="badge">历史版</span>{% endif %}</td>
         <td>{{ a.created_at | shanghai('%Y-%m-%d') if a.created_at else "—" }}{% if a.uploader %}<div class="sub">{{ a.uploader.display_name or a.uploader.email }}</div>{% endif %}</td>
-        <td><a class="btn-ghost" href="/product-assets/assets/{{ a.id }}/download">下载</a></td>
+        <td><a class="btn-ghost" href="/product-assets/assets/{{ a.id }}/download">下载</a>{% if a.wp_media_url %}<div class="sub"><a href="{{ a.wp_media_url }}" target="_blank" rel="noopener">官网媒体 #{{ a.wp_media_id }}</a></div>{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -46,6 +46,8 @@
   </div>
   {% if error %}<div class="alert" style="margin-top:12px">{{ error }}</div>{% endif %}
   {% if saved %}<div class="alert alert-info" style="margin-top:12px">已保存。</div>{% endif %}
+  {% if sync_result == "success" %}<div class="alert alert-info" style="margin-top:12px">已发布到官网，详见下方同步日志。</div>{% endif %}
+  {% if sync_result == "failed" %}<div class="alert" style="margin-top:12px">同步失败，原因见下方同步日志，可重试。</div>{% endif %}
   <p class="card-hint">
     参数 {{ completeness.specs_filled }}/{{ completeness.specs_total }} 已填 ·
     Datasheet {% if completeness.datasheet %}已有当前版{% else %}缺{% endif %} ·
@@ -141,6 +143,50 @@
       <button class="btn btn-primary" type="submit">上传</button>
     </div>
   </form>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>发布到官网（WordPress 同步）</h2><span class="card-hint">只同步英文页的受管区块，手写文案不动；翻译页后续单独处理</span></div>
+  {% if not product.wp_page_id %}
+  <p class="text-muted">还没绑定官网页面 ID，先在上方填好再同步。</p>
+  {% elif not wp_configured %}
+  <p class="text-muted">WordPress 连接未配置完整，管理员先到<a href="/settings/wordpress">「WordPress 同步设置」</a>填站点、用户名和 Application Password。</p>
+  {% endif %}
+  {% if current_user and current_user.is_admin %}
+  <div class="form-actions" style="justify-content:flex-start;gap:8px">
+    <a class="btn" href="/product-assets/{{ product.id }}/wp-preview">预览差异</a>
+    <form method="post" action="/product-assets/{{ product.id }}/wp-publish"
+          onsubmit="return confirm('确认发布到官网英文页？只更新受管区块，手写文案不动。')">
+      <button class="btn btn-primary" type="submit">一键发布到官网</button>
+    </form>
+  </div>
+  {% else %}
+  <p class="text-muted">发布到官网需要管理员操作。</p>
+  {% endif %}
+  {% if sync_logs %}
+  <table class="table" style="margin-top:12px">
+    <thead><tr><th>时间</th><th>操作</th><th>状态</th><th>详情</th><th></th></tr></thead>
+    <tbody>
+      {% for log in sync_logs %}
+      <tr>
+        <td>{{ log.created_at | shanghai('%Y-%m-%d %H:%M') if log.created_at else "—" }}</td>
+        <td>{{ log.action }}</td>
+        <td>{% if log.status == "success" %}<span class="badge badge-ok">成功</span>{% else %}<span class="badge badge-danger">失败</span>{% endif %}</td>
+        <td>{{ log.detail }}{% if log.user %}<div class="sub">{{ log.user.display_name or log.user.email }}</div>{% endif %}</td>
+        <td>
+          {% if log.is_failed and current_user and current_user.is_admin %}
+          <form method="post" action="/product-assets/{{ product.id }}/wp-sync-log/{{ log.id }}/retry">
+            <button class="btn-ghost" type="submit">重试</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有同步记录。</p>
+  {% endif %}
 </section>
 
 <section class="card">

@@ -91,6 +91,18 @@ ACQUISITION_SETTING_KEYS = (
     "candidate_enrichment_max_per_run",
 )
 
+# WordPress connection for the product-assets sync (Phase 2),
+# managed on /settings/wordpress (admin only). Site URL and username
+# are plain values; the Application Password is stored Fernet-
+# encrypted (app/services/crypto.py, same mechanism as mail-account
+# credentials) under wp_app_password, shown masked, and an empty
+# submit keeps the stored value. Read by app/services/wp_sync.py.
+WP_SETTING_KEYS = (
+    "wp_site_url",
+    "wp_username",
+    "wp_app_password",
+)
+
 SEARCH_KEY_LABELS = {
     "serper_api_key": "Serper 主 key",
     "serper_api_key_2": "Serper 备用 key",

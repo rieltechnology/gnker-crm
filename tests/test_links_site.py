@@ -145,12 +145,12 @@ def test_create_and_edit_site_via_html_form(client):
     assert len(client.get("/api/links?site=csomall.com").json()) == 1
 
 
-# Migration: single head is c4a91f2e8b73, site column round-trip
+# Migration: single head is d2f7a91c4b03, site column round-trip
 # ---------------------------------------------------------------------------
 
 
 def test_migration_links_site_column_round_trip(tmp_path, monkeypatch):
-    """The c4a91f2e8b73 migration: upgrade to head, single head, and a
+    """The d2f7a91c4b03 migration: upgrade to head, single head, and a
     downgrade/upgrade round trip on a throwaway SQLite file. The data
     step is covered by the same upgrade on a seeded DB in the manual
     verification (48 CSOMALL / 3 GNKER); here the round trip only
@@ -165,7 +165,7 @@ def test_migration_links_site_column_round_trip(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/links-site-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["c4a91f2e8b73"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["d2f7a91c4b03"]
     command.upgrade(cfg, "head")
     cols = {
         c["name"]

@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+
+{% block title %}{{ product.name }} 官网同步预览 · {{ app_name }}{% endblock %}
+{% block page_title %}官网同步预览{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="detail-head">
+    <h1>{{ product.name }}</h1>
+    <span class="mono">{{ product.sku }}</span>
+    <span class="spacer" style="flex:1"></span>
+    <a class="btn" href="/product-assets/{{ product.id }}">返回资料页</a>
+  </div>
+  {% if error %}
+  <div class="alert" style="margin-top:12px">{{ error }}</div>
+  {% elif preview %}
+  <p class="card-hint">
+    官网页面 {{ product.wp_page_id }}{% if preview.page.title %}「{{ preview.page.title }}」{% endif %}
+    {% if preview.page.link %} · <a href="{{ preview.page.link }}" target="_blank" rel="noopener">打开官网页</a>{% endif %}
+    · 只同步英文页，翻译页不受影响
+  </p>
+  {% if preview.unchanged %}
+  <div class="alert alert-info">受管区块与官网现状一致，发布不会改动页面内容{% if preview.pending_uploads %}（但仍会上传 {{ preview.pending_uploads|length }} 份新资料）{% endif %}。</div>
+  {% elif not preview.has_block %}
+  <div class="alert alert-info">官网页还没有受管区块，发布时会在页面末尾追加；手写文案保持不动。</div>
+  {% endif %}
+  {% if preview.pending_uploads %}
+  <p class="text-muted">发布时会先上传 {{ preview.pending_uploads|length }} 份资料到媒体库，下载链接随之生成（预览里显示为占位说明）。</p>
+  {% endif %}
+  {% if preview.skipped_expired %}
+  <div class="alert">以下证书已过期，不会上官网：{% for a in preview.skipped_expired %}{{ a.title }}{% if not loop.last %}；{% endif %}{% endfor %}</div>
+  {% endif %}
+  {% endif %}
+</section>
+
+{% if preview %}
+<section class="card">
+  <div class="card-head"><h2>差异（diff）</h2></div>
+  {% if preview.diff %}
+  <pre class="mono" style="white-space:pre-wrap;overflow-x:auto">{{ preview.diff }}</pre>
+  {% else %}
+  <p class="empty">无差异。</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>当前官网受管区块</h2></div>
+  {% if preview.current_block %}
+  <pre class="mono" style="white-space:pre-wrap;overflow-x:auto">{{ preview.current_block }}</pre>
+  {% else %}
+  <p class="empty">（还没有）</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>拟发布受管区块</h2></div>
+  <pre class="mono" style="white-space:pre-wrap;overflow-x:auto">{{ preview.proposed_block }}</pre>
+  <form method="post" action="/product-assets/{{ product.id }}/wp-publish" style="margin-top:12px"
+        onsubmit="return confirm('确认发布到官网英文页？只更新受管区块，手写文案不动。')">
+    <button class="btn btn-primary" type="submit">一键发布到官网</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

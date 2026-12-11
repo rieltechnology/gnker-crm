@@ -109,6 +109,15 @@ class ProductAsset(Base):
         ForeignKey("product_assets.id"), nullable=True
     )
     notes: Mapped[str] = mapped_column(Text, default="")
+    # WordPress media-library binding (Phase 2 sync). Set once this
+    # exact version has been uploaded; re-syncs reuse it instead of
+    # duplicating media. A new version is a new row, so it uploads
+    # fresh media.
+    wp_media_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    wp_media_url: Mapped[str] = mapped_column(String(1000), default="")
+    wp_synced_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True
+    )
     uploaded_by: Mapped[int | None] = mapped_column(
         ForeignKey("users.id"), nullable=True
     )

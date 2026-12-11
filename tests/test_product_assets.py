@@ -434,7 +434,7 @@ def test_migration_single_head_backfill_and_roundtrip(tmp_path, monkeypatch):
     db_file = tmp_path / "mig.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
     cfg = Config("alembic.ini")
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["c4a91f2e8b73"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["d2f7a91c4b03"]
 
     # Start from the previous head and seed the known models.
     command.upgrade(cfg, "7f85bab6e70c")

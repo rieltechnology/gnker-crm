@@ -34,12 +34,13 @@ from app.models.product_asset import (
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_query, parse_date, parse_int
 from app.services import product_assets as asset_service
-from app.services.auth import get_current_user
+from app.services import wp_sync
+from app.services.auth import get_admin_user, get_current_user
 
 router = APIRouter(tags=["product-assets"])
 
 
-def _detail_ctx(request, db, product, error="", saved=False):
+def _detail_ctx(request, db, product, error="", saved=False, sync_result=""):
     assets = asset_service.assets_for_product(db, product.id)
     return page_ctx(
         request,
@@ -55,6 +56,9 @@ def _detail_ctx(request, db, product, error="", saved=False):
         today=date.today(),
         error=error,
         saved=saved,
+        sync_result=sync_result,
+        wp_configured=wp_sync.get_config(db).configured,
+        sync_logs=wp_sync.recent_logs(db, product.id),
     )
 
 
@@ -104,6 +108,7 @@ def detail_page(
     request: Request,
     product_id: int,
     saved: str = "",
+    sync: str = "",
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -113,7 +118,9 @@ def detail_page(
     return templates.TemplateResponse(
         request,
         "product_assets/detail.html",
-        _detail_ctx(request, db, product, saved=(saved == "1")),
+        _detail_ctx(
+            request, db, product, saved=(saved == "1"), sync_result=sync
+        ),
     )
 
 
@@ -245,4 +252,69 @@ def download_asset(
         media_type=asset.mime or "application/octet-stream",
         filename=asset.original_filename,
         content_disposition_type="attachment",
+    )
+
+
+# ---- WordPress sync (Phase 2, admin only) ----
+
+@router.get("/product-assets/{product_id}/wp-preview")
+def wp_preview_page(
+    request: Request,
+    product_id: int,
+    db: Session = Depends(get_db),
+    _admin=Depends(get_admin_user),
+):
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="not found")
+    preview, error = None, ""
+    try:
+        preview = wp_sync.build_preview(db, product)
+    except wp_sync.WpSyncError as exc:
+        error = str(exc)
+    return templates.TemplateResponse(
+        request,
+        "product_assets/wp_preview.html",
+        page_ctx(
+            request, "product_assets",
+            product=product, preview=preview, error=error,
+        ),
+    )
+
+
+@router.post("/product-assets/{product_id}/wp-publish")
+def wp_publish(
+    product_id: int,
+    db: Session = Depends(get_db),
+    admin=Depends(get_admin_user),
+):
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="not found")
+    log = wp_sync.publish_product(db, product, user_id=admin.id)
+    return RedirectResponse(
+        url=f"/product-assets/{product.id}?sync={log.status}",
+        status_code=303,
+    )
+
+
+@router.post("/product-assets/{product_id}/wp-sync-log/{log_id}/retry")
+def wp_retry(
+    product_id: int,
+    log_id: int,
+    db: Session = Depends(get_db),
+    admin=Depends(get_admin_user),
+):
+    product = db.get(Product, product_id)
+    if product is None:
+        raise HTTPException(status_code=404, detail="not found")
+    try:
+        log = wp_sync.retry_log(db, log_id, user_id=admin.id)
+    except wp_sync.WpSyncError:
+        return RedirectResponse(
+            url=f"/product-assets/{product.id}?sync=failed", status_code=303
+        )
+    return RedirectResponse(
+        url=f"/product-assets/{product.id}?sync={log.status}",
+        status_code=303,
     )

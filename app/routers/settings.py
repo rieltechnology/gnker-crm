@@ -782,3 +782,65 @@ async def acquisition_reset_template(
             db.add(row)
             db.commit()
     return RedirectResponse(url="/settings/acquisition?saved=1", status_code=303)
+
+
+# ---- WordPress connection (product-assets sync, admin only) ----
+
+def _wordpress_ctx(request, db, saved=False, error="", test_result=None):
+    from app.services import wp_sync
+
+    return page_ctx(
+        request, "wordpress_settings",
+        config=wp_sync.get_config(db),
+        masked_password=wp_sync.masked_password(db),
+        saved=saved, error=error, test_result=test_result,
+    )
+
+
+@router.get("/settings/wordpress")
+def wordpress_settings_page(
+    request: Request,
+    saved: str = "",
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    return templates.TemplateResponse(
+        request, "settings/wordpress.html",
+        _wordpress_ctx(request, db, saved=(saved == "1")),
+    )
+
+
+@router.post("/settings/wordpress")
+def wordpress_settings_save(
+    request: Request,
+    wp_site_url: str = Form(""),
+    wp_username: str = Form(""),
+    wp_app_password: str = Form(""),
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    from app.services import wp_sync
+
+    try:
+        wp_sync.save_config(db, wp_site_url, wp_username, wp_app_password)
+    except wp_sync.WpSyncError as exc:
+        return templates.TemplateResponse(
+            request, "settings/wordpress.html",
+            _wordpress_ctx(request, db, error=str(exc)),
+            status_code=400,
+        )
+    return RedirectResponse(url="/settings/wordpress?saved=1", status_code=303)
+
+
+@router.post("/settings/wordpress/test")
+def wordpress_settings_test(
+    request: Request,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    from app.services import wp_sync
+
+    return templates.TemplateResponse(
+        request, "settings/wordpress.html",
+        _wordpress_ctx(request, db, test_result=wp_sync.test_connection(db)),
+    )

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}WordPress 同步设置 · {{ app_name }}{% endblock %}
+{% block page_title %}WordPress 同步设置{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>gnker.com 连接</h2></div>
+  <p class="text-muted">
+    产品资料库的「发布到官网」通过 WordPress REST API 同步：资料文件上传到媒体库，
+    参数与下载链接写进产品页的受管区块（手写文案不动）。只同步英文页，翻译页后续单独处理。
+  </p>
+  <p class="text-muted">
+    Application Password 在 WordPress 后台「用户 → 个人资料 → 应用程序密码」里创建，
+    不是登录密码。它加密存储、只显示后 4 位；输入框留空 = 保持原值。
+  </p>
+  {% if saved %}<div class="alert">已保存。</div>{% endif %}
+  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  {% if test_result %}
+    {% if test_result.ok %}<div class="alert alert-info">{{ test_result.detail }}</div>
+    {% else %}<div class="alert">{{ test_result.detail }}</div>{% endif %}
+  {% endif %}
+  <form method="post" action="/settings/wordpress">
+    <div class="form-grid">
+      <div class="field">
+        <label>站点 URL</label>
+        <input type="url" name="wp_site_url" value="{{ config.site_url }}" placeholder="https://www.gnker.com">
+      </div>
+      <div class="field">
+        <label>WordPress 用户名</label>
+        <input type="text" name="wp_username" value="{{ config.username }}" autocomplete="off" placeholder="如 sales@gnker.com">
+      </div>
+      <div class="field">
+        <label>Application Password {% if masked_password %}（已设置：{{ masked_password }}）{% else %}（未设置）{% endif %}</label>
+        <input type="password" name="wp_app_password" autocomplete="off" placeholder="{{ masked_password or '未设置' }}">
+        <span class="hint">留空保持不变；填新值才覆盖。</span>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存</button>
+    </div>
+  </form>
+  <form method="post" action="/settings/wordpress/test" style="margin-top:12px">
+    <button class="btn" type="submit">测试连接</button>
+    <span class="hint">用已保存的凭据请求 /wp-json/wp/v2/users/me，不写任何数据。</span>
+  </form>
+</section>
+{% endblock %}
