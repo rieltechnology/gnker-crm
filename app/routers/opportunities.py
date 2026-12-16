@@ -12,6 +12,11 @@ from app.database import get_db
 from app.models import Company, Opportunity, Person, Task
 from app.models.opportunity import OpportunityStage
 from app.rendering import templates
+from app.services.pipeline import (
+    create_quote_for_opportunity,
+    create_sample_for_opportunity,
+    ensure_stuck_followup_tasks,
+)
 from app.routers.common import (
     page_ctx,
     paginate_query,
@@ -93,6 +98,11 @@ def list_page(
 
 @router.get("/opportunities/board")
 def board_page(request: Request, db: Session = Depends(get_db)):
+    # Stuck deals become follow-up tasks (idempotent; see pipeline.py).
+    try:
+        ensure_stuck_followup_tasks(db)
+    except Exception:
+        db.rollback()
     opportunities = db.query(Opportunity).order_by(Opportunity.id.desc()).all()
     companies = db.query(Company).order_by(Company.name.asc()).all()
     company_map = {c.id: c.name for c in companies}
@@ -285,6 +295,30 @@ def move_stage_page(
     if format == "json":
         return JSONResponse({"ok": True, "stage": opp.stage.value})
     return RedirectResponse(url=f"/opportunities/{opp_id}", status_code=303)
+
+
+@router.post("/opportunities/{opp_id}/quote")
+def one_click_quote_page(opp_id: int, db: Session = Depends(get_db)):
+    """一键生成报价：create a quote prefilled from the opportunity,
+    advance the stage to 报价已发 when still before it, and land on
+    the quote edit page to fill in lines and prices."""
+    opp = db.get(Opportunity, opp_id)
+    if opp is None:
+        return RedirectResponse(url="/opportunities", status_code=303)
+    quote = create_quote_for_opportunity(db, opp)
+    return RedirectResponse(url=f"/quotes/{quote.id}/edit", status_code=303)
+
+
+@router.post("/opportunities/{opp_id}/sample")
+def one_click_sample_page(opp_id: int, db: Session = Depends(get_db)):
+    """一键生成样品：create a sample linked to the opportunity,
+    advance the stage to 样品已发 when still before it, and land on
+    the sample edit page to fill in product and tracking."""
+    opp = db.get(Opportunity, opp_id)
+    if opp is None:
+        return RedirectResponse(url="/opportunities", status_code=303)
+    sample = create_sample_for_opportunity(db, opp)
+    return RedirectResponse(url=f"/samples/{sample.id}/edit", status_code=303)
 
 
 # ---- JSON API ----
