@@ -17,6 +17,14 @@ so a re-run never duplicates tasks.
   CREATE_RECORD task. The gnker-crm equivalent watches the quote/sample
   records themselves, because creating a quote or shipping a sample does
   not move the opportunity stage in this app.)
+- quote-expiry (daily): a quote whose valid_until falls within the
+  next 3 days (or lapsed within the last 7) on a still-open deal gets
+  a chase task due today; extending the validity or closing the deal
+  retires it.
+- sample-feedback (daily): a sample shipped 10+ days ago with no
+  feedback recorded gets a chase task; recording feedback (or closing
+  the deal) retires it. Distinct from the +3-day follow-up above:
+  that one asks "did it arrive", this one asks "what did they say".
 """
 
 from datetime import date, datetime, timedelta
@@ -38,6 +46,13 @@ from app.services.pipeline import STALE_TASK_MARKER, ensure_stuck_followup_tasks
 
 STALE_MARKER = STALE_TASK_MARKER
 FOLLOWUP_MARKER = "[workflow:quote-sample-followup]"
+EXPIRY_MARKER = "[workflow:quote-expiry]"
+FEEDBACK_MARKER = "[workflow:sample-feedback]"
+
+EXPIRY_WARN_DAYS = 3
+EXPIRY_GRACE_DAYS = 7
+FEEDBACK_AFTER_DAYS = 10
+FEEDBACK_WINDOW_DAYS = 90
 
 DEFINITIONS = [
     {
@@ -51,6 +66,18 @@ DEFINITIONS = [
         "name": "报价/样品已发自动跟进任务",
         "description": "报价发出或样品寄出后，自动建一个 3 天后到期的跟进任务（已有未完成同类任务的不重复建）。",
         "interval_hours": 1,
+    },
+    {
+        "key": "quote-expiry",
+        "name": "报价到期提醒",
+        "description": "每天检查一次：报价有效期在 3 天内到期（或刚过期 7 天内）且商机未成交/丢单的，自动建一个当天到期的催办任务；延长有效期或商机关闭后任务自动完成。",
+        "interval_hours": 24,
+    },
+    {
+        "key": "sample-feedback",
+        "name": "样品反馈追踪",
+        "description": "每天检查一次：样品寄出满 10 天仍未记录客户反馈的，自动建一个追踪任务；填了反馈或商机关闭后任务自动完成。",
+        "interval_hours": 24,
     },
 ]
 
@@ -203,9 +230,149 @@ def run_quote_sample_followup(db: Session, now: datetime | None = None) -> int:
     return created
 
 
+def _retire_marker_tasks(
+    db: Session, related_type: str, marker: str, valid_ids: set[int]
+) -> int:
+    """Complete open marker tasks whose record left the rule's scope
+    (condition cleared, deal closed, or record deleted)."""
+    retired = 0
+    tasks = (
+        db.query(Task)
+        .filter(
+            Task.status == TaskStatus.OPEN,
+            Task.related_type == related_type,
+            Task.notes.like(f"%{marker}%"),
+        )
+        .all()
+    )
+    for task in tasks:
+        if task.related_id not in valid_ids:
+            task.status = TaskStatus.DONE
+            retired += 1
+    return retired
+
+
+def _deal_open(opp: Opportunity | None) -> bool:
+    return opp is None or opp.stage not in (
+        OpportunityStage.WON,
+        OpportunityStage.LOST,
+    )
+
+
+def run_quote_expiry(db: Session, now: datetime | None = None) -> int:
+    """One pass of the quote-expiry rule. Returns tasks created.
+
+    A quote is in scope while its valid_until is within
+    [today - EXPIRY_GRACE_DAYS, today + EXPIRY_WARN_DAYS] and its
+    deal is still open (or it has no deal). Leaving the window —
+    validity extended, deal won/lost, quote deleted — retires the
+    chase task on the next pass.
+    """
+    now = now or datetime.utcnow()
+    today = now.date()
+    window_start = today - timedelta(days=EXPIRY_GRACE_DAYS)
+    window_end = today + timedelta(days=EXPIRY_WARN_DAYS)
+    created = 0
+    in_scope: set[int] = set()
+    for quote in (
+        db.query(Quote)
+        .filter(Quote.valid_until.isnot(None))
+        .filter(Quote.valid_until >= window_start)
+        .filter(Quote.valid_until <= window_end)
+        .order_by(Quote.id.asc())
+        .all()
+    ):
+        opp = quote.opportunity
+        if not _deal_open(opp):
+            continue
+        in_scope.add(quote.id)
+        if _has_open_task(db, "quote", quote.id, EXPIRY_MARKER):
+            continue
+        company = opp.company.name if opp and opp.company else ""
+        expired = quote.valid_until < today
+        title = (
+            f"报价已过期：{quote.quote_number}（{quote.valid_until.isoformat()}）"
+            if expired
+            else f"报价即将到期：{quote.quote_number}（{quote.valid_until.isoformat()}）"
+        )
+        _create_task(
+            db,
+            title=title,
+            due=today,
+            related_type="quote",
+            related_id=quote.id,
+            marker=EXPIRY_MARKER,
+            detail=(
+                f"报价 {quote.quote_number}{f'（{company}）' if company else ''}"
+                f"有效期至 {quote.valid_until.isoformat()}，"
+                + ("已过期，尽快确认客户意向或重新报价。" if expired else "即将到期，尽快跟进客户确认。")
+            ),
+        )
+        created += 1
+    retired = _retire_marker_tasks(db, "quote", EXPIRY_MARKER, in_scope)
+    if created or retired:
+        db.commit()
+    return created
+
+
+def run_sample_feedback(db: Session, now: datetime | None = None) -> int:
+    """One pass of the sample-feedback rule. Returns tasks created.
+
+    A sample is in scope while it was shipped between
+    FEEDBACK_AFTER_DAYS and FEEDBACK_WINDOW_DAYS ago, has no feedback
+    recorded, and its deal is still open. Recording feedback (or the
+    deal closing) retires the chase task on the next pass.
+    """
+    now = now or datetime.utcnow()
+    today = now.date()
+    shipped_before = today - timedelta(days=FEEDBACK_AFTER_DAYS)
+    shipped_after = today - timedelta(days=FEEDBACK_WINDOW_DAYS)
+    created = 0
+    in_scope: set[int] = set()
+    for sample in (
+        db.query(Sample)
+        .filter(Sample.shipped_date.isnot(None))
+        .filter(Sample.shipped_date <= shipped_before)
+        .filter(Sample.shipped_date >= shipped_after)
+        .order_by(Sample.id.asc())
+        .all()
+    ):
+        if (sample.feedback or "").strip():
+            continue
+        opp = sample.opportunity
+        if not _deal_open(opp):
+            continue
+        in_scope.add(sample.id)
+        if _has_open_task(db, "sample", sample.id, FEEDBACK_MARKER):
+            continue
+        company = opp.company.name if opp and opp.company else ""
+        days = (today - sample.shipped_date).days
+        name = sample.product_name.strip() or f"样品 #{sample.id}"
+        _create_task(
+            db,
+            title=f"追踪样品反馈：{name}",
+            due=today,
+            related_type="sample",
+            related_id=sample.id,
+            marker=FEEDBACK_MARKER,
+            detail=(
+                f"样品 {name}{f'（{company}）' if company else ''}"
+                f"已于 {sample.shipped_date.isoformat()} 寄出（{days} 天），"
+                "仍未记录客户反馈，追踪一下测试结果。"
+            ),
+        )
+        created += 1
+    retired = _retire_marker_tasks(db, "sample", FEEDBACK_MARKER, in_scope)
+    if created or retired:
+        db.commit()
+    return created
+
+
 _HANDLERS = {
     "stale-opportunity-7d": run_stale_opportunity,
     "quote-sample-followup": run_quote_sample_followup,
+    "quote-expiry": run_quote_expiry,
+    "sample-feedback": run_sample_feedback,
 }
 
 

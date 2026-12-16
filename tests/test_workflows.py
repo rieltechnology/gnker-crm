@@ -196,8 +196,10 @@ def test_run_workflows_respects_interval_and_enabled(db):
     assert {w.key for w, _ in ran} == {
         "stale-opportunity-7d",
         "quote-sample-followup",
+        "quote-expiry",
+        "sample-feedback",
     }
-    # Second call immediately: both intervals (24h / 1h) block re-runs.
+    # Second call immediately: all intervals (24h / 1h) block re-runs.
     assert workflow_service.run_workflows(db) == []
     # Disabling one workflow removes it from the dispatcher.
     stale = db.query(Workflow).filter(
