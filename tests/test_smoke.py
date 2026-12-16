@@ -11,6 +11,20 @@ def test_health_returns_ok(client):
     assert resp.json()["status"] == "ok"
 
 
+def test_responses_carry_noindex_header(client):
+    # The private CRM must stay out of search indexes: /login was
+    # crawled and flagged as duplicate content in GSC (2026-12-16).
+    for path in ("/health", "/login", "/dashboard"):
+        resp = client.get(path)
+        assert resp.headers.get("x-robots-tag") == "noindex, nofollow", path
+
+
+def test_robots_txt_disallows_all(client):
+    resp = client.get("/robots.txt")
+    assert resp.status_code == 200
+    assert "Disallow: /" in resp.text
+
+
 def test_config_loads_with_neutral_defaults(client):
     assert settings.database_url
     assert settings.company_name

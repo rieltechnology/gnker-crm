@@ -16,7 +16,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -63,7 +63,7 @@ app = FastAPI(title=app_settings.app_name)
 
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
-PUBLIC_PATHS = {"/login", "/setup", "/health", "/auth/google/callback",
+PUBLIC_PATHS = {"/login", "/setup", "/health", "/robots.txt", "/auth/google/callback",
                  "/auth/google/ga4/callback", "/auth/google/gsc/callback",
                  "/api/sourcing/collect", "/api/collect/ping",
                  "/api/inquiries", "/api/whatsapp/webhook",
@@ -145,6 +145,32 @@ app.add_middleware(
     allow_methods=["POST", "OPTIONS"],
     allow_headers=["Content-Type", "X-Api-Token"],
 )
+
+
+class NoIndexMiddleware(BaseHTTPMiddleware):
+    """Keep the private CRM out of search indexes.
+
+    The login page was crawled and flagged as duplicate content in
+    Google Search Console (2026-12-16): /login and /login?next=/
+    served identical 200s with no robots controls. The whole app is
+    private, so every response carries X-Robots-Tag: noindex and
+    /robots.txt disallows all crawling.
+    """
+
+    async def dispatch(self, request, call_next):
+        response = await call_next(request)
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        return response
+
+
+# Added last so it runs outermost and stamps every response,
+# including auth redirects and CORS preflights.
+app.add_middleware(NoIndexMiddleware)
+
+
+@app.get("/robots.txt", include_in_schema=False)
+async def robots_txt():
+    return PlainTextResponse("User-agent: *\nDisallow: /\n")
 
 app.include_router(auth.router)
 app.include_router(dashboard_api.router)
