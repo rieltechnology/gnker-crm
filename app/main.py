@@ -56,6 +56,7 @@ from app.routers import (
 )
 from app.services.auth import current_user_from_request
 from app.services.sequence_replies import count_unread_sequence_replies
+from app.services.pipeline import pipeline_overview
 from app.services.warmup_mail import count_non_warmup_unread
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -222,6 +223,23 @@ def index():
 
 @app.get("/dashboard")
 def dashboard_page(request: Request):
+    # Pipeline overview strip: what sits at each stage of the line
+    # (获客 → 触达 → 询盘 → 报价 → 样品 → 成交) and what is stuck.
+    # Best-effort: the KPI cards below load from the API either way.
+    pipeline = {"stages": [], "stuck": [], "stuck_total": 0}
+    db = SessionLocal()
+    try:
+        pipeline = pipeline_overview(
+            db,
+            mail_unread=getattr(request.state, "mail_unread_total", 0),
+            replies_unread=getattr(
+                request.state, "sequence_replies_unread_total", 0
+            ),
+        )
+    except Exception:
+        pass
+    finally:
+        db.close()
     return templates.TemplateResponse(
         request,
         "dashboard.html",
@@ -230,5 +248,6 @@ def dashboard_page(request: Request):
             "app_name": app_settings.app_name,
             "active": "dashboard",
             "current_user": getattr(request.state, "user", None),
+            "pipeline": pipeline,
         },
     )
