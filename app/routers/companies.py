@@ -171,10 +171,84 @@ def _company_mail_events(db: Session, company: Company) -> list[dict]:
             break
     return events
 
+
+def _phone_digits(value: str) -> str:
+    import re
+
+    return re.sub(r"\D", "", value or "")
+
+
+def _company_whatsapp_events(db: Session, company: Company) -> list[dict]:
+    """WhatsApp timeline events for a company, newest first (max 30).
+
+    A message belongs to the company when intake linked it
+    (company_id / person_id), or its wa_id matches a contact's
+    phone number by digit suffix (wa_id carries the country code,
+    stored phone numbers often do not).
+    """
+    from sqlalchemy import or_
+
+    from app.models import WhatsappMessage
+    from app.models.mail import MessageDirection
+
+    person_ids = [p.id for p in company.people]
+    conditions = [WhatsappMessage.company_id == company.id]
+    if person_ids:
+        conditions.append(WhatsappMessage.person_id.in_(person_ids))
+    phone_suffixes = []
+    for person in company.people:
+        digits = _phone_digits(person.phone)
+        if len(digits) >= 9:
+            phone_suffixes.append(digits[-9:])
+            conditions.append(WhatsappMessage.wa_id.like(f"%{digits[-9:]}"))
+    messages = (
+        db.query(WhatsappMessage)
+        .filter(or_(*conditions))
+        .order_by(
+            WhatsappMessage.received_at.desc().nulls_last(),
+            WhatsappMessage.id.desc(),
+        )
+        .limit(60)
+        .all()
+    )
+    events = []
+    seen: set[int] = set()
+    for msg in messages:
+        if msg.id in seen:
+            continue
+        linked = msg.company_id == company.id or (
+            msg.person_id is not None and msg.person_id in person_ids
+        )
+        if not linked:
+            wa_digits = _phone_digits(msg.wa_id)
+            if not any(wa_digits.endswith(suffix) for suffix in phone_suffixes):
+                continue
+        seen.add(msg.id)
+        incoming = msg.direction == MessageDirection.INCOMING
+        label = (msg.body_text or "").strip()
+        if len(label) > 80:
+            label = label[:80] + "…"
+        if not label:
+            label = f"[{msg.msg_type}]"
+        who = msg.customer_name or msg.wa_id
+        events.append(
+            {
+                "when": msg.received_at or msg.created_at,
+                "kind": "WhatsApp",
+                "label": label,
+                "detail": f"{'收到' if incoming else '发出'} · {who}",
+                "url": f"/whatsapp/{msg.account_id}/{msg.wa_id}",
+            }
+        )
+        if len(events) >= 30:
+            break
+    return events
+
 def _timeline(db: Session, company: Company, opportunities, quotes, samples):
     """One chronological feed for a company: notes + opportunities +
     quotes + samples + tasks + mail (sync-matched, contact-email, and
-    company-domain matches; warmup excluded)."""
+    company-domain matches; warmup excluded) + WhatsApp (intake-linked
+    or phone-matched)."""
     events = []
     opp_ids = [o.id for o in opportunities]
 
@@ -265,6 +339,7 @@ def _timeline(db: Session, company: Company, opportunities, quotes, samples):
     # by contact email or company domain for mail the sync matcher
     # missed. Warmup mail never appears on a customer timeline.
     events.extend(_company_mail_events(db, company))
+    events.extend(_company_whatsapp_events(db, company))
     events.sort(key=lambda e: e["when"] or datetime.min, reverse=True)
     return events
 
