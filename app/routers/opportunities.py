@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Company, Opportunity, Person, Task
-from app.models.opportunity import OpportunityStage
+from app.models.opportunity import OPPORTUNITY_SOURCES, OpportunityStage
 from app.rendering import templates
 from app.services.pipeline import (
     create_quote_for_opportunity,
@@ -41,6 +41,7 @@ def _serialize(o: Opportunity) -> dict:
         "amount": float(o.amount) if o.amount is not None else None,
         "currency": o.currency,
         "probability": o.probability,
+        "source": o.source,
         "expected_close_date": (
             o.expected_close_date.isoformat() if o.expected_close_date else None
         ),
@@ -140,6 +141,7 @@ def new_page(
             companies=companies,
             people=people,
             stages=STAGES,
+            sources=OPPORTUNITY_SOURCES,
             preselect_company=company_id or "",
         ),
     )
@@ -155,6 +157,7 @@ def create_page(
     currency: str = Form("USD"),
     probability: str = Form(""),
     expected_close_date: str = Form(""),
+    source: str = Form(""),
     notes: str = Form(""),
     db: Session = Depends(get_db),
 ):
@@ -171,6 +174,7 @@ def create_page(
         currency=(currency or "USD").strip().upper()[:3],
         probability=parse_int(probability, 0) or 0,
         expected_close_date=parse_date(expected_close_date),
+        source=source.strip()[:50],
         notes=notes.strip(),
     )
     db.add(opp)
@@ -223,6 +227,7 @@ def edit_page(request: Request, opp_id: int, db: Session = Depends(get_db)):
             companies=companies,
             people=people,
             stages=STAGES,
+            sources=OPPORTUNITY_SOURCES,
             preselect_company=opp.company_id,
         ),
     )
@@ -239,6 +244,7 @@ def update_page(
     currency: str = Form("USD"),
     probability: str = Form(""),
     expected_close_date: str = Form(""),
+    source: str = Form(""),
     notes: str = Form(""),
     db: Session = Depends(get_db),
 ):
@@ -257,6 +263,7 @@ def update_page(
     opp.currency = (currency or "USD").strip().upper()[:3]
     opp.probability = parse_int(probability, 0) or 0
     opp.expected_close_date = parse_date(expected_close_date)
+    opp.source = source.strip()[:50]
     opp.notes = notes.strip()
     db.commit()
     return RedirectResponse(url=f"/opportunities/{opp.id}", status_code=303)
@@ -362,6 +369,7 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
         currency=(payload.get("currency") or "USD").strip().upper()[:3],
         probability=parse_int(payload.get("probability"), 0) or 0,
         expected_close_date=parse_date(payload.get("expected_close_date")),
+        source=(payload.get("source") or "").strip()[:50],
         notes=(payload.get("notes") or "").strip(),
     )
     db.add(opp)
@@ -394,6 +402,8 @@ def api_update(opp_id: int, payload: dict, db: Session = Depends(get_db)):
         opp.probability = parse_int(payload.get("probability"), 0) or 0
     if "expected_close_date" in payload:
         opp.expected_close_date = parse_date(payload.get("expected_close_date"))
+    if "source" in payload:
+        opp.source = (payload["source"] or "").strip()[:50]
     if "notes" in payload:
         opp.notes = (payload["notes"] or "").strip()
     db.commit()

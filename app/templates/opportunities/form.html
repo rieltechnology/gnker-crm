@@ -53,6 +53,18 @@
         <label>成交概率（%）</label>
         <input type="number" min="0" max="100" name="probability" value="{{ opportunity.probability if opportunity else '' }}">
       </div>
+      <div class="field">
+        <label>来源渠道</label>
+        <select name="source">
+          <option value="">— 未标注 —</option>
+          {% for s in sources %}
+          <option value="{{ s }}" {% if opportunity and opportunity.source == s %}selected{% endif %}>{{ s }}</option>
+          {% endfor %}
+          {% if opportunity and opportunity.source and opportunity.source not in sources %}
+          <option value="{{ opportunity.source }}" selected>{{ opportunity.source }}</option>
+          {% endif %}
+        </select>
+      </div>
       <div class="field full">
         <label>跟进备注</label>
         <textarea name="notes">{{ opportunity.notes if opportunity else '' }}</textarea>

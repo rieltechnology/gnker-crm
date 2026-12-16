@@ -21,6 +21,19 @@ class OpportunityStage(str, enum.Enum):
     LOST = "丢单"
 
 
+# Suggested source values for the opportunity form. The column stays
+# free text so a one-off channel never needs a migration.
+OPPORTUNITY_SOURCES = [
+    "网站询盘",
+    "TradeKey",
+    "开发信",
+    "B2B平台",
+    "展会",
+    "转介绍",
+    "其他",
+]
+
+
 class Opportunity(Base):
     __tablename__ = "opportunities"
     __table_args__ = (
@@ -40,6 +53,9 @@ class Opportunity(Base):
     amount: Mapped[float | None] = mapped_column(Numeric(14, 2))
     currency: Mapped[str] = mapped_column(String(3), default="USD")
     probability: Mapped[int] = mapped_column(default=0)
+    # Where the deal came from （网站询盘 / TradeKey / 开发信 / ...).
+    # Free text capped by the form's option list; "" = not recorded.
+    source: Mapped[str] = mapped_column(String(50), default="")
     expected_close_date: Mapped[date | None] = mapped_column(Date)
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

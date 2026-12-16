@@ -116,8 +116,31 @@ def _funnel_data(db: Session) -> dict:
         for currency, amount in stage_data["amounts"].items():
             open_total[currency] = open_total.get(currency, 0.0) + amount
 
+    # Channel funnel: where deals come from and how each channel
+    # converts. "" (not recorded) groups under 未标注.
+    by_source_map: dict[str, dict] = {}
+    for opp in db.query(Opportunity).all():
+        key = (opp.source or "").strip() or "未标注"
+        row = by_source_map.setdefault(
+            key, {"source": key, "total": 0, "open": 0, "won": 0, "lost": 0}
+        )
+        row["total"] += 1
+        if opp.stage == OpportunityStage.WON:
+            row["won"] += 1
+        elif opp.stage == OpportunityStage.LOST:
+            row["lost"] += 1
+        else:
+            row["open"] += 1
+    by_source = sorted(
+        by_source_map.values(), key=lambda r: (-r["total"], r["source"])
+    )
+    for row in by_source:
+        closed = row["won"] + row["lost"]
+        row["win_rate"] = (row["won"] / closed * 100) if closed else None
+
     return {
         "by_stage": by_stage,
+        "by_source": by_source,
         "win_rate": win_rate,
         "won": won,
         "lost": lost,

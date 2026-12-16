@@ -7,7 +7,7 @@
 <section class="card">
   <div class="detail-head">
     <h1>{{ opportunity.title }}</h1>
-    <span class="stage-pill">{{ opportunity.stage.value }}</span>
+    <span class="stage-pill">{{ opportunity.stage.value }}</span>{% if opportunity.source %}<span class="badge">来源：{{ opportunity.source }}</span>{% endif %}
     <span class="spacer" style="flex:1"></span>
     <a class="btn" href="/opportunities/{{ opportunity.id }}/edit">编辑</a>
     <form method="post" action="/opportunities/{{ opportunity.id }}/delete" onsubmit="return confirm('确定删除这个商机吗？名下的报价和样品也会一起删除。')">

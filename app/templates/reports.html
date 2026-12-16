@@ -46,6 +46,29 @@
   </table>
 </section>
 
+<section class="card">
+  <div class="card-head"><h2>渠道漏斗</h2><span class="card-hint">商机按来源渠道统计，胜率 = 成交 /（成交 + 丢单）</span></div>
+  {% if funnel.by_source %}
+  <table class="table">
+    <thead><tr><th>来源渠道</th><th>商机总数</th><th>进行中</th><th>成交</th><th>丢单</th><th>胜率</th></tr></thead>
+    <tbody>
+      {% for r in funnel.by_source %}
+      <tr>
+        <td><strong>{{ r.source }}</strong></td>
+        <td>{{ r.total }}</td>
+        <td>{{ r.open }}</td>
+        <td>{{ r.won }}</td>
+        <td>{{ r.lost }}</td>
+        <td>{% if r.win_rate is not none %}{{ "%.0f"|format(r.win_rate) }}%{% else %}—{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">暂无商机数据。</p>
+  {% endif %}
+</section>
+
 <section class="grid-2">
   <div class="card">
     <div class="card-head"><h2>新增商机</h2><span class="card-hint">近 12 个月</span></div>
