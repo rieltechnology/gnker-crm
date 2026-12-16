@@ -56,7 +56,7 @@ from app.routers import (
 )
 from app.services.auth import current_user_from_request
 from app.services.sequence_replies import count_unread_sequence_replies
-from app.services.pipeline import pipeline_overview
+from app.services.pipeline import ensure_stuck_followup_tasks, pipeline_overview
 from app.services.warmup_mail import count_non_warmup_unread
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -229,6 +229,8 @@ def dashboard_page(request: Request):
     pipeline = {"stages": [], "stuck": [], "stuck_total": 0}
     db = SessionLocal()
     try:
+        # Stuck deals become follow-up tasks before the strip counts.
+        ensure_stuck_followup_tasks(db)
         pipeline = pipeline_overview(
             db,
             mail_unread=getattr(request.state, "mail_unread_total", 0),
