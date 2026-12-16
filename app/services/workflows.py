@@ -30,7 +30,13 @@ from app.models.task import TaskStatus
 STALE_DAYS = 7
 FOLLOWUP_DAYS = 3
 
-STALE_MARKER = "[workflow:stale-opportunity]"
+# The stale-deal task rule lives in app/services/pipeline.py
+# (ensure_stuck_followup_tasks), shared with the dashboard/board
+# hook so the two paths dedupe against each other and tasks retire
+# when the deal moves. The marker string is defined there.
+from app.services.pipeline import STALE_TASK_MARKER, ensure_stuck_followup_tasks
+
+STALE_MARKER = STALE_TASK_MARKER
 FOLLOWUP_MARKER = "[workflow:quote-sample-followup]"
 
 DEFINITIONS = [
@@ -123,26 +129,13 @@ def _create_task(
 
 
 def run_stale_opportunity(db: Session, now: datetime | None = None) -> int:
-    """One pass of the 7-day rule. Returns tasks created."""
-    now = now or datetime.utcnow()
-    created = 0
-    for opp in stale_opportunities(db, now):
-        if _has_open_task(db, "opportunity", opp.id, STALE_MARKER):
-            continue
-        company = opp.company.name if opp.company else ""
-        _create_task(
-            db,
-            title=f"跟进商机：{opp.title}（7 天未更新）",
-            due=now.date(),
-            related_type="opportunity",
-            related_id=opp.id,
-            marker=STALE_MARKER,
-            detail=f"商机「{opp.title}」{f'（{company}）' if company else ''}超过 7 天未更新，自动提醒跟进。",
-        )
-        created += 1
-    if created:
-        db.commit()
-    return created
+    """One pass of the 7-day rule. Returns tasks created.
+
+    Delegates to pipeline.ensure_stuck_followup_tasks, which also
+    retires tasks whose deal moved or closed and sweeps orphans —
+    the workflow and the dashboard hook share one implementation.
+    """
+    return ensure_stuck_followup_tasks(db, now=now)["created"]
 
 
 def run_quote_sample_followup(db: Session, now: datetime | None = None) -> int:

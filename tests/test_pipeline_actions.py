@@ -179,3 +179,72 @@ def test_dashboard_creates_stuck_task(client):
     assert len(tasks) == 1
     assert tasks[0].status == TaskStatus.OPEN
     db.close()
+
+
+def test_workflow_stuck_task_dedupes_and_retires():
+    """The daily workflow and the dashboard hook share one rule:
+    a workflow-created stuck task blocks a duplicate, and retires
+    when the deal closes."""
+    from app.services import workflows as workflow_service
+    from app.services.pipeline import STALE_TASK_MARKER
+
+    db = SessionLocal()
+    company = _company(db)
+    opp = _opp(db, company, "工作流卡住询盘", OpportunityStage.INQUIRY, 20)
+
+    # Workflow creates the task (marker in notes, workflow title).
+    assert workflow_service.run_stale_opportunity(db) == 1
+    # Dashboard hook must not create a second one.
+    assert ensure_stuck_followup_tasks(db) == {"created": 0, "completed": 0}
+    tasks = db.query(Task).filter(Task.related_id == opp.id).all()
+    assert len(tasks) == 1
+    assert STALE_TASK_MARKER in tasks[0].notes
+
+    # Deal closes: the workflow task retires on the next pass.
+    opp.stage = OpportunityStage.LOST
+    db.commit()
+    assert ensure_stuck_followup_tasks(db) == {"created": 0, "completed": 1}
+    db.refresh(tasks[0])
+    assert tasks[0].status == TaskStatus.DONE
+    db.close()
+
+
+def test_ensure_task_carries_workflow_marker():
+    """A task created by the dashboard hook is visible to the
+    workflow's marker dedupe, so the daily run adds nothing."""
+    from app.services import workflows as workflow_service
+    from app.services.pipeline import STALE_TASK_MARKER
+
+    db = SessionLocal()
+    company = _company(db)
+    opp = _opp(db, company, "首页卡住询盘2", OpportunityStage.INQUIRY, 20)
+
+    assert ensure_stuck_followup_tasks(db) == {"created": 1, "completed": 0}
+    task = db.query(Task).filter(Task.related_id == opp.id).first()
+    assert STALE_TASK_MARKER in task.notes
+    assert workflow_service.run_stale_opportunity(db) == 0
+    db.close()
+
+
+def test_orphan_tasks_retire_when_record_deleted():
+    """Follow-ups for deleted quotes/opportunities complete
+    themselves instead of lingering forever."""
+    db = SessionLocal()
+    company = _company(db)
+    opp = _opp(db, company, "将被删的询盘", OpportunityStage.INQUIRY, 0)
+    quote = create_quote_for_opportunity(db, opp)
+    db.add(Task(title="跟进报价 Q-x", status=TaskStatus.OPEN,
+                related_type="quote", related_id=quote.id))
+    db.add(Task(title="手工跟进", status=TaskStatus.OPEN,
+                related_type="opportunity", related_id=opp.id))
+    db.commit()
+
+    db.delete(quote)
+    db.delete(opp)
+    db.commit()
+
+    result = ensure_stuck_followup_tasks(db)
+    assert result["completed"] == 2
+    remaining = db.query(Task).filter(Task.status == TaskStatus.OPEN).all()
+    assert remaining == []
+    db.close()
