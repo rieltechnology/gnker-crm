@@ -3,7 +3,7 @@
 import enum
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, Enum, ForeignKey, Numeric, String, Text
+from sqlalchemy import Date, DateTime, Enum, ForeignKey, Index, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -23,10 +23,14 @@ class OpportunityStage(str, enum.Enum):
 
 class Opportunity(Base):
     __tablename__ = "opportunities"
+    __table_args__ = (
+        # Stuck-deal scans filter open stages by updated_at.
+        Index("ix_opportunities_stage_updated", "stage", "updated_at"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     company_id: Mapped[int] = mapped_column(
-        ForeignKey("companies.id"), nullable=False
+        ForeignKey("companies.id"), nullable=False, index=True
     )
     person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"))
     title: Mapped[str] = mapped_column(String(255), nullable=False)

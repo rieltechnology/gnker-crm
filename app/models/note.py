@@ -30,11 +30,11 @@ class Note(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     company_id: Mapped[int] = mapped_column(
-        ForeignKey("companies.id"), nullable=False
+        ForeignKey("companies.id"), nullable=False, index=True
     )
     person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"))
     opportunity_id: Mapped[int | None] = mapped_column(
-        ForeignKey("opportunities.id")
+        ForeignKey("opportunities.id"), index=True
     )
     type: Mapped[NoteType] = mapped_column(
         Enum(NoteType), default=NoteType.NOTE, nullable=False

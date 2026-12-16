@@ -248,3 +248,17 @@ def test_orphan_tasks_retire_when_record_deleted():
     remaining = db.query(Task).filter(Task.status == TaskStatus.OPEN).all()
     assert remaining == []
     db.close()
+
+
+def test_deleted_stuck_opp_task_counted_once():
+    """A stuck-task whose opportunity is deleted matches both the
+    retire rule and the orphan sweep; it must complete exactly once
+    in the reported count (sessions run with autoflush off)."""
+    db = SessionLocal()
+    company = _company(db)
+    opp = _opp(db, company, "卡住后被删", OpportunityStage.INQUIRY, 20)
+    assert ensure_stuck_followup_tasks(db) == {"created": 1, "completed": 0}
+    db.delete(opp)
+    db.commit()
+    assert ensure_stuck_followup_tasks(db) == {"created": 0, "completed": 1}
+    db.close()

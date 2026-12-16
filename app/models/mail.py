@@ -10,6 +10,7 @@ import enum
 from datetime import datetime
 
 from sqlalchemy import (
+    Index,
     Boolean,
     DateTime,
     Enum,
@@ -62,6 +63,11 @@ class Message(Base):
     __tablename__ = "messages"
     __table_args__ = (
         UniqueConstraint("account_id", "provider_id", name="uq_message_account_provider"),
+        # Inbox/folder listings and unread badges filter by account,
+        # folder, and deletion flag; threads group by thread_id.
+        Index("ix_messages_account_folder", "account_id", "folder", "is_deleted"),
+        Index("ix_messages_thread", "thread_id"),
+        Index("ix_messages_received", "received_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
