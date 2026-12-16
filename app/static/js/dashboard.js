@@ -200,11 +200,14 @@
     }).join("");
   }
 
-  function renderTasks(list) {
+  function renderTasks(list, total) {
     var body = document.getElementById("tasks-body");
     var count = document.getElementById("tasks-count");
     if (!body) return;
-    if (count) count.textContent = list.length ? list.length + " 条" : "";
+    // The card shows the 8 most urgent tasks; the count is the real
+    // open total from the KPI payload, not the slice length.
+    var totalCount = (total === null || total === undefined) ? list.length : total;
+    if (count) count.textContent = totalCount ? "共 " + totalCount + " 条" : "";
     if (list.length === 0) {
       body.innerHTML = '<tr><td colspan="2" class="empty">暂无数据</td></tr>';
       return;
@@ -297,7 +300,7 @@
       renderDonut("stageChart", data.pipeline_by_stage || {}, STAGE_COLORS);
       renderDonut("linksChart", data.links_by_status || {}, LINK_COLORS);
       renderRecent(data.recent_opportunities || []);
-      renderTasks(data.upcoming_tasks || []);
+      renderTasks(data.upcoming_tasks || [], kpis.tasks_open);
       renderExpiring(data.expiring_quotes || []);
     })
     .catch(function () {

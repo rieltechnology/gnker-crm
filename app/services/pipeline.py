@@ -7,7 +7,9 @@ The CRM is organized as one B2B pipeline:
 This module counts what is sitting at each stage right now, and
 which open opportunities have been stuck (no update for 7+ days),
 so the home page shows the whole line — and its blockages — at a
-glance. Read-only. Stage definitions stay in
+glance. The overview counts are read-only; the stage-advance
+actions below it (stuck follow-up tasks, one-click quote/sample)
+write. Stage definitions stay in
 app/models/opportunity.py; the kanban board keeps owning stage
 moves.
 """
@@ -149,6 +151,13 @@ def pipeline_overview(db: Session, *, mail_unread: int = 0, replies_unread: int 
 
 STUCK_TASK_PREFIX = "跟进卡住的商机："
 
+# Marker the workflow engine stamps into the notes of its stale-deal
+# tasks (app/services/workflows.py). One definition, shared: the
+# dashboard/board hook and the daily workflow both run
+# ensure_stuck_followup_tasks below, so the two paths can never
+# create duplicate tasks for the same stuck deal.
+STALE_TASK_MARKER = "[workflow:stale-opportunity]"
+
 # Forward-only stage advances for the one-click actions: creating a
 # quote/sample never moves a deal backward, and closed deals keep
 # their stage (a reorder quote on a won deal is fine).
@@ -160,27 +169,40 @@ _SAMPLE_ADVANCE_FROM = {
 }
 
 
-def _stuck_cutoff() -> datetime:
-    return datetime.utcnow() - timedelta(days=STUCK_DAYS)
+def _stuck_cutoff(now: datetime) -> datetime:
+    return now - timedelta(days=STUCK_DAYS)
 
 
-def ensure_stuck_followup_tasks(db: Session) -> dict:
-    """Turn stuck opportunities into follow-up tasks, and retire the
-    tasks once the opportunity moves again.
+def _is_stuck_task(task) -> bool:
+    """A task owned by the stuck-deal rule, whichever path created it:
+    this module's title prefix, or the workflow marker in the notes."""
+    return task.title.startswith(STUCK_TASK_PREFIX) or STALE_TASK_MARKER in (
+        task.notes or ""
+    )
 
-    Idempotent: an opportunity gets at most one open stuck-task
-    (matched by related_type/related_id + title prefix, so manual
-    tasks on the same opportunity are untouched). When the
-    opportunity is updated, won, lost, or deleted, its stuck-task
-    completes itself on the next run. Runs on dashboard/board loads;
-    creating a task never touches the opportunity's updated_at, so
-    this cannot loop.
+
+def ensure_stuck_followup_tasks(db: Session, now: datetime | None = None) -> dict:
+    """Turn stuck opportunities into follow-up tasks, retire the
+    tasks once the opportunity moves again, and sweep orphan tasks
+    whose linked record no longer exists.
+
+    Idempotent: an opportunity gets at most one open stuck-task,
+    matched across both creation paths (title prefix or workflow
+    marker), so manual tasks on the same opportunity are untouched.
+    When the opportunity is updated, won, lost, or deleted, its
+    stuck-task completes itself on the next run. Open tasks pointing
+    at a deleted opportunity/quote/sample complete too — a follow-up
+    for a record that is gone can never be acted on. Runs on
+    dashboard/board loads and from the daily stale-opportunity
+    workflow; creating a task never touches the opportunity's
+    updated_at, so this cannot loop.
     """
     from app.models import Task
     from app.models.task import TaskStatus
 
-    cutoff = _stuck_cutoff()
-    today = datetime.utcnow().date()
+    now = now or datetime.utcnow()
+    cutoff = _stuck_cutoff(now)
+    today = now.date()
     created = 0
     completed = 0
 
@@ -194,21 +216,24 @@ def ensure_stuck_followup_tasks(db: Session) -> dict:
         .all()
     )
     stuck_ids = set()
+    open_opp_tasks = (
+        db.query(Task)
+        .filter(
+            Task.related_type == "opportunity",
+            Task.status == TaskStatus.OPEN,
+        )
+        .all()
+    )
+    stuck_task_by_opp = {}
+    for task in open_opp_tasks:
+        if _is_stuck_task(task):
+            stuck_task_by_opp.setdefault(task.related_id, []).append(task)
+
     for opp, company_name in stuck_rows:
         stuck_ids.add(opp.id)
-        existing = (
-            db.query(Task)
-            .filter(
-                Task.related_type == "opportunity",
-                Task.related_id == opp.id,
-                Task.status == TaskStatus.OPEN,
-                Task.title.like(STUCK_TASK_PREFIX + "%"),
-            )
-            .first()
-        )
-        if existing is not None:
+        if opp.id in stuck_task_by_opp:
             continue
-        days = (datetime.utcnow() - opp.updated_at).days if opp.updated_at else STUCK_DAYS
+        days = (now - opp.updated_at).days if opp.updated_at else STUCK_DAYS
         db.add(
             Task(
                 title=f"{STUCK_TASK_PREFIX}{opp.title}",
@@ -217,24 +242,38 @@ def ensure_stuck_followup_tasks(db: Session) -> dict:
                 related_type="opportunity",
                 related_id=opp.id,
                 notes=(
-                    f"商机「{opp.title}」（{company_name}）已 {days} 天未更新"
-                    f"（阶段：{opp.stage.value}）。跟进后更新商机，此任务会自动完成。"
+                    f"{STALE_TASK_MARKER} 商机「{opp.title}」（{company_name}）"
+                    f"已 {days} 天未更新（阶段：{opp.stage.value}）。"
+                    "跟进后更新商机，此任务会自动完成。"
                 ),
             )
         )
         created += 1
 
-    open_stuck_tasks = (
+    # Retire stuck-tasks whose deal moved, closed, or was deleted.
+    for opp_id, tasks in stuck_task_by_opp.items():
+        if opp_id not in stuck_ids:
+            for task in tasks:
+                task.status = TaskStatus.DONE
+                completed += 1
+
+    # Orphan sweep: open tasks linked to records that no longer exist.
+    existing_ids = {
+        "opportunity": {row[0] for row in db.query(Opportunity.id).all()},
+        "quote": {row[0] for row in db.query(Quote.id).all()},
+        "sample": {row[0] for row in db.query(Sample.id).all()},
+    }
+    orphans = (
         db.query(Task)
         .filter(
-            Task.related_type == "opportunity",
             Task.status == TaskStatus.OPEN,
-            Task.title.like(STUCK_TASK_PREFIX + "%"),
+            Task.related_type.in_(list(existing_ids)),
+            Task.related_id.isnot(None),
         )
         .all()
     )
-    for task in open_stuck_tasks:
-        if task.related_id not in stuck_ids:
+    for task in orphans:
+        if task.related_id not in existing_ids[task.related_type]:
             task.status = TaskStatus.DONE
             completed += 1
 
