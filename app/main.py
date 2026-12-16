@@ -56,6 +56,7 @@ from app.routers import (
 )
 from app.services.auth import current_user_from_request
 from app.services.sequence_replies import count_unread_sequence_replies
+from app.services.warmup_mail import count_non_warmup_unread
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -81,18 +82,23 @@ class AuthMiddleware(BaseHTTPMiddleware):
         db = SessionLocal()
         try:
             user = current_user_from_request(request, db)
-            # Total unread inbox mail, for the sidebar badge on every
-            # page. Best-effort: a failure here must never break the
-            # page being loaded.
+            # Unread inbox mail for the sidebar badge on every page,
+            # with warm-up pool mail left out so the badge means
+            # "real mail waiting" (the inbox list still shows warm-up
+            # mail, labelled, with its own counts). Best-effort: a
+            # failure here must never break the page being loaded.
             try:
-                request.state.mail_unread_total = (
+                unread_inbox = (
                     db.query(Message)
                     .filter(
                         Message.folder == "INBOX",
                         Message.is_read == False,  # noqa: E712
                         Message.is_deleted == False,  # noqa: E712
                     )
-                    .count()
+                    .all()
+                )
+                request.state.mail_unread_total = count_non_warmup_unread(
+                    unread_inbox
                 )
             except Exception:
                 request.state.mail_unread_total = 0
