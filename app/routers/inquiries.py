@@ -31,7 +31,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Company, Note, Opportunity, Person
+from app.models import Company, Note, Opportunity, Person, Task
 from app.models.note import NoteType
 from app.models.opportunity import OpportunityStage
 from app.services.api_tokens import verify_token
@@ -281,6 +281,7 @@ async def create_inquiry(request: Request, db: Session = Depends(get_db)):
         person_id=person.id,
         title=f"询盘 - {company_name}",
         stage=OpportunityStage.INQUIRY,
+        source="网站询盘",
         notes=_summary(clean),
     )
     db.add(opportunity)
@@ -292,6 +293,23 @@ async def create_inquiry(request: Request, db: Session = Depends(get_db)):
             opportunity_id=opportunity.id,
             type=NoteType.NOTE,
             content=_full_text(clean),
+        )
+    )
+    # A new inquiry must never sit unanswered: same-day reply task,
+    # retired by hand once the customer has been answered (the
+    # stuck-deal rule takes over after 7 quiet days).
+    from datetime import date
+
+    db.add(
+        Task(
+            title=f"回复网站询盘：{company_name}",
+            due_date=date.today(),
+            related_type="opportunity",
+            related_id=opportunity.id,
+            notes=(
+                "[inquiry:auto] 网站询盘自动建单，尽快回复客户。"
+                f"客户邮箱：{clean['email']}"
+            ),
         )
     )
     db.commit()
