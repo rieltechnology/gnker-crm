@@ -33,6 +33,7 @@ from app.routers import (
     companies,
     documents,
     exports,
+    help,
     inquiries,
     library,
     links,
@@ -185,6 +186,7 @@ app.include_router(dashboard_api.router)
 app.include_router(agnes.router)
 for module in (
     exports,
+    help,
     companies,
     people,
     opportunities,

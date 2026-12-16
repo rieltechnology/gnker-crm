@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+
+{% block title %}使用手册 · {{ app_name }}{% endblock %}
+{% block page_title %}使用手册{% endblock %}
+
+{% block content %}
+<style>
+  .manual-toc { display: flex; flex-wrap: wrap; gap: 8px; }
+  .manual-toc a { padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; background: var(--surface); }
+  .manual-toc a:hover { border-color: var(--accent); color: var(--accent); }
+  .manual h3 { margin: 20px 0 8px; font-size: 15px; }
+  .manual h3:first-of-type { margin-top: 4px; }
+  .manual p, .manual li { line-height: 1.7; }
+  .manual ul, .manual ol { margin: 6px 0 10px; padding-left: 22px; }
+  .manual .tip { background: #eef2ff; border-left: 3px solid var(--accent); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 10px 0; }
+</style>
+
+<section class="card">
+  <div class="card-head"><h2>这本手册讲什么</h2><span class="card-hint">GNKER 销售工作台（CRM）日常使用指南</span></div>
+  <p>工作台按销售流水线组织：<strong>① 获客 → ② 触达 → ③ 询盘与跟进 → ④ 报价与成交 → ⑤ 产品库</strong>，外加系统区（报表、工作流、设置）。左侧导航就是这条流水线。点下面的章节可以直接跳过去。</p>
+  <div class="manual-toc">
+    <a href="#daily">每天怎么用</a>
+    <a href="#pipeline">销售流水线</a>
+    <a href="#acquisition">① 获客</a>
+    <a href="#outreach">② 触达</a>
+    <a href="#followup">③ 询盘与跟进</a>
+    <a href="#quotes">④ 报价与成交</a>
+    <a href="#products">⑤ 产品库</a>
+    <a href="#system">系统</a>
+    <a href="#automation">自动化一览</a>
+    <a href="#faq">常见问题</a>
+  </div>
+</section>
+
+<section class="card manual" id="daily">
+  <div class="card-head"><h2>每天怎么用</h2><span class="card-hint">三分钟开工流程</span></div>
+  <ol>
+    <li><strong>先看晨报</strong>：每天早上 9:05，Muse 会在主聊天发一份 CRM 晨报——各阶段商机数、卡住的商机、待办任务、快到期的报价、等反馈的样品、24 小时内新询盘、未读回复。先扫一遍，心里有数。</li>
+    <li><strong>打开流水线总览</strong>（登录后默认页）：六个阶段的商机分布一目了然，下方「卡住的商机」列出超过 7 天没推进的单子，优先处理这些。</li>
+    <li><strong>清任务</strong>：进「任务」页，把今天到期的处理掉。系统自动建的跟进任务（卡住催办、报价到期、样品反馈、询盘回复）都在这里，处理完点完成即可。</li>
+    <li><strong>看新回复</strong>：「开发信回信」页只列真实客户回复（预热邮件、退信、自动回复都已过滤），有新回复优先回。</li>
+  </ol>
+  <div class="tip">找任何东西用顶栏的<strong>全局搜索</strong>：输入公司名、人名、商机、报价号、样品、邮件关键词，一页分组列出，不用逐个模块翻。</div>
+</section>
+
+<section class="card manual" id="pipeline">
+  <div class="card-head"><h2>销售流水线</h2><span class="card-hint">商机从询盘到成交的六个阶段</span></div>
+  <table class="table">
+    <thead><tr><th>阶段</th><th>含义</th><th>下一步动作</th></tr></thead>
+    <tbody>
+      <tr><td><span class="stage-pill">询盘</span></td><td>客户刚询价，需求待确认</td><td>回复客户，确认型号/数量/定制需求</td></tr>
+      <tr><td><span class="stage-pill">已确认</span></td><td>需求已确认，可以报价</td><td>在商机页点「一键生成报价」</td></tr>
+      <tr><td><span class="stage-pill">报价已发</span></td><td>报价单已发给客户</td><td>3 天后系统自动建跟进任务；注意报价有效期</td></tr>
+      <tr><td><span class="stage-pill">样品已发</span></td><td>样品已寄出，等客户反馈</td><td>寄出 10 天无反馈，系统自动建催办任务</td></tr>
+      <tr><td><span class="stage-pill">谈判</span></td><td>价格/条款拉锯中</td><td>更新金额与预计成交日，保持记录最新</td></tr>
+      <tr><td><span class="stage-pill">成交</span> / <span class="stage-pill">丢单</span></td><td>赢单 / 输单结案</td><td>丢单请在备注写明原因，日后复盘有用</td></tr>
+    </tbody>
+  </table>
+  <h3>卡住规则</h3>
+  <p>开放中的商机（询盘到谈判）<strong>超过 7 天没有更新</strong>，系统自动建一条「跟进卡住的商机」任务，并在流水线总览的卡住清单里列出。推进阶段、编辑商机、或关闭（成交/丢单）后，这条任务会自动消失，不用手动清理。</p>
+  <h3>一键生成</h3>
+  <p>商机详情页有两个按钮：<strong>一键生成报价</strong>和<strong>一键生成样品</strong>。点击后自动建好记录（报价号自动生成 Q-年份-序号）、商机阶段只向前推进、备注里留一行日期记录，然后直接落到编辑页填明细。不用再去报价模块从零建单。</p>
+  <h3>商机看板</h3>
+  <p>「商机看板」按阶段分列展示所有商机，<strong>拖动卡片</strong>到另一列即可改阶段，适合快速盘点全局。</p>
+</section>
+
+<section class="card manual" id="acquisition">
+  <div class="card-head"><h2>① 获客</h2><span class="card-hint">找客户、看市场的地方</span></div>
+  <ul>
+    <li><strong>货源采集</strong>：采集到的潜在客户线索在这里管理，合格的转成公司/商机跟进。</li>
+    <li><strong>海外获客</strong>：海外 B2B 客户开发的线索池与开发进度。</li>
+    <li><strong>趋势面板</strong>：Google Trends 搜索热度，锚点词 presentation clicker，用来看品类需求走势，辅助选品和内容选题。</li>
+    <li><strong>外链平台</strong>：B2B 平台与外链渠道的登记清单（注册了哪些平台、链接在哪）。</li>
+    <li><strong>访客统计</strong>：gnker.com 的访客数据概览，判断网站引流效果。</li>
+  </ul>
+</section>
+
+<section class="card manual" id="outreach">
+  <div class="card-head"><h2>② 触达</h2><span class="card-hint">邮件与 WhatsApp，客户沟通的主战场</span></div>
+  <h3>邮件</h3>
+  <ul>
+    <li>四个邮箱统一同步：两个 Gmail、sales@gnker.com、sales@mail.gnker.com（预热专用）。</li>
+    <li><strong>预热邮件</strong>自动带「预热」标记，收件箱顶部可一键隐藏；左侧未读数不含预热邮件，所以未读数就是需要你看的真实邮件量。</li>
+    <li>写邮件时可附加<strong>报价 PDF</strong>和产品资料（数据表/认证文件），签名自动附上。</li>
+    <li>发出的邮件会自动存档，并出现在对应公司的时间线里。</li>
+  </ul>
+  <h3>开发信回信</h3>
+  <p>只列开发信的真实回复：预热、退信、自动回复、系统通知全部过滤掉。每天扫一眼这里，不会漏掉客户回信。</p>
+  <h3>WhatsApp</h3>
+  <p>WhatsApp 对话在这里收发。客户的 WhatsApp 消息会按手机号自动匹配到公司，出现在公司时间线里，和邮件、报价排在同一条时间轴上。</p>
+</section>
+
+<section class="card manual" id="followup">
+  <div class="card-head"><h2>③ 询盘与跟进</h2><span class="card-hint">客户与商机的日常管理</span></div>
+  <h3>商机</h3>
+  <ul>
+    <li>新建商机时请选<strong>来源渠道</strong>（网站询盘 / TradeKey / 开发信 / B2B平台 / 展会 / 转介绍 / 其他）——报表里的渠道漏斗靠它统计，选对了才知道哪个渠道真出单。</li>
+    <li>金额、成交概率、预计成交日尽量填，流水线总览和报表会汇总。</li>
+    <li>网站询盘会自动建商机（见「自动化一览」），不需要手动录入。</li>
+  </ul>
+  <h3>公司</h3>
+  <p>公司详情页有一条<strong>时间线</strong>：沟通记录、商机、报价、样品、任务、邮件、WhatsApp 全部按时间倒序排在一起。邮件按联系人邮箱和公司域名自动匹配（预热邮件不显示），打开任何一家公司就能看到全部往来，不用翻邮箱。</p>
+  <h3>联系人</h3>
+  <p>联系人的邮箱和手机号请填准确——邮件匹配靠邮箱，WhatsApp 匹配靠手机号，填对了时间线才完整。</p>
+  <h3>任务</h3>
+  <p>手动建的待办和系统自动建的催办都在这里。自动任务在条件消除后（商机推进、报价延期、样品有反馈）会自己消失；手动任务做完点完成即可。</p>
+</section>
+
+<section class="card manual" id="quotes">
+  <div class="card-head"><h2>④ 报价与成交</h2><span class="card-hint">从报价单到合同</span></div>
+  <h3>报价</h3>
+  <ol>
+    <li>在商机页点「一键生成报价」，或在报价页新建。填明细行（产品、数量、单价）、贸易条款（Incoterms、付款方式、交货期、港口）、有效期。</li>
+    <li>报价详情页点「下载 PDF」可预览品牌版报价单。</li>
+    <li><strong>发给客户</strong>：详情页的「发给客户」卡片已预填收件人、主题和正文，确认后点发送——PDF 自动作附件发出，商机自动推进到「报价已发」，发送记录写进商机备注，邮件同步到公司时间线。</li>
+    <li>报价<strong>3 天内到期或刚过期</strong>时系统自动建催办任务；延长有效期或关闭商机后任务消失。</li>
+  </ol>
+  <h3>样品</h3>
+  <p>样品记录寄出日期与客户反馈。寄出 <strong>10 天仍无反馈</strong>，系统自动建催办任务；把反馈记进样品记录后任务消失。</p>
+  <h3>形式发票 / 合同</h3>
+  <p>从报价单生成形式发票（PI）和销售合同，生成后内容冻结——之后再改报价单也不影响已开的单据。</p>
+  <h3>平台导出</h3>
+  <p>把产品数据导出成各 B2B 平台需要的格式，上架平台时用。</p>
+</section>
+
+<section class="card manual" id="products">
+  <div class="card-head"><h2>⑤ 产品库</h2><span class="card-hint">产品与资料的统一出处</span></div>
+  <ul>
+    <li><strong>产品库</strong>：在售产品清单，报价明细从这里选产品，规格参数以这里为准。</li>
+    <li><strong>产品资料与认证</strong>：数据表、认证文件等附件，发邮件时可直接选作附件。</li>
+    <li><strong>文档库</strong>：公司文档集中存放。</li>
+  </ul>
+  <div class="tip">产品参数改了只改产品库一处：报价、邮件附件都引用这里，避免各处版本不一致。</div>
+</section>
+
+<section class="card manual" id="system">
+  <div class="card-head"><h2>系统</h2><span class="card-hint">报表、自动化与设置</span></div>
+  <h3>销售报表</h3>
+  <ul>
+    <li><strong>销售漏斗</strong>：各阶段商机数与金额（按币种分开，不换算）。</li>
+    <li><strong>渠道漏斗</strong>：按来源渠道看商机总数、进行中、成交、丢单和胜率——判断哪个渠道值得投入。</li>
+    <li>近 12 个月新增商机与赢单金额趋势；7 天内到期的报价清单。</li>
+  </ul>
+  <h3>工作流</h3>
+  <p>四条自动规则的开关与运行记录（详见下一节）。一般不用动；某条规则不想用了，在这里停用。</p>
+  <h3>设置类</h3>
+  <ul>
+    <li><strong>采集插件</strong>：浏览器采集插件的连接状态。</li>
+    <li><strong>费率设置</strong>：报价用到的费率参数。</li>
+    <li><strong>API 令牌</strong>：网站询盘接口等外部接入的令牌，泄露了在这里撤销重建。</li>
+    <li><strong>搜索源密钥 / 获客设置</strong>：获客工具的密钥与参数。</li>
+    <li><strong>WordPress 同步</strong>：与 gnker.com 的数据同步设置。</li>
+    <li><strong>用户管理</strong>：工作台账号的增删与启停。</li>
+  </ul>
+</section>
+
+<section class="card manual" id="automation">
+  <div class="card-head"><h2>自动化一览</h2><span class="card-hint">系统自动做的事，你不用管，但要知道</span></div>
+  <table class="table">
+    <thead><tr><th>触发条件</th><th>系统自动做</th><th>什么时候消失/结束</th></tr></thead>
+    <tbody>
+      <tr><td>客户在 gnker.com 提交询盘表单</td><td>自动建公司、联系人、商机（来源=网站询盘）+ 当天到期的「回复网站询盘」任务；同一客户重复询盘自动合并到原公司</td><td>回复后手动完成任务</td></tr>
+      <tr><td>开放商机 7 天无更新</td><td>建「跟进卡住的商机」任务，总览页列入卡住清单</td><td>商机推进/编辑/关闭后自动消失</td></tr>
+      <tr><td>报价发出或样品寄出</td><td>3 天后建跟进任务</td><td>处理后手动完成</td></tr>
+      <tr><td>报价 3 天内到期（或过期 7 天内）</td><td>建「报价到期」催办任务</td><td>延长有效期或关闭商机后消失</td></tr>
+      <tr><td>样品寄出 10 天无反馈</td><td>建「样品反馈」催办任务</td><td>记录反馈或关闭商机后消失</td></tr>
+      <tr><td>每天 9:05</td><td>Muse 在主聊天发 CRM 晨报（流水线、卡住、任务、到期报价、样品、新询盘、未读回复）</td><td>—</td></tr>
+      <tr><td>每 30 分钟</td><td>健康巡检：网站与工作台异常时自动恢复并通知</td><td>—</td></tr>
+      <tr><td>每天</td><td>数据库自动备份，保留 30 天</td><td>—</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="card manual" id="faq">
+  <div class="card-head"><h2>常见问题</h2></div>
+  <h3>网站来了询盘，我会怎么知道？</h3>
+  <p>三处都会提示：任务页出现「回复网站询盘」任务（当天到期）、流水线总览的询盘数增加、次日晨报的「新询盘」里列出。询盘内容在商机备注和公司时间线里，客户邮箱写在任务备注中。</p>
+  <h3>报价发错了怎么办？</h3>
+  <p>邮件发出后无法撤回。正确做法：改好报价单（或新建一张），在「发给客户」里重发一封，正文注明以新报价为准；商机备注里会有两次发送记录，时间线完整可查。</p>
+  <h3>任务为什么自己消失了？</h3>
+  <p>自动任务（卡住、报价到期、样品反馈）在条件消除后自动完成：商机推进了、报价延期了、样品记了反馈，任务就没必要了。手动建的任务不会自动消失。</p>
+  <h3>预热邮件在哪看？会不会淹没真实邮件？</h3>
+  <p>收件箱里预热邮件带「预热」标记，顶部开关可隐藏；左侧未读数和「开发信回信」页都不统计预热邮件。需要检查预热情况时关掉隐藏开关即可。</p>
+  <h3>手机上怎么打开菜单？</h3>
+  <p>点左上角的 ☰ 按钮打开左侧菜单，再点任意处关闭。电脑上侧边栏固定不动，滚动位置会自动记住。</p>
+  <h3>数据安全吗？</h3>
+  <p>工作台不对搜索引擎开放（已设置禁止收录），登录后才能访问；数据库每天自动备份并保留 30 天，备份恢复已实际演练验证；每 30 分钟有健康巡检，异常自动恢复并通知。</p>
+  <h3>手册没讲到的功能？</h3>
+  <p>在 Muse 主聊天里直接问即可；新功能上线后本手册会同步更新。</p>
+</section>
+{% endblock %}
