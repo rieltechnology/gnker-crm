@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}搜索{% if q %}：{{ q }}{% endif %} · {{ app_name }}{% endblock %}
+{% block page_title %}全局搜索{% endblock %}
+
+{% block content %}
+<section class="card">
+  <form method="get" action="/search" class="toolbar">
+    <input type="text" name="q" value="{{ q }}" placeholder="客户名 / 联系人邮箱 / 商机 / 报价编号 / 邮件主题…" style="flex:1;min-width:240px" autofocus>
+    <button class="btn btn-primary" type="submit">搜索</button>
+  </form>
+  {% if q and q | length < 2 %}
+  <p class="empty">至少输入 2 个字符。</p>
+  {% elif q %}
+  <p class="card-hint">「{{ q }}」共找到 {{ total }} 条（每类最多显示 10 条，预热邮件不参与搜索）。</p>
+  {% endif %}
+</section>
+
+{% set sections = [
+  ("companies", "公司"),
+  ("people", "联系人"),
+  ("opportunities", "商机"),
+  ("quotes", "报价"),
+  ("samples", "样品"),
+  ("messages", "邮件"),
+] %}
+{% for key, title in sections %}
+{% if groups[key] %}
+<section class="card">
+  <div class="card-head"><h2>{{ title }}（{{ groups[key] | length }}）</h2></div>
+  <table class="table">
+    <tbody>
+      {% for item in groups[key] %}
+      <tr>
+        <td><a href="{{ item.url }}"><strong>{{ item.label }}</strong></a></td>
+        <td>{{ item.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endfor %}
+
+{% if q and q | length >= 2 and total == 0 %}
+<section class="card">
+  <p class="empty">没有找到与「{{ q }}」相关的内容。换个关键词试试，比如公司名的一部分、报价编号或邮件主题里的词。</p>
+</section>
+{% endif %}
+{% endblock %}

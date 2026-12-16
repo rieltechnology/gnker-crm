@@ -105,10 +105,76 @@ def create_page(
     return RedirectResponse(url=f"/companies/{company.id}", status_code=303)
 
 
+
+def _company_domain(website: str) -> str:
+    """Bare host from a company website value, '' when unusable."""
+    from urllib.parse import urlparse
+
+    website = (website or "").strip()
+    if not website:
+        return ""
+    host = urlparse(website if "://" in website else f"https://{website}").netloc
+    host = host.lower().split("@")[-1].split(":")[0]
+    return host[4:] if host.startswith("www.") else host
+
+
+def _company_mail_events(db: Session, company: Company) -> list[dict]:
+    """Mail timeline events for a company, newest first (max 30).
+
+    A message belongs to the company when the sync matcher linked it
+    (company_id), or a company contact's email appears in sender /
+    recipients, or the sender is at the company's own domain.
+    """
+    from sqlalchemy import or_
+
+    from app.services.warmup_mail import is_warmup_message
+
+    conditions = [Message.company_id == company.id]
+    for person in company.people:
+        email = (person.email or "").strip().lower()
+        if email:
+            like = f"%{email}%"
+            conditions.append(Message.sender.ilike(like))
+            conditions.append(Message.recipients.ilike(like))
+    domain = _company_domain(company.website)
+    if domain:
+        conditions.append(Message.sender.ilike(f"%@{domain}"))
+        conditions.append(Message.sender.ilike(f"%@{domain}>%"))
+        conditions.append(Message.sender.ilike(f"%@{domain} %"))
+    messages = (
+        db.query(Message)
+        .filter(Message.is_deleted == False, or_(*conditions))  # noqa: E712
+        .order_by(Message.received_at.desc().nulls_last(), Message.id.desc())
+        .limit(60)
+        .all()
+    )
+    events = []
+    seen: set[int] = set()
+    for msg in messages:
+        if msg.id in seen or is_warmup_message(msg):
+            continue
+        seen.add(msg.id)
+        if msg.direction.value == "incoming":
+            detail = f"来自 {msg.sender}"
+        else:
+            detail = f"发往 {msg.recipients}"
+        events.append(
+            {
+                "when": msg.received_at or msg.created_at,
+                "kind": "邮件",
+                "label": msg.subject or "(无主题)",
+                "detail": detail,
+                "url": f"/mail/{msg.id}",
+            }
+        )
+        if len(events) >= 30:
+            break
+    return events
+
 def _timeline(db: Session, company: Company, opportunities, quotes, samples):
     """One chronological feed for a company: notes + opportunities +
-    quotes + samples + tasks. Mail events are a placeholder until the
-    mail module (phase 3) feeds them in — nothing is faked here."""
+    quotes + samples + tasks + mail (sync-matched, contact-email, and
+    company-domain matches; warmup excluded)."""
     events = []
     opp_ids = [o.id for o in opportunities]
 
@@ -195,27 +261,10 @@ def _timeline(db: Session, company: Company, opportunities, quotes, samples):
                 "url": "/tasks",
             }
         )
-    # Mail synced through the mail module (phase 3). Only messages that
-    # were matched to this company at sync time appear here.
-    for msg in (
-        db.query(Message)
-        .filter(Message.company_id == company.id, Message.is_deleted == False)  # noqa: E712
-        .order_by(Message.received_at.desc().nulls_last())
-        .all()
-    ):
-        if msg.direction.value == "incoming":
-            detail = f"来自 {msg.sender}"
-        else:
-            detail = f"发往 {msg.recipients}"
-        events.append(
-            {
-                "when": msg.received_at or msg.created_at,
-                "kind": "邮件",
-                "label": msg.subject or "(无主题)",
-                "detail": detail,
-                "url": f"/mail/{msg.id}",
-            }
-        )
+    # Mail events: sync-time company matches, plus read-time matches
+    # by contact email or company domain for mail the sync matcher
+    # missed. Warmup mail never appears on a customer timeline.
+    events.extend(_company_mail_events(db, company))
     events.sort(key=lambda e: e["when"] or datetime.min, reverse=True)
     return events
 
