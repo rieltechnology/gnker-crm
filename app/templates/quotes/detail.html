@@ -36,6 +36,43 @@
 </section>
 
 <section class="card">
+  <div class="card-head"><h2>发给客户</h2><span class="card-hint">报价 PDF 自动作为附件发出；发送成功后商机自动推进到「报价已发」并记录</span></div>
+  {% if sent %}<p class="badge badge-accent">报价已发送，邮件已存入邮箱并同步到客户时间线。</p>{% endif %}
+  {% if error %}<p class="badge badge-danger">{{ error }}</p>{% endif %}
+  {% if mail_accounts %}
+  <form method="post" action="/quotes/{{ quote.id }}/send-email" onsubmit="return confirm('确定把这张报价单发给客户吗？PDF 会作为附件一起发出。')">
+    <div class="form-grid">
+      <div class="field">
+        <label>发件账号</label>
+        <select name="account_id">
+          {% for a in mail_accounts %}
+          <option value="{{ a.id }}" {% if a.id == default_account_id %}selected{% endif %}>{{ a.email }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>收件人（客户邮箱，多个用逗号分隔）</label>
+        <input type="text" name="to" required value="{{ send_to }}" placeholder="buyer@example.com">
+      </div>
+      <div class="field full">
+        <label>主题</label>
+        <input type="text" name="subject" value="{{ send_subject }}">
+      </div>
+      <div class="field full">
+        <label>正文（签名会自动附上）</label>
+        <textarea name="body" rows="8">{{ send_body }}</textarea>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">发送报价（含 PDF 附件）</button>
+    </div>
+  </form>
+  {% else %}
+  <p class="empty">还没有可发送的邮箱账号，先到邮箱设置里连接一个可发送的账号。</p>
+  {% endif %}
+</section>
+
+<section class="card">
   <div class="card-head"><h2>形式发票 / 销售合同</h2><span class="card-hint">从这张报价单生成，内容冻结，报价单再改也不影响已开的单据</span></div>
   <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:flex-end">
     <form method="post" action="/quotes/{{ quote.id }}/generate-pi" style="display:flex; gap:8px; align-items:flex-end">

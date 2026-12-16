@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import Company, Opportunity, Product, Quote, QuoteLineItem
+from app.models import Company, MailAccount, Opportunity, Product, Quote, QuoteLineItem
+from app.models.opportunity import OpportunityStage
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_query, parse_date, parse_decimal, parse_int
 from app.services.documents import quote_documents
@@ -29,6 +30,7 @@ from app.services.quote_options import (
     validate_trade_fields,
 )
 from app.services import product_assets as asset_service
+from app.services.mail_send import send_mail
 from app.services.quote_pdf import build_quote_pdf
 
 router = APIRouter(tags=["quotes"])
@@ -447,7 +449,13 @@ async def create_page(
 
 
 @router.get("/quotes/{quote_id}")
-def detail_page(request: Request, quote_id: int, db: Session = Depends(get_db)):
+def detail_page(
+    request: Request,
+    quote_id: int,
+    sent: str = "",
+    error: str = "",
+    db: Session = Depends(get_db),
+):
     quote = db.get(Quote, quote_id)
     if quote is None:
         return RedirectResponse(url="/quotes", status_code=303)
@@ -472,16 +480,15 @@ def detail_page(request: Request, quote_id: int, db: Session = Depends(get_db)):
             sales_contracts=docs["sales_contracts"],
             quote_asset_groups=_quote_asset_groups(db, quote),
             asset_today=date.today(),
+            sent=sent,
+            error=error,
+            **_send_context(db, quote),
         ),
     )
 
 
-@router.get("/quotes/{quote_id}/pdf")
-def pdf_page(quote_id: int, db: Session = Depends(get_db)):
-    """Download the quote as a branded PDF."""
-    quote = db.get(Quote, quote_id)
-    if quote is None:
-        raise HTTPException(status_code=404, detail="not found")
+def _quote_pdf_bytes(db: Session, quote: Quote) -> bytes:
+    """Branded quote PDF bytes (download + email attachment share this)."""
     opp = db.get(Opportunity, quote.opportunity_id) if quote.opportunity_id else None
     company_name = ""
     person_name = ""
@@ -499,7 +506,7 @@ def pdf_page(quote_id: int, db: Session = Depends(get_db)):
             person_name = opp.person.name
             buyer_email = opp.person.email or ""
             buyer_phone = opp.person.phone or ""
-    pdf_bytes = build_quote_pdf(
+    return build_quote_pdf(
         quote,
         company_name,
         person_name,
@@ -510,6 +517,121 @@ def pdf_page(quote_id: int, db: Session = Depends(get_db)):
         buyer_phone=buyer_phone,
         buyer_address=quote.buyer_address or "",
     )
+
+
+def _send_context(db: Session, quote: Quote) -> dict:
+    """Prefilled send-to-customer form values for the detail page."""
+    accounts = (
+        db.query(MailAccount)
+        .filter(MailAccount.can_send == True)  # noqa: E712
+        .order_by(MailAccount.id.asc())
+        .all()
+    )
+    default_account = (
+        next((a for a in accounts if a.email == settings.mail_default_from), None)
+        or next((a for a in accounts if a.email == "sales@gnker.com"), None)
+        or (accounts[0] if accounts else None)
+    )
+    opp = db.get(Opportunity, quote.opportunity_id) if quote.opportunity_id else None
+    person = opp.person if opp is not None else None
+    greeting = f"Dear {person.name}," if person and person.name else "Dear Sir/Madam,"
+    total = (
+        f"{quote.currency} {float(quote.total):,.2f}"
+        if quote.total is not None
+        else "as detailed in the attached quotation"
+    )
+    validity = (
+        f", valid until {quote.valid_until.isoformat()}" if quote.valid_until else ""
+    )
+    body = (
+        f"{greeting}\n\n"
+        "Thank you for your inquiry. Please find attached our quotation "
+        f"{quote.quote_number} (total {total}{validity}).\n\n"
+        "Please let us know if you need any adjustment to quantity, "
+        "configuration, or terms.\n\n"
+        "Best regards"
+    )
+    return {
+        "mail_accounts": accounts,
+        "default_account_id": default_account.id if default_account else "",
+        "send_to": (person.email if person and person.email else ""),
+        "send_subject": f"Quotation {quote.quote_number} — GNKER",
+        "send_body": body,
+    }
+
+
+@router.post("/quotes/{quote_id}/send-email")
+def send_email_page(
+    quote_id: int,
+    account_id: str = Form(""),
+    to: str = Form(""),
+    subject: str = Form(""),
+    body: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    """Email the quote PDF to the customer from the quote page.
+
+    On success the linked deal advances to 报价已发 (forward only)
+    and a dated send note is appended; the outgoing mail itself is
+    stored by send_mail, so it lands on the company timeline.
+    """
+    from urllib.parse import quote as urlquote
+
+    quote = db.get(Quote, quote_id)
+    if quote is None:
+        return RedirectResponse(url="/quotes", status_code=303)
+    account = db.get(MailAccount, parse_int(account_id)) if parse_int(account_id) else None
+    to_addrs = [a.strip() for a in to.replace(";", ",").split(",") if a.strip()]
+    if account is None or not account.can_send:
+        return RedirectResponse(
+            url=f"/quotes/{quote_id}?error={urlquote('请选择可发送的邮箱账号')}",
+            status_code=303,
+        )
+    if not to_addrs or any("@" not in a for a in to_addrs):
+        return RedirectResponse(
+            url=f"/quotes/{quote_id}?error={urlquote('收件人邮箱不正确')}",
+            status_code=303,
+        )
+    try:
+        pdf_bytes = _quote_pdf_bytes(db, quote)
+        send_mail(
+            db,
+            account,
+            to_addrs,
+            [],
+            subject.strip() or f"Quotation {quote.quote_number} — GNKER",
+            body,
+            quote_pdf=(f"quotation-{quote.quote_number}.pdf", pdf_bytes),
+        )
+    except Exception as exc:  # provider failure: report, change nothing
+        db.rollback()
+        return RedirectResponse(
+            url=f"/quotes/{quote_id}?error={urlquote(f'发送失败：{exc}')}",
+            status_code=303,
+        )
+    opp = db.get(Opportunity, quote.opportunity_id) if quote.opportunity_id else None
+    if opp is not None:
+        order = list(OpportunityStage)
+        if opp.stage not in (OpportunityStage.WON, OpportunityStage.LOST) and (
+            order.index(opp.stage) < order.index(OpportunityStage.QUOTE_SENT)
+        ):
+            opp.stage = OpportunityStage.QUOTE_SENT
+        line = (
+            f"{date.today().isoformat()} 已发送报价 {quote.quote_number} "
+            f"至 {', '.join(to_addrs)}（{account.email}）"
+        )
+        opp.notes = (opp.notes.rstrip() + "\n" + line) if opp.notes.strip() else line
+        db.commit()
+    return RedirectResponse(url=f"/quotes/{quote_id}?sent=1", status_code=303)
+
+
+@router.get("/quotes/{quote_id}/pdf")
+def pdf_page(quote_id: int, db: Session = Depends(get_db)):
+    """Download the quote as a branded PDF."""
+    quote = db.get(Quote, quote_id)
+    if quote is None:
+        raise HTTPException(status_code=404, detail="not found")
+    pdf_bytes = _quote_pdf_bytes(db, quote)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
