@@ -42,8 +42,16 @@
   {% endif %}
   <div class="toolbar" style="margin-top: 12px">
     {% for f, label in folders %}
-    <a class="btn {% if folder == f %}btn-primary{% endif %}" href="/mail?account_id={{ account.id }}&folder={{ f }}">{{ label }}{% if counts.get(f) %} ({{ counts[f].total }}){% endif %}{% if counts.get(f) and counts[f].unread %} <span class="unread-pill">{{ counts[f].unread }} 封未读</span>{% endif %}</a>
+    <a class="btn {% if folder == f %}btn-primary{% endif %}" href="/mail?account_id={{ account.id }}&folder={{ f }}{% if hide_warmup %}&hide_warmup=1{% endif %}">{{ label }}{% if counts.get(f) %} ({{ counts[f].total }}){% endif %}{% if counts.get(f) and counts[f].unread %} <span class="unread-pill">{{ counts[f].unread }} 封未读</span>{% endif %}</a>
     {% endfor %}
+    <span class="spacer"></span>
+    {% if warmup_total %}
+    {% if hide_warmup %}
+    <a class="btn" href="/mail?account_id={{ account.id }}&folder={{ folder }}{% if q %}&q={{ q }}{% endif %}">显示预热邮件 ({{ warmup_total }})</a>
+    {% else %}
+    <a class="btn" href="/mail?account_id={{ account.id }}&folder={{ folder }}{% if q %}&q={{ q }}{% endif %}&hide_warmup=1">隐藏预热邮件 ({{ warmup_total }}{% if warmup_unread %}，未读 {{ warmup_unread }}{% endif %})</a>
+    {% endif %}
+    {% endif %}
   </div>
 </section>
 
@@ -54,7 +62,7 @@
     <tbody>
       {% for m in messages %}
       <tr class="{% if not m.is_read %}row-unread{% endif %}">
-        <td>{% if not m.is_read %}<span class="badge badge-unread">未读</span>{% endif %}</td>
+        <td>{% if not m.is_read %}<span class="badge badge-unread">未读</span>{% endif %}{% if m.id in warmup_ids %} <span class="badge" title="预热邮件（e-warmup 池）">预热</span>{% endif %}</td>
         <td>{{ m.sender if m.direction.value == 'incoming' else m.recipients }}</td>
         <td><a href="/mail/{{ m.id }}">{{ m.subject or "(无主题)" }}</a></td>
         <td>{{ m.received_at | shanghai if m.received_at else "—" }}</td>
@@ -63,7 +71,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="empty">这个文件夹是空的。{% if folder == 'INBOX' %}同步后新邮件会出现在这里。{% endif %}</p>
+  <p class="empty">{% if hide_warmup and warmup_total %}这个文件夹里只有预热邮件（{{ warmup_total }} 封，已隐藏）。{% else %}这个文件夹是空的。{% if folder == 'INBOX' %}同步后新邮件会出现在这里。{% endif %}{% endif %}</p>
   {% endif %}
   {% include "_pagination.html" %}
 </section>

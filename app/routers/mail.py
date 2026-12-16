@@ -38,6 +38,7 @@ from app.services.sequence_replies import (
     count_unread_sequence_replies,
     sequence_reply_messages,
 )
+from app.services.warmup_mail import is_warmup_message, warmup_ids
 from app.services.mail_sync import (
     get_credentials,
     mark_all_read,
@@ -116,6 +117,7 @@ def inbox_page(
     account_id: int | None = None,
     folder: str = "INBOX",
     q: str = "",
+    hide_warmup: int = 0,
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -144,16 +146,33 @@ def inbox_page(
     counts = {}
     total_unread = 0
     pagination = None
+    warmup_total = 0
+    warmup_unread = 0
+    page_warmup_ids = set()
     if account is not None:
         counts = _folder_counts(db, account.id)
         total_unread = sum(c["unread"] for c in counts.values())
-        # Was .limit(100): the inbox now pages like every other list
-        # (20/page, folder counts and the unread badge are unaffected —
-        # they are computed separately above).
-        pagination = paginate_query(
-            _list_messages(db, account.id, folder, q.strip()), request
+        # Warm-up pool mail shares the INBOX with real mail; label it
+        # (and optionally hide it) so genuine replies are not buried.
+        # Counts cover the current folder/search view.
+        folder_messages = _list_messages(db, account.id, folder, q.strip()).all()
+        folder_warmup_ids = warmup_ids(folder_messages)
+        warmup_total = len(folder_warmup_ids)
+        warmup_unread = sum(
+            1 for m in folder_messages if m.id in folder_warmup_ids and not m.is_read
         )
+        if hide_warmup:
+            visible = [m for m in folder_messages if m.id not in folder_warmup_ids]
+            pagination = paginate_list(visible, request)
+        else:
+            # Was .limit(100): the inbox now pages like every other list
+            # (20/page, folder counts and the unread badge are unaffected —
+            # they are computed separately above).
+            pagination = paginate_query(
+                _list_messages(db, account.id, folder, q.strip()), request
+            )
         messages = pagination.items
+        page_warmup_ids = warmup_ids(messages)
     return templates.TemplateResponse(
         request,
         "mail/inbox.html",
@@ -169,6 +188,10 @@ def inbox_page(
             messages=messages,
             pagination=pagination,
             q=q or "",
+            hide_warmup=bool(hide_warmup),
+            warmup_total=warmup_total,
+            warmup_unread=warmup_unread,
+            warmup_ids=page_warmup_ids,
         ),
     )
 
