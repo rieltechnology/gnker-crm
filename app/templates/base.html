@@ -92,10 +92,32 @@
   <script>
     (function () {
       var btn = document.getElementById("nav-toggle");
-      if (!btn) return;
-      btn.addEventListener("click", function () {
-        document.body.classList.toggle("nav-open");
-      });
+      if (btn) {
+        btn.addEventListener("click", function () {
+          document.body.classList.toggle("nav-open");
+        });
+      }
+      // Keep the sidebar where the user left it across page loads:
+      // restore its scroll position, and if the current module is
+      // out of view, bring it into view instead of jumping to top.
+      var nav = document.querySelector(".nav");
+      if (!nav) return;
+      var KEY = "crm-nav-scroll";
+      try {
+        var saved = sessionStorage.getItem(KEY);
+        if (saved !== null) nav.scrollTop = parseInt(saved, 10) || 0;
+      } catch (e) { /* storage unavailable: active-item rule below still helps */ }
+      var active = nav.querySelector(".nav-item.active");
+      if (active) {
+        var navRect = nav.getBoundingClientRect();
+        var itemRect = active.getBoundingClientRect();
+        if (itemRect.top < navRect.top || itemRect.bottom > navRect.bottom) {
+          active.scrollIntoView({ block: "center" });
+        }
+      }
+      nav.addEventListener("scroll", function () {
+        try { sessionStorage.setItem(KEY, String(nav.scrollTop)); } catch (e) {}
+      }, { passive: true });
     })();
   </script>
   {% block scripts %}{% endblock %}
