@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 
-{% block title %}工作台 · {{ app_name }}{% endblock %}
-{% block page_title %}工作台{% endblock %}
+{% block title %}流水线总览 · {{ app_name }}{% endblock %}
+{% block page_title %}流水线总览{% endblock %}
 
 {% block head %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -11,7 +11,7 @@
 <section class="greeting">
   <div>
     <h1 class="greeting-title">{% if current_user and current_user.display_name %}<span id="greeting-word">你好</span>，{{ current_user.display_name }}{% else %}你好{% endif %}</h1>
-    <p class="greeting-sub">今天的业务情况一览。</p>
+    <p class="greeting-sub">整条业务流水线一览：获客 → 触达 → 询盘 → 报价 → 样品 → 成交。点任意阶段进入对应工作台。</p>
   </div>
   <div class="greeting-actions">
     <form class="greeting-search" action="/companies" method="get">
@@ -21,6 +21,42 @@
     <a class="btn" href="/opportunities/new">+ 新建商机</a>
     <a class="btn btn-primary" href="/quotes/new">+ 新建报价</a>
   </div>
+</section>
+
+<section class="card pipeline-card">
+  <div class="card-head">
+    <h2>业务流水线</h2>
+    <span class="card-hint">各阶段当前数量 · 停留超过 7 天的商机标红</span>
+  </div>
+  <div class="pipeline-strip">
+    {% for s in pipeline.stages %}
+    <a class="pipe-stage" href="{{ s.href }}">
+      <span class="pipe-label">{{ loop.index }} · {{ s.label }}</span>
+      <span class="pipe-count">{{ s.count }}</span>
+      <span class="pipe-sub">{{ s.sub }}</span>
+      {% if s.alert %}<span class="pipe-alert">{{ s.alert }}</span>{% endif %}
+    </a>
+    {% if not loop.last %}<span class="pipe-arrow" aria-hidden="true">›</span>{% endif %}
+    {% endfor %}
+  </div>
+  {% if pipeline.stuck %}
+  <div class="stuck-list">
+    <div class="stuck-head">卡住的商机（{{ pipeline.stuck_total }} 个超过 7 天未更新，先处理这几个）</div>
+    <table class="table">
+      <thead><tr><th>商机</th><th>公司</th><th>阶段</th><th>停留</th></tr></thead>
+      <tbody>
+        {% for o in pipeline.stuck %}
+        <tr>
+          <td><a href="/opportunities/{{ o.id }}">{{ o.title }}</a></td>
+          <td>{{ o.company }}</td>
+          <td>{{ o.stage }}</td>
+          <td><span class="pill pill-down">{{ o.days }} 天</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
 </section>
 
 <section class="kpi-row">

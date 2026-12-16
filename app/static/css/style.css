@@ -824,3 +824,23 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
 @media (max-width: 900px) {
   .link-stats-5 { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* Pipeline overview (dashboard home): one B2B line, stage by stage. */
+.pipeline-strip {
+  display: flex; align-items: stretch; gap: 6px; overflow-x: auto;
+  padding-bottom: 4px;
+}
+.pipe-stage {
+  flex: 1; min-width: 128px; display: flex; flex-direction: column; gap: 2px;
+  background: var(--surface-muted); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 12px; text-decoration: none;
+  color: var(--text);
+}
+.pipe-stage:hover { border-color: var(--ink); }
+.pipe-label { color: var(--muted); font-size: 12px; font-weight: 700; }
+.pipe-count { font-size: 26px; font-weight: 800; letter-spacing: -0.01em; }
+.pipe-sub { color: var(--muted); font-size: 12px; }
+.pipe-alert { color: var(--danger); font-size: 12px; font-weight: 700; }
+.pipe-arrow { align-self: center; color: var(--muted); font-size: 18px; }
+.stuck-list { margin-top: 16px; }
+.stuck-head { font-size: 13px; font-weight: 700; color: var(--danger); margin-bottom: 8px; }
