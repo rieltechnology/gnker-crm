@@ -13,7 +13,7 @@ class Sample(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     opportunity_id: Mapped[int] = mapped_column(
-        ForeignKey("opportunities.id"), nullable=False
+        ForeignKey("opportunities.id"), nullable=False, index=True
     )
     product_name: Mapped[str] = mapped_column(String(255), nullable=False)
     quantity: Mapped[int] = mapped_column(default=1)

@@ -273,6 +273,12 @@ def ensure_stuck_followup_tasks(db: Session, now: datetime | None = None) -> dic
         .all()
     )
     for task in orphans:
+        # Sessions run with autoflush off: a task retired above is
+        # still OPEN in the database until commit, so this query can
+        # return it again. The identity-mapped object already shows
+        # DONE — never count it twice.
+        if task.status != TaskStatus.OPEN:
+            continue
         if task.related_id not in existing_ids[task.related_type]:
             task.status = TaskStatus.DONE
             completed += 1

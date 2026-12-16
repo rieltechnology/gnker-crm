@@ -16,7 +16,7 @@ class Quote(Base):
     # walk-in / direct quote); the form leaves it blank, the detail
     # page and PDF hide the buyer block instead of showing "—".
     opportunity_id: Mapped[int | None] = mapped_column(
-        ForeignKey("opportunities.id"), nullable=True
+        ForeignKey("opportunities.id"), nullable=True, index=True
     )
     # Human-readable quote number, e.g. Q-2026-001.
     quote_number: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
