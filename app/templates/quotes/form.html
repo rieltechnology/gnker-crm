@@ -168,12 +168,12 @@
                   {% endfor %}
                 </select>
               </td>
-              <td><input type="text" name="line_sku" style="width:90px" value="{{ line.sku }}"></td>
-              <td><input type="text" name="line_description" value="{{ line.description }}">{% if agnes_enabled %} <button type="button" class="btn-ghost line-ai" title="AI 生成行描述">✨ AI</button>{% endif %}</td>
-              <td><input type="text" name="line_unit" style="width:52px" value="{{ line.unit }}"></td>
+              <td><input type="text" name="line_sku" value="{{ line.sku }}"></td>
+              <td><span class="line-desc-wrap"><input type="text" name="line_description" value="{{ line.description }}">{% if agnes_enabled %}<button type="button" class="btn-ghost line-ai" title="AI 生成行描述">✨ AI</button>{% endif %}</span></td>
+              <td><input type="text" name="line_unit" value="{{ line.unit }}"></td>
               <td><input type="number" name="line_quantity" min="1" value="{{ line.quantity }}"></td>
               <td><span class="money-wrap"><span class="money-cur">$</span><input type="number" step="0.01" min="0" name="line_unit_price" class="line-price" value="{{ line.unit_price if line.unit_price is not none else '' }}"></span></td>
-              <td><input type="text" name="line_hs_code" style="width:90px" value="{{ line.hs_code }}"></td>
+              <td><input type="text" name="line_hs_code" value="{{ line.hs_code }}"></td>
               <td><input type="text" name="line_packing" value="{{ line.packing }}"></td>
               <td><input type="text" name="line_customization" placeholder="材质/颜色/尺寸/LOGO工艺/包装" value="{{ line.customization }}"></td>
               <td><input type="text" name="line_image" placeholder="图片链接或路径" value="{{ line.image }}"></td>
@@ -207,12 +207,12 @@
         {% endfor %}
       </select>
     </td>
-    <td><input type="text" name="line_sku" style="width:90px"></td>
-    <td><input type="text" name="line_description">{% if agnes_enabled %} <button type="button" class="btn-ghost line-ai" title="AI 生成行描述">✨ AI</button>{% endif %}</td>
-    <td><input type="text" name="line_unit" style="width:52px"></td>
+    <td><input type="text" name="line_sku"></td>
+    <td><span class="line-desc-wrap"><input type="text" name="line_description">{% if agnes_enabled %}<button type="button" class="btn-ghost line-ai" title="AI 生成行描述">✨ AI</button>{% endif %}</span></td>
+    <td><input type="text" name="line_unit"></td>
     <td><input type="number" name="line_quantity" min="1" value="1"></td>
     <td><span class="money-wrap"><span class="money-cur">$</span><input type="number" step="0.01" min="0" name="line_unit_price" class="line-price"></span></td>
-    <td><input type="text" name="line_hs_code" style="width:90px"></td>
+    <td><input type="text" name="line_hs_code"></td>
     <td><input type="text" name="line_packing"></td>
     <td><input type="text" name="line_customization" placeholder="材质/颜色/尺寸/LOGO工艺/包装"></td>
     <td><input type="text" name="line_image" placeholder="图片链接或路径"></td>
