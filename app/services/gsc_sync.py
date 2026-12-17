@@ -63,10 +63,23 @@ def clear_credentials(db: Session) -> None:
 
 
 def is_connected(db: Session) -> bool:
-    return bool(get_credentials(db).get("refresh_token"))
+    from app.services import service_account
+
+    return service_account.is_configured(db) or bool(
+        get_credentials(db).get("refresh_token")
+    )
 
 
 def _access_token(db: Session) -> str:
+    from app.services import service_account
+
+    # Service account first: its key never expires, unlike the
+    # user OAuth refresh token (7-day expiry in Testing status).
+    if service_account.is_configured(db):
+        try:
+            return service_account.get_access_token(db, [service_account.GSC_SCOPE])
+        except service_account.ServiceAccountError as e:
+            raise gsc_api.GSCApiError(str(e)) from e
     creds = get_credentials(db)
     if not creds.get("refresh_token"):
         raise gsc_api.GSCApiError("Search Console 账号没有 refresh token，请重新连接账号")

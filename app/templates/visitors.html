@@ -112,7 +112,7 @@
     </table>
     {% else %}<p class="empty">暂无着陆页记录。</p>{% endif %}
   </section>
-  <p class="guide-note">已连接账号：{{ ga4_email }}{% if ga4_property_id %} · 资产 ID {{ ga4_property_id }}{% endif %} · 数据更新于 {{ ga4_report.fetched_at }}（每 6 小时缓存一次，可点“刷新 GA4 数据”手动刷新）。GA4 标准报表滞后几小时，实时数据请看下面日志统计。</p>
+  <p class="guide-note">{% if sa_email %}服务账号永久授权：{{ sa_email }}{% else %}已连接账号：{{ ga4_email }}{% endif %}{% if ga4_property_id %} · 资产 ID {{ ga4_property_id }}{% endif %} · 数据更新于 {{ ga4_report.fetched_at }}（每 6 小时缓存一次，可点“刷新 GA4 数据”手动刷新）。GA4 标准报表滞后几小时，实时数据请看下面日志统计。</p>
   {% else %}
   <p class="empty">GA4 已连接，但还没有拉到数据。请点“刷新 GA4 数据”试一次；如果一直拉不到，请检查 Analytics Data API 是否已启用{% if not ga4_property_id %}，以及服务器是否配置了 GA4_PROPERTY_ID（数字资产 ID）{% endif %}。</p>
   {% endif %}
@@ -231,7 +231,7 @@
       {% endif %}
     </section>
   </div>
-  <p class="guide-note">已连接账号：{{ gsc_email }} · 资源 {{ gsc_site_url }} · {{ gsc_report.start_date }} 至 {{ gsc_report.end_date }}（近 {{ gsc_report.days }} 天）· 数据更新于 {{ gsc_report.fetched_at }}（每 6 小时缓存一次，可点“刷新关键词数据”手动刷新）。Search Console 的数据一般滞后约 2 天。</p>
+  <p class="guide-note">{% if sa_email %}服务账号永久授权：{{ sa_email }}{% else %}已连接账号：{{ gsc_email }}{% endif %} · 资源 {{ gsc_site_url }} · {{ gsc_report.start_date }} 至 {{ gsc_report.end_date }}（近 {{ gsc_report.days }} 天）· 数据更新于 {{ gsc_report.fetched_at }}（每 6 小时缓存一次，可点“刷新关键词数据”手动刷新）。Search Console 的数据一般滞后约 2 天。</p>
   {% else %}
   <p class="empty">Search Console 已连接，但还没有拉到数据。请点“刷新关键词数据”试一次；如果一直拉不到，请检查 Search Console API 是否已启用。</p>
   {% endif %}
