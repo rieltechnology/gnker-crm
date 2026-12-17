@@ -229,9 +229,21 @@ def html_to_text(html: str, limit: int = MAX_CHARS_PER_PAGE) -> str:
     return extractor.text()[:limit]
 
 
+def normalize_url(url: str) -> str:
+    """Prepend https:// when a stored website is a bare domain
+    (research imports store domains without a scheme; httpx
+    refuses scheme-less URLs, which silently failed every
+    screening fetch for those candidates)."""
+    u = (url or "").strip()
+    if u and not u.lower().startswith(("http://", "https://")):
+        return "https://" + u
+    return u
+
+
 def fetch_html(url: str, timeout: float = FETCH_TIMEOUT) -> str:
     """Raw HTML of one page via httpx. Raises FetchError on any
     failure (network error, non-200, empty body)."""
+    url = normalize_url(url)
     try:
         resp = httpx.get(
             url, headers={"User-Agent": FETCH_UA}, timeout=timeout,
@@ -263,6 +275,7 @@ def fetch_page_text(
     text is returned as-is. `browser` is a BrowserSession shared by
     the research batch (launch once, many pages).
     """
+    url = normalize_url(url)
     text = html_to_text(fetch_html(url, timeout=timeout))
     if len(text) >= SHORT_TEXT_CHARS:
         return text
@@ -284,6 +297,7 @@ def fetch_homepage(
     both fail or the page has no visible text. The returned html is
     always the static one (used for link extraction); the text is
     whichever is longer."""
+    url = normalize_url(url)
     html = fetch_html(url, timeout=timeout)
     text = html_to_text(html)
     if len(text) >= SHORT_TEXT_CHARS:
