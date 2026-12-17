@@ -437,7 +437,7 @@ def test_migration_single_head_backfill_and_roundtrip(tmp_path, monkeypatch):
     db_file = tmp_path / "mig.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
     cfg = Config("alembic.ini")
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["b8e4f2a6c913"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["f1a2b3c4d5e6"]
 
     # Start from the previous head and seed the known models.
     command.upgrade(cfg, "7f85bab6e70c")
@@ -548,7 +548,7 @@ def test_migration_presenter_columns_roundtrip(tmp_path, monkeypatch):
     db_file = tmp_path / "mig.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
     cfg = Config("alembic.ini")
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["b8e4f2a6c913"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["f1a2b3c4d5e6"]
 
     presenter_cols = {
         "wireless_range", "laser_range", "controls", "power_battery",

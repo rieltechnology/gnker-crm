@@ -45,6 +45,48 @@ def acquisition_page(request: Request, db: Session = Depends(get_db)):
         .filter(AcquisitionCandidate.status == CandidateStatus.PENDING)
         .count()
     )
+    from app.services import icp as icp_service
+
+    icp_profile = icp_service.load_icp(db)
+    high_threshold = int(icp_profile.get("auto_enrich_threshold", 60))
+    engine = {
+        "pending": pending_candidates,
+        "screened": db.query(AcquisitionCandidate).filter(
+            AcquisitionCandidate.status == CandidateStatus.PENDING,
+            AcquisitionCandidate.ai_screened_at.isnot(None),
+        ).count(),
+        "enriched": db.query(AcquisitionCandidate).filter(
+            AcquisitionCandidate.status == CandidateStatus.PENDING,
+            AcquisitionCandidate.enrich_status.in_(["verified", "mx_ok"]),
+        ).count(),
+        "high": db.query(AcquisitionCandidate).filter(
+            AcquisitionCandidate.status == CandidateStatus.PENDING,
+            AcquisitionCandidate.icp_score >= high_threshold,
+        ).count(),
+        "imported": db.query(AcquisitionCandidate).filter(
+            AcquisitionCandidate.status == CandidateStatus.IMPORTED
+        ).count(),
+        "mining_enabled": mining.effective_mining_enabled(db),
+        "mining_interval": mining.effective_mining_interval_hours(db),
+        "queries_count": len(mining.effective_queries(db)),
+        "top": db.query(AcquisitionCandidate).filter(
+            AcquisitionCandidate.status == CandidateStatus.PENDING
+        ).order_by(
+            AcquisitionCandidate.icp_score.desc(),
+            AcquisitionCandidate.discovered_at.desc(),
+        ).limit(8).all(),
+    }
+    waiting_sequences = sum(
+        1 for s in sequences.values()
+        if s.status == SequenceStatus.PAUSED and s.current_step == 1
+    )
+    drafts = {}
+    step1 = next(
+        (t for t in acq.ensure_templates(db) if t.step == 1), None
+    )
+    if step1 is not None:
+        for lead in pagination.items:
+            drafts[lead.id] = acq.render_template(step1, lead)
     return templates.TemplateResponse(
         request,
         "acquisition/dashboard.html",
@@ -55,6 +97,12 @@ def acquisition_page(request: Request, db: Session = Depends(get_db)):
             pagination=pagination,
             sequences=sequences,
             pending_candidates=pending_candidates,
+            engine=engine,
+            icp_profile=icp_profile,
+            outreach_enabled=acq.outreach_enabled(db),
+            outreach_daily_cap=acq.outreach_daily_cap(db),
+            waiting_sequences=waiting_sequences,
+            drafts=drafts,
             lead_labels=LeadStatus.LABELS,
             seq_labels={
                 SequenceStatus.ACTIVE: "进行中",
@@ -70,7 +118,7 @@ def acquisition_page(request: Request, db: Session = Depends(get_db)):
 @router.get("/acquisition/candidates")
 def candidates_page(
     request: Request, status: str = "pending", ai: str = "",
-    notice: str = "", db: Session = Depends(get_db),
+    tier: str = "", notice: str = "", db: Session = Depends(get_db),
 ):
     """Review queue for search-mined candidates.
 
@@ -84,8 +132,8 @@ def candidates_page(
     mined again.
     """
     query = db.query(AcquisitionCandidate).order_by(
+        AcquisitionCandidate.icp_score.desc(),
         AcquisitionCandidate.ai_score.desc().nulls_last(),
-        AcquisitionCandidate.score.desc(),
         AcquisitionCandidate.discovered_at.desc(),
     )
     if status in CandidateStatus.ALL:
@@ -98,7 +146,19 @@ def candidates_page(
         query = query.filter(
             AcquisitionCandidate.ai_fit == CandidateAIFit.LIKELY
         )
-    pagination = paginate_query(query, request)
+    from app.services import icp as icp_service
+
+    icp_profile = icp_service.load_icp(db)
+    tier_filter = tier if tier in ("1", "2", "0") else ""
+    if tier_filter:
+        wanted = int(tier_filter)
+        rows = query.all()
+        rows = [c for c in rows if icp_service.tier_of(c.country, icp_profile) == wanted]
+        from app.routers.common import paginate_list
+
+        pagination = paginate_list(rows, request)
+    else:
+        pagination = paginate_query(query, request)
     counts = {
         s: db.query(AcquisitionCandidate)
         .filter(AcquisitionCandidate.status == s)
@@ -116,6 +176,8 @@ def candidates_page(
             counts=counts,
             candidate_labels=CandidateStatus.LABELS,
             ai_filter=ai_filter,
+            tier_filter=tier_filter,
+            icp_profile=icp_profile,
             ai_labels=CandidateAIFit.LABELS,
             ai_engine_labels=candidate_ai.ENGINE_DISPLAY,
             notice=notice,
@@ -184,6 +246,92 @@ def candidate_reject(candidate_id: int, db: Session = Depends(get_db)):
         mining.reject_candidate(db, candidate)
     return RedirectResponse(url="/acquisition/candidates?status=pending", status_code=303)
 
+
+
+@router.post("/acquisition/candidates/bulk")
+async def candidates_bulk(request: Request, db: Session = Depends(get_db)):
+    """Bulk review actions: approve / reject / restore the checked
+    candidates, or apply a threshold rule to all pending rows.
+    Approval reuses the single-candidate path; nothing here sends
+    mail (sequences start paused and need an explicit start)."""
+    form = await request.form()
+    action = (form.get("action") or "").strip()
+    rule = (form.get("rule") or "").strip()
+    from app.services import icp as icp_service
+
+    icp_profile = icp_service.load_icp(db)
+    if rule in ("approve_high", "reject_low"):
+        threshold = int(
+            icp_profile.get(
+                "approve_threshold" if rule == "approve_high"
+                else "auto_reject_threshold",
+                70 if rule == "approve_high" else 20,
+            )
+        )
+        query = db.query(AcquisitionCandidate).filter(
+            AcquisitionCandidate.status == CandidateStatus.PENDING
+        )
+        if rule == "approve_high":
+            query = query.filter(
+                AcquisitionCandidate.icp_score >= threshold
+            )
+        else:
+            query = query.filter(
+                AcquisitionCandidate.icp_score < threshold,
+                AcquisitionCandidate.ai_fit == "not_fit",
+            )
+        targets = query.all()
+        action = "approve" if rule == "approve_high" else "reject"
+    else:
+        ids = []
+        for raw in form.getlist("ids"):
+            try:
+                ids.append(int(raw))
+            except (TypeError, ValueError):
+                continue
+        targets = (
+            db.query(AcquisitionCandidate)
+            .filter(AcquisitionCandidate.id.in_(ids))
+            .all()
+            if ids else []
+        )
+    done = 0
+    for candidate in targets:
+        try:
+            if action == "approve" and candidate.status == CandidateStatus.PENDING:
+                mining.approve_candidate(db, candidate)
+                done += 1
+            elif action == "reject" and candidate.status == CandidateStatus.PENDING:
+                mining.reject_candidate(db, candidate)
+                done += 1
+            elif action == "restore" and candidate.status == CandidateStatus.REJECTED:
+                candidate.status = CandidateStatus.PENDING
+                candidate.reviewed_at = None
+                db.add(candidate)
+                done += 1
+        except Exception:
+            db.rollback()
+    if action == "restore":
+        db.commit()
+    return RedirectResponse(
+        f"/acquisition/candidates?notice=bulk-{action}-{done}",
+        status_code=303,
+    )
+
+
+@router.post("/acquisition/sequences/start")
+async def sequences_start(request: Request, db: Session = Depends(get_db)):
+    """Start paused sequences (staggered by the daily cap). Sending
+    still requires the outreach switch to be on."""
+    form = await request.form()
+    ids = []
+    for raw in form.getlist("lead_ids"):
+        try:
+            ids.append(int(raw))
+        except (TypeError, ValueError):
+            continue
+    acq.start_sequences(db, ids or None)
+    return RedirectResponse("/acquisition?notice=seq-started", status_code=303)
 
 @router.get("/acquisition/import")
 def import_page(request: Request):

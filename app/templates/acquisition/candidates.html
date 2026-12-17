@@ -41,9 +41,18 @@
       <a class="btn btn-sm {% if not ai_filter %}btn-primary{% endif %}" href="/acquisition/candidates?status={{ status }}">全部候选</a>
       <a class="btn btn-sm {% if ai_filter == 'likely' %}btn-primary{% endif %}" href="/acquisition/candidates?status={{ status }}&ai=likely">只看 AI 认为是分销商的</a>
     </div>
+    <div class="cand-filter-group">
+      <span class="cand-filter-label">国家梯队</span>
+      <a class="btn btn-sm {% if not tier_filter %}btn-primary{% endif %}" href="/acquisition/candidates?status={{ status }}{% if ai_filter %}&ai={{ ai_filter }}{% endif %}">全部</a>
+      <a class="btn btn-sm {% if tier_filter == '1' %}btn-primary{% endif %}" href="/acquisition/candidates?status={{ status }}&tier=1{% if ai_filter %}&ai={{ ai_filter }}{% endif %}">第一梯队</a>
+      <a class="btn btn-sm {% if tier_filter == '2' %}btn-primary{% endif %}" href="/acquisition/candidates?status={{ status }}&tier=2{% if ai_filter %}&ai={{ ai_filter }}{% endif %}">第二梯队</a>
+      <a class="btn btn-sm {% if tier_filter == '0' %}btn-primary{% endif %}" href="/acquisition/candidates?status={{ status }}&tier=0{% if ai_filter %}&ai={{ ai_filter }}{% endif %}">其他国家</a>
+    </div>
   </div>
   <p class="cand-note">AI 深度调研：每家新候选都会多抓几页官网（首页 + 产品/关于/联系等，最多 5 页），再由 AI 一次读完给结论。列表默认按 AI 分数从高到低排。注意：AI 只看抓到的页面文字判断，不能核邮箱能不能收到信，也不能确认实时库存，纯 JS 渲染的站抓到的文字会很少——通过前仍请点开网站看一眼。</p>
-  {% if notice == "rescreened" %}
+  {% if notice.startswith("bulk-") %}
+  <div class="alert alert-info">批量操作完成：{{ notice }}。</div>
+  {% elif notice == "rescreened" %}
   <div class="alert alert-info">已重跑并更新了这家的 AI 分析。</div>
   {% elif notice == "rescreen-failed" %}
   <div class="alert">重跑失败，已保留原来的 AI 分析。可能是对方网站暂时打不开，或 AI 调用失败，稍后再试一次。</div>
@@ -63,18 +72,36 @@
 <section class="cand-list">
   <div class="cand-list-head">
     <h2>候选列表</h2>
-    <span class="cand-list-count">共 {{ pagination.total }} 条</span>
+    <span class="cand-list-count">共 {{ pagination.total }} 条 · 按 ICP 分从高到低</span>
   </div>
+  {% if status == "pending" %}
+  <form method="post" action="/acquisition/candidates/bulk" id="bulk-form">
+  <div class="cand-toolbar">
+    <div class="cand-filter-group">
+      <span class="cand-filter-label">批量（勾选下方卡片）</span>
+      <button class="btn btn-sm btn-primary" type="submit" name="action" value="approve">批量通过</button>
+      <button class="btn btn-sm" type="submit" name="action" value="reject">批量丢弃</button>
+    </div>
+    <div class="cand-filter-group">
+      <span class="cand-filter-label">按门槛一键</span>
+      <button class="btn btn-sm" type="submit" name="rule" value="approve_high">通过 ICP ≥ {{ icp_profile.approve_threshold }} 分的全部</button>
+      <button class="btn btn-sm" type="submit" name="rule" value="reject_low">丢弃 AI 不匹配且低分的全部</button>
+    </div>
+  </div>
+  <p class="cand-note">通过只建线索和暂停中的序列，不会发信；发送要在看板启动序列并打开发送开关（获客设置）。</p>
+  {% endif %}
   {% if pagination.items %}
   {% for c in pagination.items %}
   <article class="card cand-card">
     <div class="cand-top">
       <div class="cand-id">
+        {% if status == "pending" %}<label class="cand-check"><input type="checkbox" name="ids" value="{{ c.id }}" form="bulk-form"> 勾选</label>{% endif %}
         <h3 class="cand-name">{{ c.company_name }}</h3>
         {% if c.website %}<a class="cand-url" href="{{ c.website }}" target="_blank" rel="noopener">{{ c.website }}</a>{% endif %}
         <span class="cand-loc">{{ c.country or "—" }}{% if c.city %} / {{ c.city }}{% endif %}</span>
       </div>
       <div class="cand-scores">
+        <span class="cand-chip {% if c.icp_score >= 70 %}cand-chip-ai-likely{% elif c.icp_score >= 40 %}cand-chip-ai-unclear{% else %}cand-chip-ai-notfit{% endif %}" title="ICP 综合分：品类/邮箱/进口/目录/规模按权重，乘国家梯队系数">ICP {{ c.icp_score }} 分</span>
         <span class="cand-chip" title="关键词分数">关键词 {{ c.score }} 分</span>
         {% if c.ai_screened_at %}
         <span class="cand-chip {% if c.ai_fit == 'likely_distributor' %}cand-chip-ai-likely{% elif c.ai_fit == 'unclear' %}cand-chip-ai-unclear{% elif c.ai_fit == 'not_fit' %}cand-chip-ai-notfit{% endif %}">AI {{ c.ai_score if c.ai_score is not none else "—" }} 分 · {{ ai_labels.get(c.ai_fit, c.ai_fit) }}</span>
@@ -93,10 +120,22 @@
     <div class="cand-verdict cand-verdict-none">尚未做 AI 深度调研，可点下方重跑按钮先调研再决定。</div>
     {% endif %}
     <p class="cand-snippet">{{ c.snippet or "—" }}</p>
+    {% set bd = c.icp_breakdown_parsed %}
+    {% if bd %}
+    <details class="cand-details">
+      <summary>ICP 分构成（{{ bd.get("_tier", {}).get("label", "") }}）</summary>
+      <div class="cand-detail-body">
+        {% for key in ["category", "email", "import_records", "catalogue", "size"] %}
+        {% set comp = bd.get(key) %}
+        {% if comp %}<p class="cand-evidence">{{ comp.label }}：{{ comp.value }}/5（权重 {{ comp.weight }}）— {{ comp.note }}</p>{% endif %}
+        {% endfor %}
+      </div>
+    </details>
+    {% endif %}
     {% if c.notes %}<p class="cand-notes">{{ c.notes }}</p>{% endif %}
     {% if c.enrich_status %}
     <div class="cand-verdict">
-      <span class="cand-chip {% if c.enrich_status == 'verified' %}cand-chip-ai-likely{% elif c.enrich_status == 'accept_all' %}cand-chip-ai-unclear{% elif c.enrich_status == 'failed' %}cand-chip-ai-notfit{% endif %}">富化：{% if c.enrich_status == 'verified' %}已验证{% elif c.enrich_status == 'unverified' %}未验证{% elif c.enrich_status == 'accept_all' %}accept-all（未确认）{% elif c.enrich_status == 'failed' %}未找到邮箱{% else %}{{ c.enrich_status }}{% endif %}</span>
+      <span class="cand-chip {% if c.enrich_status == 'verified' %}cand-chip-ai-likely{% elif c.enrich_status == 'accept_all' %}cand-chip-ai-unclear{% elif c.enrich_status == 'failed' %}cand-chip-ai-notfit{% endif %}">富化：{% if c.enrich_status == 'verified' %}已验证{% elif c.enrich_status == 'mx_ok' %}域名可收信（地址未确认）{% elif c.enrich_status == 'unverified' %}未验证{% elif c.enrich_status == 'accept_all' %}accept-all（未确认）{% elif c.enrich_status == 'failed' %}未找到邮箱{% else %}{{ c.enrich_status }}{% endif %}</span>
       {% if c.enrich_email %}<span class="cand-reason">{{ c.enrich_email }}（{{ "官网爬取" if c.enrich_source == "site" else ("Hunter 查找" if c.enrich_source == "hunter" else ("常用格式推测" if c.enrich_source == "pattern" else ("AI 预审邮箱" if c.enrich_source == "ai" else c.enrich_source))) }}）</span>{% endif %}
       {% if c.enrich_status == 'unverified' %}<span class="cand-reason">未验证的邮箱只展示，不会自动填进联系人。</span>{% endif %}
       {% if c.enrich_status == 'accept_all' %}<span class="cand-reason">该域名接受所有地址，无法确认这个邮箱真实存在，批准时不会自动带入。</span>{% endif %}
@@ -168,6 +207,14 @@
       </div>
     </details>
     {% endif %}
+    {% if c.status == "rejected" %}
+    <div class="cand-actions">
+      <form method="post" action="/acquisition/candidates/bulk">
+        <input type="hidden" name="ids" value="{{ c.id }}">
+        <button class="btn btn-sm" type="submit" name="action" value="restore">恢复为待审核</button>
+      </form>
+    </div>
+    {% endif %}
     {% if c.status == "pending" %}
     <div class="cand-actions">
       <form method="post" action="/acquisition/candidates/{{ c.id }}/approve">
@@ -202,6 +249,7 @@
   </article>
   {% endfor %}
   {% include "_pagination.html" %}
+  {% if status == "pending" %}</form>{% endif %}
   {% else %}
   <p class="empty">这里还没有候选。定时搜索每天跑一次（默认 6 条查询），挖到的新公司会出现在这里等你审核。</p>
   {% endif %}

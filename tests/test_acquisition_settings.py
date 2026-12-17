@@ -23,6 +23,7 @@ from app.models import (
     SequenceStatus,
 )
 from app.services import (
+
     acquisition as acq,
     agnes,
     app_settings,
@@ -32,6 +33,16 @@ from app.services import (
     deepseek,
 )
 from app.services.acquisition import TEMPLATE_DEFINITIONS
+
+def _enable_outreach(db, now=None):
+    """Guardrails (2026-12-17): sequences start paused and sending
+    needs the outreach switch — tests that expect sends opt in."""
+    from app.services import acquisition as acq
+    from app.services import app_settings
+
+    app_settings.set_setting(db, "outreach_enabled", "true")
+    acq.start_sequences(db, now=now)
+
 
 
 # ---------------------------------------------------------------------
@@ -697,6 +708,7 @@ def test_run_outreach_uses_edited_template_subject(client):
     db.commit()
     now = datetime(2026, 11, 29, 10, 0, 0)
     acq.start_sequence(db, lead, now=now)
+    _enable_outreach(db, now)
     calls: list[dict] = []
     stats = acq.run_outreach(db, now=now, send_fn=_fake_send_factory(calls))
     assert stats["sent"] == 1
@@ -713,6 +725,7 @@ def test_run_outreach_disabled_step2_completes_after_step1(client):
     db.commit()
     now = datetime(2026, 11, 29, 10, 0, 0)
     acq.start_sequence(db, lead, now=now)
+    _enable_outreach(db, now)
     calls: list[dict] = []
     fake = _fake_send_factory(calls)
     assert acq.run_outreach(db, now=now, send_fn=fake)["sent"] == 1
@@ -730,6 +743,7 @@ def test_run_outreach_uses_sender_override(client):
     app_settings.set_setting(db, "acquisition_from_email", "dev2@mail.gnker.com")
     now = datetime(2026, 11, 29, 10, 0, 0)
     acq.start_sequence(db, lead, now=now)
+    _enable_outreach(db, now)
     calls: list[dict] = []
     stats = acq.run_outreach(db, now=now, send_fn=_fake_send_factory(calls))
     assert stats["sent"] == 1
@@ -742,6 +756,7 @@ def test_run_outreach_sender_override_without_account_sends_nothing(client):
     lead = _lead(db)
     app_settings.set_setting(db, "acquisition_from_email", "ghost@mail.gnker.com")
     acq.start_sequence(db, lead)
+    _enable_outreach(db)
     calls: list[dict] = []
     stats = acq.run_outreach(db, send_fn=_fake_send_factory(calls))
     assert stats["sent"] == 0
@@ -761,7 +776,7 @@ def test_acquisition_page_admin_only(client):
     assert "发件邮箱" in resp.text
     assert "挖矿设置" in resp.text
     assert "AI 预审" in resp.text
-    assert "Wireless presentation remotes" in resp.text
+    assert "Wholesale inquiry: wireless presentation remotes" in resp.text
     assert "sales@mail.gnker.com" in resp.text
     assert "Brazil | wireless presentation remote distributor Brazil" in resp.text
     assert "获客设置" in resp.text  # nav item
