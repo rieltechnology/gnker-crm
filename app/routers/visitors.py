@@ -93,6 +93,9 @@ def visitors_page(
     stats = logstats.get_range_stats(db, days)
 
     # --- GA4 (last `days` days) ---
+    from app.services import service_account
+
+    sa_email = service_account.get_config(db).get("email", "")
     ga4_connected = ga4_sync.is_connected(db)
     ga4_report = None
     ga4_error = ""
@@ -139,6 +142,7 @@ def visitors_page(
             ga4_report=ga4_report,
             ga4_error=ga4_error,
             ga4_email=ga4_email,
+            sa_email=sa_email,
             ga4_property_id=settings.ga4_property_id,
             ga4_measurement_id="G-8Q874CL4CJ",
             gsc_connected=gsc_connected,
