@@ -509,6 +509,18 @@ def enrich_candidate(
         if email not in seen:
             seen.add(email)
             ordered.append({"email": email, "source": "site"})
+    # A previously recorded published email (e.g. from research
+    # import) is evidence too: keep it in the running so a crawl
+    # miss never downgrades it to a pattern guess.
+    prior_email = (candidate.enrich_email or "").strip().lower()
+    prior_source = (candidate.enrich_source or "").strip()
+    if (
+        _valid_email(prior_email)
+        and prior_source in ("site", "ai", "hunter")
+        and prior_email not in seen
+    ):
+        seen.add(prior_email)
+        ordered.append({"email": prior_email, "source": prior_source})
     ai_email = (candidate.ai_contact_email or "").strip().lower()
     if _valid_email(ai_email) and ai_email not in seen:
         seen.add(ai_email)

@@ -413,6 +413,36 @@ def test_enrich_no_email_found(monkeypatch):
     assert row.enrich_status == "failed"
 
 
+def test_enrich_keeps_prior_published_email_when_crawl_misses(monkeypatch):
+    """A research-imported published email (source=site) must survive
+    enrichment even when the site crawl finds nothing — it is
+    evidence, not a guess, and must not be downgraded to a pattern."""
+    db = _db()
+    _patch_empty_site(monkeypatch)
+    row = _candidate(
+        db,
+        ai_contact_email="",
+        enrich_email="ana@acme.example.com",
+        enrich_source="site",
+        enrich_status="mx_ok",
+    )
+    result = enrich_candidate(db, row, provider=None, search_fn=lambda q: [])
+    assert result["enriched"] is True
+    assert row.enrich_email == "ana@acme.example.com"
+    assert row.enrich_source == "site"
+    assert row.enrich_status in ("mx_ok", "unverified")
+
+
+def test_normalize_url_adds_scheme_to_bare_domains():
+    from app.services.page_fetch import normalize_url
+
+    assert normalize_url("technicontact.com") == "https://technicontact.com"
+    assert normalize_url("www.example.com/x") == "https://www.example.com/x"
+    assert normalize_url("https://example.com") == "https://example.com"
+    assert normalize_url("http://example.com") == "http://example.com"
+    assert normalize_url("") == ""
+
+
 def test_enrich_pending_candidates_batch(monkeypatch):
     db = _db()
     _patch_site(monkeypatch)
