@@ -219,15 +219,26 @@ def normalize_query_rows(rows) -> list[tuple[str, str]] | None:
 
 
 def effective_queries(db: Session | None = None) -> list[tuple[str, str]]:
-    """Search-query list for the next mining run: the workbench
-    override (candidate_mining_queries, JSON) when it parses to at
-    least one usable row, else the shipped MINING_QUERIES."""
-    from app.services import app_settings
+    """Search-query list for the next mining run. Precedence: the
+    workbench manual override (candidate_mining_queries, JSON) when
+    it parses to at least one usable row; else the queries
+    generated from the ICP profile (app.services.icp) when a
+    profile is stored; else the shipped MINING_QUERIES."""
+    from app.services import app_settings, icp
 
     parsed = normalize_query_rows(
         app_settings.get_json_setting(db, "candidate_mining_queries")
     )
-    return parsed if parsed else list(MINING_QUERIES)
+    if parsed:
+        return parsed
+    try:
+        if app_settings.has_setting(db, icp.ICP_SETTING_KEY):
+            generated = icp.generate_queries(icp.load_icp(db))
+            if generated:
+                return generated
+    except Exception:
+        pass
+    return list(MINING_QUERIES)
 
 
 def parse_query_text(text: str) -> list[tuple[str, str]] | None:
@@ -861,6 +872,12 @@ def _result_to_candidate(
         discovered_at=now,
         notes=f"来源：{url}" if url else "",
     )
+    try:
+        from app.services import icp
+
+        icp.apply_score(candidate, icp.load_icp(db))
+    except Exception:
+        pass
     db.add(candidate)
     known.add(domain)
     return candidate
@@ -1056,13 +1073,24 @@ def approve_candidate(
     # only — deliverability is never verified here.)
     enrich_email = (candidate.enrich_email or "").strip().lower()
     email_source = ""
-    if (
+    enrich_usable = (
         candidate.enrich_status == "verified"
+        or (
+            candidate.enrich_status == "mx_ok"
+            and candidate.enrich_source in ("site", "ai", "hunter")
+        )
+    )
+    if (
+        enrich_usable
         and "@" in enrich_email
         and "." in enrich_email.split("@", 1)[1]
     ):
         contact_email = enrich_email
-        email_source = "enriched-verified"
+        email_source = (
+            "enriched-verified"
+            if candidate.enrich_status == "verified"
+            else "enriched-mx"
+        )
     else:
         ai_email = (candidate.ai_contact_email or "").strip().lower()
         if "@" not in ai_email or "." not in ai_email.split("@", 1)[1]:
@@ -1076,7 +1104,7 @@ def approve_candidate(
         "website": candidate.website,
         "lead_type": "",
         "source": "search-mining",
-        "lead_score": candidate.score,
+        "lead_score": candidate.icp_score or candidate.score,
         "contact_name": "",
         "contact_email": contact_email,
         "notes": candidate.snippet or "",
@@ -1088,7 +1116,14 @@ def approve_candidate(
         candidate.reviewed_at = now
         suffix = f"已导入为线索（批次 {batch}）。"
         if email_source == "enriched-verified":
-            suffix += f"富化邮箱（Hunter 已验证）{contact_email} 已带入。"
+            label = (
+                "Hunter 已验证"
+                if candidate.enrich_source == "hunter"
+                else "已验证"
+            )
+            suffix += f"富化邮箱（{label}）{contact_email} 已带入。"
+        elif email_source == "enriched-mx":
+            suffix += f"富化邮箱（域名可收信）{contact_email} 已带入。"
         elif contact_email:
             suffix += f"联系邮箱 {contact_email} 已带入。"
         candidate.notes = f"{candidate.notes}\n{suffix}" if candidate.notes else suffix

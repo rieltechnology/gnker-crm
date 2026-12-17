@@ -27,6 +27,15 @@ from app.models.mail import MessageDirection
 from app.services import acquisition as acq
 
 
+def _enable_outreach(db, now=None):
+    """Guardrails (2026-12-17): sequences start paused and sending
+    needs the outreach switch — tests that expect sends opt in."""
+    from app.services import app_settings
+
+    app_settings.set_setting(db, "outreach_enabled", "true")
+    acq.start_sequences(db, now=now)
+
+
 # ---------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------
@@ -224,9 +233,11 @@ def test_confirm_import_creates_lead_company_person_opportunity_and_sequence(cli
     assert "customs-data" in opp.notes
     seq = db_session.query(OutreachSequence).one()
     assert seq.lead_id == lead.id
-    assert seq.status == SequenceStatus.ACTIVE
+    # Guardrail (2026-12-17): import creates the sequence paused;
+    # sending needs an explicit start + the outreach switch.
+    assert seq.status == SequenceStatus.PAUSED
     assert seq.current_step == 1
-    assert seq.next_send_at is not None
+    assert seq.next_send_at is None
 
 
 def test_confirm_import_without_email_creates_no_sequence(client):
@@ -305,6 +316,7 @@ def test_run_outreach_sends_step1_and_advances(client):
     lead = _lead(db_session)
     now = datetime(2026, 11, 29, 10, 0, 0)
     acq.start_sequence(db_session, lead, now=now)
+    _enable_outreach(db_session, now)
     calls: list[dict] = []
     stats = acq.run_outreach(db_session, now=now, send_fn=_fake_send_factory(calls))
     assert stats["sent"] == 1
@@ -328,6 +340,7 @@ def test_run_outreach_completes_after_step3_and_never_sends_a_fourth(client):
     lead = _lead(db_session)
     now = datetime(2026, 11, 29, 10, 0, 0)
     acq.start_sequence(db_session, lead, now=now)
+    _enable_outreach(db_session, now)
     calls: list[dict] = []
     fake = _fake_send_factory(calls)
     assert acq.run_outreach(db_session, now=now, send_fn=fake)["sent"] == 1
@@ -349,6 +362,7 @@ def test_run_outreach_without_account_sends_nothing(client):
     db_session = _db()
     lead = _lead(db_session)
     acq.start_sequence(db_session, lead)
+    _enable_outreach(db_session)
     calls: list[dict] = []
     stats = acq.run_outreach(db_session, send_fn=_fake_send_factory(calls))
     assert stats["no_account"] == 1
@@ -362,6 +376,7 @@ def test_run_outreach_failed_send_is_recorded_and_retried(client):
     _account(db_session)
     lead = _lead(db_session)
     acq.start_sequence(db_session, lead)
+    _enable_outreach(db_session)
 
     def boom(db, account, to_addrs, cc_addrs, subject, body_text, **_kw):
         raise RuntimeError("SMTP refused")
@@ -393,6 +408,10 @@ def test_run_outreach_skips_leads_without_email(client):
     )
     db_session.add(seq)
     db_session.commit()
+    # Guardrail (2026-12-17): sending needs the outreach switch on.
+    from app.services import app_settings
+
+    app_settings.set_setting(db_session, "outreach_enabled", "true")
     calls: list[dict] = []
     stats = acq.run_outreach(db_session, send_fn=_fake_send_factory(calls))
     assert stats["skipped_no_email"] == 1
@@ -409,6 +428,7 @@ def test_detect_replies_stops_sequence_and_confirms_opportunity(client):
     account = _account(db_session)
     lead = _lead(db_session)
     seq = acq.start_sequence(db_session, lead)
+    _enable_outreach(db_session)
     started = seq.started_at
     # Buyer replies after the sequence started.
     reply = Message(
@@ -454,6 +474,7 @@ def test_detect_replies_ignores_mail_from_before_the_sequence(client):
     account = _account(db_session)
     lead = _lead(db_session)
     seq = acq.start_sequence(db_session, lead)
+    _enable_outreach(db_session)
     old = Message(
         account_id=account.id,
         provider_id="INBOX:99",
@@ -475,6 +496,7 @@ def test_detect_replies_ignores_other_senders(client):
     account = _account(db_session)
     lead = _lead(db_session)
     seq = acq.start_sequence(db_session, lead)
+    _enable_outreach(db_session)
     other = Message(
         account_id=account.id,
         provider_id="INBOX:101",
@@ -510,6 +532,7 @@ def test_unsubscribe_page_marks_lead_dead_and_pauses_sequence(client):
     db_session = _db()
     lead = _lead(db_session)
     acq.start_sequence(db_session, lead)
+    _enable_outreach(db_session)
     token = acq.unsubscribe_token(lead.id)
     anon = TestClient(app, raise_server_exceptions=False)
     resp = anon.get(f"/acquisition/unsubscribe?lead_id={lead.id}&sig={token}")
@@ -589,6 +612,7 @@ def test_pause_and_resume_sequence(client):
     db_session = _db()
     lead = _lead(db_session)
     acq.start_sequence(db_session, lead)
+    _enable_outreach(db_session)
     resp = client.post(f"/acquisition/{lead.id}/pause", follow_redirects=False)
     assert resp.status_code == 303
     assert db_session.query(OutreachSequence).one().status == SequenceStatus.PAUSED
@@ -643,7 +667,7 @@ def test_migration_creates_acquisition_tables(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/acq-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["b8e4f2a6c913"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["f1a2b3c4d5e6"]
     command.upgrade(cfg, "head")
     inspector = inspect(create_engine(db_url))
     for table in (

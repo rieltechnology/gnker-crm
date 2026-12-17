@@ -29,6 +29,38 @@
 
 <section class="card">
   <div class="card-head">
+    <h2>获客引擎</h2>
+    <span class="card-hint">按 ICP 画像自动挖矿、预审、打分、补邮箱；只进待审队列，从不自动导入、从不自动发信</span>
+  </div>
+  <p>
+    挖矿{% if engine.mining_enabled %}开启{% else %}关闭{% endif %}（每 {{ engine.mining_interval }} 小时，{{ engine.queries_count }} 个 ICP 搜索词）·
+    待审候选 {{ engine.pending }}（已预审 {{ engine.screened }} · 已补邮箱 {{ engine.enriched }} · 高分 {{ engine.high }}）·
+    已导入 {{ engine.imported }}
+  </p>
+  {% if engine.top %}
+  <table class="table">
+    <thead><tr><th>高分候选 TOP</th><th>国家</th><th>ICP 分</th><th>AI 判定</th><th>邮箱状态</th></tr></thead>
+    <tbody>
+      {% for c in engine.top %}
+      <tr>
+        <td><strong>{{ c.company_name }}</strong>{% if c.website %}<div class="sub">{{ c.website }}</div>{% endif %}</td>
+        <td>{{ c.country or "—" }}</td>
+        <td>{{ c.icp_score }}</td>
+        <td>{{ c.ai_fit or "未预审" }}</td>
+        <td>{{ c.enrich_status or "未富化" }}{% if c.enrich_email %}<div class="sub">{{ c.enrich_email }}</div>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <p>
+    <a class="btn btn-sm btn-primary" href="/acquisition/candidates">去审核候选</a>
+    <a class="btn btn-sm" href="/settings/acquisition">ICP 画像与护栏设置</a>
+  </p>
+</section>
+
+<section class="card">
+  <div class="card-head">
     <h2>序列状态</h2>
     <span class="card-hint">开发信从 {{ from_email }} 发出；买家一回复，序列自动停止，后续请从 sales@gnker.com 跟进</span>
   </div>
@@ -47,6 +79,15 @@
     按状态：
     {% for status, count in stats.by_status.items() %}{{ lead_labels.get(status, status) }} {{ count }}{% if not loop.last %} · {% endif %}{% endfor %}
   </p>
+  <p>
+    发送护栏：{% if outreach_enabled %}<strong>已开启</strong>，每日上限 {{ outreach_daily_cap }} 封{% else %}<strong>已关闭</strong>（一封都不会发）{% endif %} ·
+    待启动序列 {{ waiting_sequences }} 个
+  </p>
+  {% if waiting_sequences %}
+  <form method="post" action="/acquisition/sequences/start" style="display:inline">
+    <button class="btn btn-sm btn-primary" type="submit">启动全部待启动序列（按每日上限错开）</button>
+  </form>
+  {% endif %}
   <form method="post" action="/acquisition/detect-replies" style="display:inline">
     <button class="btn btn-sm" type="submit">立即检测回复</button>
   </form>
@@ -90,9 +131,19 @@
         <td>{{ lead_labels.get(lead.status, lead.status) }}</td>
         <td>
           {% if seq %}
-            {{ seq_labels.get(seq.status, seq.status) }} · 第 {{ seq.current_step }} 步
+            {% if seq.status == "paused" and seq.current_step == 1 %}待启动{% else %}{{ seq_labels.get(seq.status, seq.status) }} · 第 {{ seq.current_step }} 步{% endif %}
             {% if seq.next_send_at %}<div class="sub">下次 {{ seq.next_send_at | shanghai('%Y-%m-%d %H:%M') }}</div>{% endif %}
           {% else %}—{% endif %}
+          {% set draft = drafts.get(lead.id) %}
+          {% if draft %}
+          <details class="cand-details">
+            <summary>预览第 1 封</summary>
+            <div class="cand-detail-body">
+              <p><strong>{{ draft[0] }}</strong></p>
+              <pre>{{ draft[1] }}</pre>
+            </div>
+          </details>
+          {% endif %}
         </td>
         <td>{{ lead.contact_email or "—" }}</td>
         <td>{{ lead.batch or "—" }}</td>

@@ -93,14 +93,34 @@ def pipeline_overview(db: Session, *, mail_unread: int = 0, replies_unread: int 
         .scalar()
         or 0
     )
+    try:
+        from app.models import AcquisitionCandidate, CandidateStatus
+        from app.services import icp as _icp
+
+        _threshold = int(_icp.load_icp(db).get("auto_enrich_threshold", 60))
+        _high_candidates = (
+            db.query(func.count(AcquisitionCandidate.id))
+            .filter(
+                AcquisitionCandidate.status == CandidateStatus.PENDING,
+                AcquisitionCandidate.icp_score >= _threshold,
+            )
+            .scalar()
+            or 0
+        )
+    except Exception:
+        _high_candidates = 0
     stages = [
         {
             "key": "leads",
             "label": "获客",
             "count": db.query(func.count(AcquisitionLead.id)).scalar() or 0,
-            "sub": "线索 · 找客户/开发信",
-            "href": "/acquisition",
-            "alert": "",
+            "sub": (
+                f"线索 · 待审高分候选 {_high_candidates}"
+                if _high_candidates
+                else "线索 · 找客户/开发信"
+            ),
+            "href": "/acquisition/candidates" if _high_candidates else "/acquisition",
+            "alert": f"{_high_candidates} 家高分候选待审" if _high_candidates else "",
         },
         {
             "key": "outreach",

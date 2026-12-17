@@ -72,8 +72,8 @@
   <div class="card-head"><h2>挖矿设置</h2></div>
   <p class="text-muted">
     worker 每天自动跑，用当前生效的搜索源找新的分销商/零售商候选；找到的公司只进待审队列，从不自动导入。
-    搜索词现在是演示器专用的词（共 {{ mining_queries_count }} 个{% if mining_queries_custom %}，本页已改过{% endif %}）；一体机的词以后要加必须另起清单，绝不混进这里。
-    留空的数字 = 恢复环境变量默认值；搜索词清单留空 = 恢复默认 23 个词。
+    搜索词按下方 ICP 画像自动生成（共 {{ mining_queries_count }} 个{% if mining_queries_custom %}，当前为本页手填清单{% endif %}）；手填清单留空 = 回到 ICP 自动生成。
+    留空的数字 = 恢复环境变量默认值。
   </p>
   <div class="form-grid">
     <div class="field">
@@ -125,6 +125,83 @@
       <label>每轮富化上限（0 = 不富化）</label>
       <input type="number" name="enrich_max_per_run" value="{{ enrich_max_per_run }}" min="0" max="20">
       <p class="text-muted">只给高分候选补邮箱。{% if not hunter_configured %}Hunter 未配置 key，富化不调 Hunter，只做爬官网 + 猜常用邮箱（都标“未验证”）。{% endif %}</p>
+    </div>
+  </div>
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>理想客户画像（ICP）</h2></div>
+  <p class="text-muted">
+    获客引擎的唯一标准：搜索词按这里的国家和关键词自动生成，候选按这里的权重打 ICP 分（0-100），
+    高分自动补邮箱，AI 判定不匹配且低分的自动丢弃（可恢复）。改完保存即重新给全部待审候选打分。
+    搜索词清单（上方）手填了内容时以手填为准；清空则回到 ICP 自动生成。
+  </p>
+  <div class="form-grid">
+    <div class="field">
+      <label>产品关键词（每行一个英文词）</label>
+      <textarea name="icp_keywords" rows="4">{{ icp_profile.keywords | join("\n") }}</textarea>
+    </div>
+    <div class="field">
+      <label>第一梯队国家（每行一个，英文名）</label>
+      <textarea name="icp_tier1" rows="4">{{ icp_profile.tier1_countries | join("\n") }}</textarea>
+    </div>
+    <div class="field">
+      <label>第二梯队国家（每行一个，英文名）</label>
+      <textarea name="icp_tier2" rows="4">{{ icp_profile.tier2_countries | join("\n") }}</textarea>
+    </div>
+    <div class="field">
+      <label>买家类型</label>
+      <textarea name="icp_buyer_types" rows="2">{{ icp_profile.buyer_types }}</textarea>
+    </div>
+    <div class="field">
+      <label>绝对排除</label>
+      <input type="text" name="icp_exclude" value="{{ icp_profile.exclude }}">
+    </div>
+    <div class="field">
+      <label>理想客户画像</label>
+      <textarea name="icp_profile_text" rows="2">{{ icp_profile.profile }}</textarea>
+    </div>
+    <div class="field">
+      <label>「就是它」的信号</label>
+      <textarea name="icp_signals" rows="2">{{ icp_profile.signals }}</textarea>
+    </div>
+    <div class="field">
+      <label>目标联系人</label>
+      <input type="text" name="icp_contact" value="{{ icp_profile.contact_target }}">
+    </div>
+  </div>
+  <h3>信号权重（0-10，越大越重要）</h3>
+  <div class="form-grid">
+    <div class="field"><label>品类匹配</label>
+      <input type="number" name="icp_w_category" value="{{ icp_profile.weights.category }}" min="0" max="10"></div>
+    <div class="field"><label>决策人邮箱</label>
+      <input type="number" name="icp_w_email" value="{{ icp_profile.weights.email }}" min="0" max="10"></div>
+    <div class="field"><label>进口记录</label>
+      <input type="number" name="icp_w_import_records" value="{{ icp_profile.weights.import_records }}" min="0" max="10"></div>
+    <div class="field"><label>网站目录</label>
+      <input type="number" name="icp_w_catalogue" value="{{ icp_profile.weights.catalogue }}" min="0" max="10"></div>
+    <div class="field"><label>公司规模</label>
+      <input type="number" name="icp_w_size" value="{{ icp_profile.weights.size }}" min="0" max="10"></div>
+    <div class="field"><label>自动补邮箱门槛（ICP 分）</label>
+      <input type="number" name="icp_auto_enrich" value="{{ icp_profile.auto_enrich_threshold }}" min="0" max="100"></div>
+    <div class="field"><label>一键通过门槛（ICP 分）</label>
+      <input type="number" name="icp_approve" value="{{ icp_profile.approve_threshold }}" min="0" max="100"></div>
+  </div>
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>发送护栏</h2></div>
+  <p class="text-muted">
+    批准候选只建线索和序列，序列默认暂停、不会发信。必须在这里打开发送开关、并在看板点「启动序列」才会发；
+    每天发送量不超过上限，启动时自动按天错开排期。预热没完成前请保持关闭。
+  </p>
+  <div class="form-grid">
+    <div class="field">
+      <label><input type="checkbox" name="outreach_enabled"{% if outreach_enabled %} checked{% endif %}> 允许发送开发信</label>
+    </div>
+    <div class="field">
+      <label>每日发送上限（封）</label>
+      <input type="number" name="outreach_daily_cap" value="{{ outreach_daily_cap }}" min="0" max="200">
     </div>
   </div>
 </section>

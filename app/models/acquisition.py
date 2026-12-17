@@ -130,6 +130,11 @@ class AcquisitionCandidate(Base):
     snippet: Mapped[str] = mapped_column(Text, default="")
     # Heuristic fit score (keyword signals in title + snippet).
     score: Mapped[int] = mapped_column(Integer, default=0)
+    # ICP score 0-100 (app.services.icp): weighted components
+    # (category / email / import records / catalogue / size) with a
+    # country-tier factor. icp_breakdown is the JSON evidence trail.
+    icp_score: Mapped[int] = mapped_column(Integer, default=0)
+    icp_breakdown: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(
         String(20), default=CandidateStatus.PENDING, nullable=False
     )
@@ -181,6 +186,16 @@ class AcquisitionCandidate(Base):
         unparsable) — used by the review page template."""
         try:
             data = json.loads(self.ai_analysis or "")
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    @property
+    def icp_breakdown_parsed(self) -> dict:
+        """The ICP score breakdown as a dict ({} when absent) — used
+        by the review page template."""
+        try:
+            data = json.loads(self.icp_breakdown or "")
         except ValueError:
             return {}
         return data if isinstance(data, dict) else {}

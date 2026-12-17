@@ -218,6 +218,18 @@ def sync_all_once() -> None:
                 _last_candidate_mining_at = time.monotonic()
                 if stats.get("new_candidates") or stats.get("errors"):
                     print(f"[worker] candidates: {stats}", flush=True)
+                # ICP pipeline (2026-12-17): screen the backlog,
+                # rescore, auto-enrich high scorers, auto-reject
+                # clear misfits. Never imports, never sends.
+                try:
+                    from app.services import icp
+
+                    pipe = icp.run_pipeline(db)
+                    if any(pipe.get(k) for k in ("screened", "enriched", "auto_rejected")) or pipe.get("errors"):
+                        print(f"[worker] icp pipeline: {pipe}", flush=True)
+                except Exception as e:
+                    print(f"[worker] icp pipeline failed: {e}", flush=True)
+                    traceback.print_exc()
         except Exception as e:
             print(f"[worker] candidates failed: {e}", flush=True)
             traceback.print_exc()

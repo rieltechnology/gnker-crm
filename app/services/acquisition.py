@@ -58,17 +58,17 @@ TEMPLATE_DEFINITIONS = [
         "key": "step1",
         "step": 1,
         "delay_days": 0,
-        "subject": "Wireless presentation remotes & all-in-one PCs — OEM/ODM supply from GNKER",
+        "subject": "Wholesale inquiry: wireless presentation remotes",
         "body": """Hi {{contact_name}},
 
-I'm William from GNKER (RIEL TECHNOLOGY CO., LIMITED), a Shenzhen-based manufacturer and exporter of workplace electronics.
+I'm Anna Yan from GNKER (RIEL TECHNOLOGY CO., LIMITED). We manufacture wireless presentation remotes, including the K400, K500, K801 and RF039, and 22 to 30 inch all-in-one PCs, with OEM and ODM options for logo, packaging and specifications.
 
-We design and manufacture wireless presentation remotes — including our K400, K500, K801 and RF039 series — and 22–30" all-in-one PCs, all available for OEM/ODM customization with your branding, packaging and specifications.
+Standard remotes have no minimum order; logo OEM starts at 200 units. Samples take 3 to 5 business days, and every product carries a 1-year warranty.
 
-If you are looking for a reliable supply partner for presentation remotes or all-in-one PCs, I would be glad to send samples and a quotation. What volumes are you typically buying, and which models interest you most?
+Would samples and a quotation be useful for {{company_name}}?
 
 Best regards,
-William
+Anna Yan
 GNKER — RIEL TECHNOLOGY CO., LIMITED
 https://www.gnker.com""",
     },
@@ -76,40 +76,49 @@ https://www.gnker.com""",
         "key": "step2",
         "step": 2,
         "delay_days": 4,
-        "subject": "Re: Wireless presentation remotes — CE, FCC & RoHS certified, OEM-ready",
+        "subject": "Re: Wholesale inquiry: wireless presentation remotes",
         "body": """Hi {{contact_name}},
 
-Just following up on my note about our wireless presentation remotes and all-in-one PCs.
+Following up on my note about GNKER wireless presentation remotes and all-in-one PCs.
 
-A few points that matter to distributors we work with:
-- CE, FCC and RoHS certifications can be arranged per order
-- OEM/ODM customization — logo, packaging, firmware and specifications
-- Stable supply from our partner factories in Shenzhen, with export experience worldwide
+Points distributors usually ask about:
+- CE, FCC and RoHS can be arranged per customer requirement
+- Logo, packaging and specification customization for OEM orders
+- Samples in 3 to 5 business days, production around one week
 
-We already supply distributors and brands in several markets, and we would be glad to do the same for {{company_name}}. Samples are available — shall I send a few units for your team to evaluate?
+Shall I send a few sample units for your team to evaluate?
 
 Best regards,
-William
+Anna Yan
 GNKER — RIEL TECHNOLOGY CO., LIMITED""",
     },
     {
         "key": "step3",
         "step": 3,
         "delay_days": 7,
-        "subject": "Closing the loop — GNKER presentation remotes",
+        "subject": "Wholesale inquiry: presentation remotes — closing the loop",
         "body": """Hi {{contact_name}},
 
-This is my last note on this — I don't want to fill your inbox.
+This is my last note on this, so I will keep it short.
 
-If presentation remotes or all-in-one PCs are on your sourcing list now or later in the year, reply to this email any time and I will send samples and a quotation right away. If the timing isn't right, no need to reply — I'll close this for now.
+If presentation remotes or all-in-one PCs are on your sourcing list this year, reply any time and I will send samples and a quotation. If the timing is not right, no reply is needed and I will close this for now.
 
 Thank you for your time.
 
 Best regards,
-William
+Anna Yan
 GNKER — RIEL TECHNOLOGY CO., LIMITED""",
     },
 ]
+
+# The pre-2026-12-17 shipped defaults, kept so ensure_templates
+# can refresh rows that still carry them verbatim (never edited by
+# the admin) to the current defaults. Edited rows are untouched.
+_LEGACY_TEMPLATE_SUBJECTS = {
+    "step1": "Wireless presentation remotes & all-in-one PCs — OEM/ODM supply from GNKER",
+    "step2": "Re: Wireless presentation remotes — CE, FCC & RoHS certified, OEM-ready",
+    "step3": "Closing the loop — GNKER presentation remotes",
+}
 
 
 def resolve_from_email(db: Session | None = None) -> str:
@@ -139,6 +148,14 @@ def ensure_templates(db: Session) -> list[OutreachTemplate]:
     existing = {t.key: t for t in db.query(OutreachTemplate).all()}
     changed = False
     for d in TEMPLATE_DEFINITIONS:
+        row = existing.get(d["key"])
+        if row is not None and row.subject == _LEGACY_TEMPLATE_SUBJECTS.get(d["key"]):
+            # Still the pre-2026-12-17 shipped text (never edited):
+            # refresh subject + body to the current defaults.
+            row.subject = d["subject"]
+            row.body = d["body"]
+            db.add(row)
+            changed = True
         if d["key"] not in existing:
             db.add(
                 OutreachTemplate(
@@ -614,11 +631,14 @@ def start_sequence(db: Session, lead: AcquisitionLead, now: datetime | None = No
     if existing is not None:
         return existing
     now = now or datetime.utcnow()
+    # Guardrail (2026-12-17): a new sequence starts PAUSED. Nothing
+    # sends until a human starts it (start_sequences) and the
+    # outreach switch is on — approval alone never sends mail.
     seq = OutreachSequence(
         lead_id=lead.id,
-        status=SequenceStatus.ACTIVE,
+        status=SequenceStatus.PAUSED,
         current_step=1,
-        next_send_at=now,
+        next_send_at=None,
         started_at=now,
     )
     db.add(seq)
@@ -698,6 +718,50 @@ def compliance_footer(lead: AcquisitionLead) -> str:
     return "\n".join(lines)
 
 
+def outreach_enabled(db: Session | None = None) -> bool:
+    """Global outreach switch (default OFF). While off, the worker
+    sends nothing, however many sequences are active."""
+    from app.services import app_settings
+
+    return app_settings.get_bool_setting(db, "outreach_enabled", False)
+
+
+def outreach_daily_cap(db: Session | None = None) -> int:
+    """Max outreach sends per UTC day (default 10)."""
+    from app.services import app_settings
+
+    return app_settings.get_int_setting(
+        db, "outreach_daily_cap", 10, min_value=0, max_value=200
+    )
+
+
+def start_sequences(
+    db: Session, lead_ids: list[int] | None = None,
+    now: datetime | None = None,
+) -> dict:
+    """Start paused sequences (all, or the given leads), staggering
+    first sends across days by the daily cap so a bulk start can
+    never burst. Returns {"started": n}."""
+    now = now or datetime.utcnow()
+    cap = max(1, outreach_daily_cap(db))
+    query = db.query(OutreachSequence).filter(
+        OutreachSequence.status == SequenceStatus.PAUSED,
+        OutreachSequence.current_step == 1,
+    )
+    if lead_ids:
+        query = query.filter(OutreachSequence.lead_id.in_(lead_ids))
+    seqs = query.order_by(OutreachSequence.id).all()
+    for i, seq in enumerate(seqs):
+        day = i // cap
+        slot = i % cap
+        seq.status = SequenceStatus.ACTIVE
+        seq.next_send_at = now + timedelta(days=day, minutes=45 * slot)
+        db.add(seq)
+    if seqs:
+        db.commit()
+    return {"started": len(seqs)}
+
+
 def run_outreach(
     db: Session, now: datetime | None = None, send_fn=None
 ) -> dict:
@@ -712,6 +776,26 @@ def run_outreach(
     send_fn = send_fn or send_mail
     ensure_templates(db)
     stats = {"sent": 0, "failed": 0, "skipped_no_email": 0, "no_account": 0}
+    if not outreach_enabled(db):
+        stats["disabled"] = 1
+        return stats
+    cap = outreach_daily_cap(db)
+    if cap <= 0:
+        stats["disabled"] = 1
+        return stats
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    sent_today = (
+        db.query(OutreachSend)
+        .filter(
+            OutreachSend.status == "sent",
+            OutreachSend.sent_at >= day_start,
+        )
+        .count()
+    )
+    budget = cap - sent_today
+    if budget <= 0:
+        stats["capped"] = 1
+        return stats
     from_email = resolve_from_email(db)
     if not from_email:
         return stats
@@ -731,6 +815,9 @@ def run_outreach(
         .all()
     )
     for seq in due:
+        if stats["sent"] >= budget:
+            stats["capped"] = 1
+            break
         lead = seq.lead
         if lead is None or not lead.contact_email:
             seq.status = SequenceStatus.PAUSED

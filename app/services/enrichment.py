@@ -110,12 +110,15 @@ def effective_enrichment_max_per_run(db: Session | None = None) -> int:
 
 
 def is_high_fit(candidate: AcquisitionCandidate) -> bool:
-    """High-fit means worth spending Hunter credits on: the AI
-    screening judged it a likely distributor, or its AI score is
-    80+ (the screening's own clear-fit band)."""
+    """High-fit means worth spending enrichment effort on: the AI
+    screening judged it a likely distributor, its AI score is 80+
+    (the screening's own clear-fit band), or its ICP score reaches
+    the auto-enrich threshold (60)."""
     if candidate.ai_fit == CandidateAIFit.LIKELY:
         return True
-    return (candidate.ai_score or 0) >= 80
+    if (candidate.ai_score or 0) >= 80:
+        return True
+    return (getattr(candidate, "icp_score", 0) or 0) >= 60
 
 
 # ---------------------------------------------------------------------
@@ -367,6 +370,44 @@ def _pattern_guesses(domain: str) -> list[str]:
     return [f"{local}@{domain}" for local in ROLE_LOCALS]
 
 
+def mx_accepts_mail(email: str, resolver=None) -> dict:
+    """Built-in deliverability pre-check: does the email's domain
+    publish MX records (or fall back to A/AAAA per RFC 5321)?
+
+    This proves the domain accepts mail; it does NOT prove the
+    specific mailbox exists, so callers must label the result
+    mx_ok, never verified. Never raises; DNS failures return
+    {"mx": False, "error": ...}. `resolver` is injectable for
+    tests (an object with .resolve(name, rdtype)).
+    """
+    domain = (email or "").split("@")[-1].strip().lower()
+    if not domain or "." not in domain:
+        return {"mx": False, "error": "bad-domain"}
+    try:
+        if resolver is None:
+            import dns.resolver
+
+            resolver = dns.resolver
+        try:
+            answers = resolver.resolve(domain, "MX")
+            hosts = [str(getattr(r, "exchange", r)).rstrip(".") for r in answers]
+            if hosts:
+                return {"mx": True, "hosts": hosts[:3]}
+        except Exception:
+            pass
+        # No MX: RFC 5321 implicit MX via A/AAAA.
+        for rdtype in ("A", "AAAA"):
+            try:
+                answers = resolver.resolve(domain, rdtype)
+                if list(answers):
+                    return {"mx": True, "hosts": [domain], "implicit": True}
+            except Exception:
+                continue
+        return {"mx": False, "error": "no-mx"}
+    except Exception as e:  # noqa: BLE001 — DNS trouble is data, not a crash
+        return {"mx": False, "error": e.__class__.__name__}
+
+
 def enrich_candidate(
     db: Session,
     candidate: AcquisitionCandidate,
@@ -539,7 +580,9 @@ def enrich_candidate(
         notes["hunter_status"] = hunter_status
 
     # 5. Pick the result. Verified wins; accept-all is flagged on
-    # its own; otherwise the best found address is kept unverified.
+    # its own; otherwise the best found address is kept unverified,
+    # upgraded to mx_ok when the built-in MX check proves the
+    # domain accepts mail (address existence stays unconfirmed).
     chosen: dict | None = None
     status = ""
     if verified is not None:
@@ -551,6 +594,11 @@ def enrich_candidate(
     elif ordered:
         chosen = ordered[0]
         status = "unverified"
+        if chosen["source"] in ("site", "ai", "hunter"):
+            mx = mx_accepts_mail(chosen["email"])
+            notes["mx_check"] = mx
+            if mx.get("mx"):
+                status = "mx_ok"
     if chosen is None:
         candidate.enrich_email = ""
         candidate.enrich_status = "failed"

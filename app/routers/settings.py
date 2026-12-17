@@ -566,10 +566,19 @@ def acquisition_settings_page(
             deepseek_configured=deepseek.is_configured(),
             custom_configured=custom_ai.is_configured(db),
             enrich_max_per_run=enrichment.effective_enrichment_max_per_run(db),
+            icp_profile=_icp_profile(db),
+            outreach_enabled=acq.outreach_enabled(db),
+            outreach_daily_cap=acq.outreach_daily_cap(db),
             hunter_configured=hunter.is_configured(),
             guide_sections=_ACQUISITION_GUIDE_SECTIONS,
         ),
     )
+
+
+def _icp_profile(db):
+    from app.services import icp as icp_service
+
+    return icp_service.load_icp(db)
 
 
 _ACQUISITION_GUIDE_SECTIONS = [
@@ -695,6 +704,68 @@ async def acquisition_settings_save(
             )
     else:
         app_settings.delete_setting(db, "candidate_mining_queries")
+
+    # --- ICP profile + outreach guardrails ---
+    from app.services import icp as icp_service
+
+    def _lines(name):
+        return [
+            line.strip()
+            for line in (form.get(name) or "").splitlines()
+            if line.strip()
+        ]
+
+    icp_data = {}
+    if _lines("icp_keywords"):
+        icp_data["keywords"] = _lines("icp_keywords")
+    if _lines("icp_tier1"):
+        icp_data["tier1_countries"] = _lines("icp_tier1")
+    if _lines("icp_tier2"):
+        icp_data["tier2_countries"] = _lines("icp_tier2")
+    for field, key in (
+        ("icp_buyer_types", "buyer_types"),
+        ("icp_exclude", "exclude"),
+        ("icp_profile_text", "profile"),
+        ("icp_signals", "signals"),
+        ("icp_contact", "contact_target"),
+    ):
+        value = (form.get(field) or "").strip()
+        if value:
+            icp_data[key] = value
+    weights = {}
+    for key in ("category", "email", "import_records", "catalogue", "size"):
+        w = _parse_int_or_none(form.get(f"icp_w_{key}") or "")
+        if w is not None and 0 <= w <= 10:
+            weights[key] = w
+        elif (form.get(f"icp_w_{key}") or "").strip():
+            kept.append(f"icp_w_{key}")
+    if weights:
+        icp_data["weights"] = weights
+    for field, key in (
+        ("icp_auto_enrich", "auto_enrich_threshold"),
+        ("icp_approve", "approve_threshold"),
+    ):
+        v = _parse_int_or_none(form.get(field) or "")
+        if v is not None and 0 <= v <= 100:
+            icp_data[key] = v
+        elif (form.get(field) or "").strip():
+            kept.append(field)
+    if icp_data:
+        icp_service.save_icp(db, icp_data)
+        try:
+            icp_service.rescore_pending(db)
+        except Exception:
+            pass
+    outreach_on = form.get("outreach_enabled") == "on"
+    _save_or_clear(
+        db, "outreach_enabled",
+        "true" if outreach_on else "false", "false",
+    )
+    cap = _parse_int_or_none(form.get("outreach_daily_cap") or "")
+    if cap is not None and 0 <= cap <= 200:
+        _save_or_clear(db, "outreach_daily_cap", str(cap), "10")
+    elif (form.get("outreach_daily_cap") or "").strip():
+        kept.append("outreach_daily_cap")
 
     # --- AI screening ---
     ai_on = form.get("ai_enabled") == "on"
