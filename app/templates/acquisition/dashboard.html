@@ -159,12 +159,14 @@
               <p><strong>{{ draft[0] }}</strong></p>
               <pre>{{ draft[1] }}</pre>
               <form method="post" action="/acquisition/{{ lead.id }}/custom-step1">
-                <label>定制主题（留空 = 用模板）
+                <div class="field">
+                  <label>定制主题（留空 = 用模板）</label>
                   <input type="text" name="subject" value="{{ lead.custom_subject }}">
-                </label>
-                <label>定制正文（≤120 词、无破折号、无价格）
+                </div>
+                <div class="field">
+                  <label>定制正文（≤120 词、无破折号、无价格）</label>
                   <textarea name="body" rows="9">{{ lead.custom_body }}</textarea>
-                </label>
+                </div>
                 <button class="btn btn-sm btn-primary" type="submit" name="action" value="save">保存定制首封</button>
                 {% if custom_flags.get(lead.id) %}
                 <button class="btn btn-sm" type="submit" name="action" value="reset">恢复模板</button>
@@ -181,7 +183,9 @@
           {% if lead.email_invalid %}
           <div class="sub"><span class="cand-chip">邮箱无效（退信）</span></div>
           <form method="post" action="/acquisition/{{ lead.id }}/fix-email">
-            <input type="email" name="contact_email" placeholder="换一个可用邮箱" required>
+            <div class="field">
+              <input type="email" name="contact_email" placeholder="换一个可用邮箱" required>
+            </div>
             <button class="btn btn-sm" type="submit">更新邮箱</button>
           </form>
           {% endif %}
