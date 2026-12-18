@@ -30,7 +30,9 @@ router = APIRouter(tags=["acquisition"])
 
 
 @router.get("/acquisition")
-def acquisition_page(request: Request, db: Session = Depends(get_db)):
+def acquisition_page(
+    request: Request, notice: str = "", db: Session = Depends(get_db)
+):
     acq.ensure_templates(db)
     stats = acq.dashboard_stats(db)
     pagination = paginate_query(
@@ -81,12 +83,12 @@ def acquisition_page(request: Request, db: Session = Depends(get_db)):
         if s.status == SequenceStatus.PAUSED and s.current_step == 1
     )
     drafts = {}
-    step1 = next(
-        (t for t in acq.ensure_templates(db) if t.step == 1), None
-    )
-    if step1 is not None:
-        for lead in pagination.items:
-            drafts[lead.id] = acq.render_template(step1, lead)
+    custom_flags = {}
+    for lead in pagination.items:
+        # Preview shows exactly what step 1 would send: the
+        # per-lead tailored draft when set, else the template.
+        drafts[lead.id] = acq.render_step1(db, lead)
+        custom_flags[lead.id] = acq.has_custom_step1(lead)
     return templates.TemplateResponse(
         request,
         "acquisition/dashboard.html",
@@ -103,6 +105,8 @@ def acquisition_page(request: Request, db: Session = Depends(get_db)):
             outreach_daily_cap=acq.outreach_daily_cap(db),
             waiting_sequences=waiting_sequences,
             drafts=drafts,
+            custom_flags=custom_flags,
+            notice=notice,
             lead_labels=LeadStatus.LABELS,
             seq_labels={
                 SequenceStatus.ACTIVE: "进行中",
@@ -204,6 +208,8 @@ def candidate_rescreen(
     )
     notice = ""
     if candidate is not None and candidate.status == CandidateStatus.PENDING:
+        # A human rescreen starts the retry budget fresh.
+        candidate_ai.reset_screen_retry(candidate)
         result = candidate_ai.screen_candidate(
             candidate.website,
             candidate.snippet or "",
@@ -216,6 +222,9 @@ def candidate_rescreen(
             db.commit()
             notice = "rescreened"
         else:
+            candidate_ai.apply_screen_failure(candidate, result)
+            db.add(candidate)
+            db.commit()
             notice = "rescreen-failed"
     url = "/acquisition/candidates?status=pending"
     if notice:
@@ -558,7 +567,97 @@ def sequence_resume(lead_id: int, db: Session = Depends(get_db)):
 @router.post("/acquisition/detect-replies")
 def detect_replies_now(db: Session = Depends(get_db)):
     acq.detect_replies(db)
+    acq.detect_bounces(db)
     return RedirectResponse(url="/acquisition", status_code=303)
+
+
+@router.post("/acquisition/{lead_id}/custom-step1")
+def lead_custom_step1(
+    lead_id: int,
+    action: str = Form(default="save"),
+    subject: str = Form(default=""),
+    body: str = Form(default=""),
+    db: Session = Depends(get_db),
+):
+    """Save or clear the lead's tailored first email. Saving is
+    validated against the standing draft rules (subject shape,
+    no em dash, ≤120 words, no prices); violations come back as
+    a notice and nothing is stored. Clearing returns the lead
+    to the shared step-1 template."""
+    lead = (
+        db.query(AcquisitionLead).filter(AcquisitionLead.id == lead_id).first()
+    )
+    notice = "custom-saved"
+    if lead is not None:
+        if action == "reset":
+            acq.set_custom_step1(db, lead, "", "")
+            notice = "custom-reset"
+        else:
+            errors = acq.set_custom_step1(db, lead, subject, body)
+            if errors:
+                notice = "custom-error:" + "；".join(errors)
+    from urllib.parse import quote
+
+    return RedirectResponse(
+        url=f"/acquisition?notice={quote(notice)}", status_code=303
+    )
+
+
+@router.post("/acquisition/{lead_id}/send-test")
+def lead_send_test(lead_id: int, db: Session = Depends(get_db)):
+    """Pre-flight: send this lead's rendered step-1 mail to the
+    operator's own mailbox ([TEST] subject). No OutreachSend row,
+    no cap consumption, no sequence state change."""
+    lead = (
+        db.query(AcquisitionLead).filter(AcquisitionLead.id == lead_id).first()
+    )
+    notice = "test-sent"
+    if lead is not None:
+        result = acq.send_test_email(db, lead)
+        if not result.get("sent"):
+            notice = "test-failed:" + (result.get("error") or "发送失败")
+    from urllib.parse import quote
+
+    return RedirectResponse(
+        url=f"/acquisition?notice={quote(notice)}", status_code=303
+    )
+
+
+@router.post("/acquisition/{lead_id}/fix-email")
+def lead_fix_email(
+    lead_id: int,
+    contact_email: str = Form(default=""),
+    db: Session = Depends(get_db),
+):
+    """Human fix after a bounce: set a replacement contact email
+    and clear the invalid flag. The sequence stays paused; the
+    operator resumes it explicitly."""
+    lead = (
+        db.query(AcquisitionLead).filter(AcquisitionLead.id == lead_id).first()
+    )
+    notice = "email-fixed"
+    email = (contact_email or "").strip().lower()
+    if lead is not None:
+        if "@" not in email or "." not in email.split("@", 1)[-1]:
+            notice = "email-fix-invalid"
+        else:
+            lead.contact_email = email
+            lead.email_invalid = False
+            db.add(lead)
+            seq = (
+                db.query(OutreachSequence)
+                .filter(OutreachSequence.lead_id == lead.id)
+                .first()
+            )
+            if seq is not None and seq.pause_reason == "bounce":
+                seq.pause_reason = ""
+                db.add(seq)
+            db.commit()
+    from urllib.parse import quote
+
+    return RedirectResponse(
+        url=f"/acquisition?notice={quote(notice)}", status_code=303
+    )
 
 
 @router.get("/acquisition/unsubscribe")

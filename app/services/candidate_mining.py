@@ -1107,6 +1107,10 @@ def approve_candidate(
         "lead_score": candidate.icp_score or candidate.score,
         "contact_name": "",
         "contact_email": contact_email,
+        # Tailored first email drafted during research rides
+        # along to the lead (empty = shared template).
+        "custom_subject": candidate.custom_subject or "",
+        "custom_body": candidate.custom_body or "",
         "notes": candidate.snippet or "",
     }
     batch = new_batch_id(db)

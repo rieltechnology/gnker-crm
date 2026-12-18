@@ -37,7 +37,9 @@ from app.models import (
     Person,
     Quote,
     SequenceStatus,
+    Task,
 )
+from app.models.task import TaskStatus
 from app.models.mail import MessageDirection
 from app.models.opportunity import OpportunityStage
 from app.models.note import NoteType
@@ -69,7 +71,7 @@ Would samples and a quotation be useful for {{company_name}}?
 
 Best regards,
 Anna Yan
-GNKER — RIEL TECHNOLOGY CO., LIMITED
+GNKER / RIEL TECHNOLOGY CO., LIMITED
 https://www.gnker.com""",
     },
     {
@@ -90,12 +92,75 @@ Shall I send a few sample units for your team to evaluate?
 
 Best regards,
 Anna Yan
-GNKER — RIEL TECHNOLOGY CO., LIMITED""",
+GNKER / RIEL TECHNOLOGY CO., LIMITED""",
     },
     {
         "key": "step3",
         "step": 3,
         "delay_days": 7,
+        "subject": "Wholesale inquiry: presentation remotes, closing the loop",
+        "body": """Hi {{contact_name}},
+
+This is my last note on this, so I will keep it short.
+
+If presentation remotes or all-in-one PCs are on your sourcing list this year, reply any time and I will send samples and a quotation. If the timing is not right, no reply is needed and I will close this for now.
+
+Thank you for your time.
+
+Best regards,
+Anna Yan
+GNKER / RIEL TECHNOLOGY CO., LIMITED""",
+    },
+]
+
+# The pre-2026-12-17 shipped defaults, kept so ensure_templates
+# can refresh rows that still carry them verbatim (never edited by
+# the admin) to the current defaults. Edited rows are untouched.
+_LEGACY_TEMPLATE_SUBJECTS = {
+    "step1": "Wireless presentation remotes & all-in-one PCs — OEM/ODM supply from GNKER",
+    "step2": "Re: Wireless presentation remotes — CE, FCC & RoHS certified, OEM-ready",
+    "step3": "Closing the loop — GNKER presentation remotes",
+}
+
+# The 2026-12-17 shipped bodies/subject, kept so ensure_templates
+# can refresh rows still carrying them verbatim to the current
+# defaults (2026-12-18: em dashes removed from cold-email copy —
+# the standing draft rule bans them). Rows the admin edited are
+# never touched: refresh requires an exact body match.
+_PREVIOUS_TEMPLATE_TEXT = {
+    "step1": {
+        "subject": "Wholesale inquiry: wireless presentation remotes",
+        "body": """Hi {{contact_name}},
+
+I'm Anna Yan from GNKER (RIEL TECHNOLOGY CO., LIMITED). We manufacture wireless presentation remotes, including the K400, K500, K801 and RF039, and 22 to 30 inch all-in-one PCs, with OEM and ODM options for logo, packaging and specifications.
+
+Standard remotes have no minimum order; logo OEM starts at 200 units. Samples take 3 to 5 business days, and every product carries a 1-year warranty.
+
+Would samples and a quotation be useful for {{company_name}}?
+
+Best regards,
+Anna Yan
+GNKER — RIEL TECHNOLOGY CO., LIMITED
+https://www.gnker.com""",
+    },
+    "step2": {
+        "subject": "Re: Wholesale inquiry: wireless presentation remotes",
+        "body": """Hi {{contact_name}},
+
+Following up on my note about GNKER wireless presentation remotes and all-in-one PCs.
+
+Points distributors usually ask about:
+- CE, FCC and RoHS can be arranged per customer requirement
+- Logo, packaging and specification customization for OEM orders
+- Samples in 3 to 5 business days, production around one week
+
+Shall I send a few sample units for your team to evaluate?
+
+Best regards,
+Anna Yan
+GNKER — RIEL TECHNOLOGY CO., LIMITED""",
+    },
+    "step3": {
         "subject": "Wholesale inquiry: presentation remotes — closing the loop",
         "body": """Hi {{contact_name}},
 
@@ -109,15 +174,6 @@ Best regards,
 Anna Yan
 GNKER — RIEL TECHNOLOGY CO., LIMITED""",
     },
-]
-
-# The pre-2026-12-17 shipped defaults, kept so ensure_templates
-# can refresh rows that still carry them verbatim (never edited by
-# the admin) to the current defaults. Edited rows are untouched.
-_LEGACY_TEMPLATE_SUBJECTS = {
-    "step1": "Wireless presentation remotes & all-in-one PCs — OEM/ODM supply from GNKER",
-    "step2": "Re: Wireless presentation remotes — CE, FCC & RoHS certified, OEM-ready",
-    "step3": "Closing the loop — GNKER presentation remotes",
 }
 
 
@@ -152,6 +208,19 @@ def ensure_templates(db: Session) -> list[OutreachTemplate]:
         if row is not None and row.subject == _LEGACY_TEMPLATE_SUBJECTS.get(d["key"]):
             # Still the pre-2026-12-17 shipped text (never edited):
             # refresh subject + body to the current defaults.
+            row.subject = d["subject"]
+            row.body = d["body"]
+            db.add(row)
+            changed = True
+        prev = _PREVIOUS_TEMPLATE_TEXT.get(d["key"])
+        if (
+            row is not None
+            and prev is not None
+            and row.subject == prev["subject"]
+            and row.body == prev["body"]
+        ):
+            # Still the 2026-12-17 shipped text verbatim (never
+            # edited): refresh to the current defaults.
             row.subject = d["subject"]
             row.body = d["body"]
             db.add(row)
@@ -560,6 +629,10 @@ def confirm_import(
             status=LeadStatus.NEW,
             contact_name=row["contact_name"],
             contact_email=row["contact_email"],
+            # Tailored first email drafted before approval (e.g.
+            # carried from the candidate at approval time).
+            custom_subject=(row.get("custom_subject") or "").strip(),
+            custom_body=(row.get("custom_body") or "").strip(),
             notes=row["notes"],
             batch=batch,
         )
@@ -663,6 +736,95 @@ def render_template(template: OutreachTemplate, lead: AcquisitionLead) -> tuple[
     return subject, body
 
 
+def _substitute(text: str, lead: AcquisitionLead) -> str:
+    contact = lead.contact_name.strip() or "there"
+    return text.replace("{{company_name}}", lead.company_name).replace(
+        "{{contact_name}}", contact
+    )
+
+
+def has_custom_step1(lead: AcquisitionLead) -> bool:
+    """True when the lead carries a tailored first email."""
+    return bool(
+        (lead.custom_subject or "").strip() and (lead.custom_body or "").strip()
+    )
+
+
+def render_step1(db: Session, lead: AcquisitionLead) -> tuple[str, str]:
+    """The step-1 subject + body this lead would receive: the
+    per-lead tailored draft when set, else the shared step-1
+    template. Placeholders are substituted either way. The
+    compliance footer is NOT included (the sender appends it)."""
+    if has_custom_step1(lead):
+        return (
+            _substitute(lead.custom_subject.strip(), lead),
+            _substitute(lead.custom_body.strip(), lead),
+        )
+    template = (
+        db.query(OutreachTemplate)
+        .filter(OutreachTemplate.step == 1, OutreachTemplate.is_active == True)  # noqa: E712
+        .first()
+    )
+    if template is None:
+        ensure_templates(db)
+        template = (
+            db.query(OutreachTemplate)
+            .filter(OutreachTemplate.step == 1)
+            .first()
+        )
+    return render_template(template, lead)
+
+
+# Standing cold-email draft rules, enforced on tailored drafts:
+# subject shape, no em/en dash, plain text, word cap. Prices are
+# banned outright; the checker looks for the obvious markers.
+_DRAFT_PRICE_RE = re.compile(
+    r"(\$\s?\d|USD\s?\d|€\s?\d|price\s*(is|:)|per\s+unit\s*[:$])", re.IGNORECASE
+)
+
+
+def validate_custom_step1(subject: str, body: str) -> list[str]:
+    """Draft-rule violations for a tailored first email ([] = ok).
+
+    Both fields empty means "use the template" and is valid.
+    Exactly one field set is an error: a half override would send
+    a mismatched subject/body pair."""
+    subject = (subject or "").strip()
+    body = (body or "").strip()
+    if not subject and not body:
+        return []
+    errors: list[str] = []
+    if not subject or not body:
+        errors.append("主题和正文要么都填（定制首封），要么都留空（用模板）")
+        return errors
+    if not subject.lower().startswith("wholesale inquiry:"):
+        errors.append("主题须以 “Wholesale inquiry:” 开头")
+    if "—" in subject or "—" in body or "–" in subject or "–" in body:
+        errors.append("正文/主题含破折号（— 或 –），请改用逗号或句号")
+    words = len(re.findall(r"[A-Za-z0-9][A-Za-z0-9'./-]*", body))
+    if words > 120:
+        errors.append(f"正文 {words} 词，超过 120 词上限")
+    if _DRAFT_PRICE_RE.search(body) or _DRAFT_PRICE_RE.search(subject):
+        errors.append("正文/主题疑似含价格，开发信不得写价格")
+    return errors
+
+
+def set_custom_step1(
+    db: Session, lead: AcquisitionLead, subject: str, body: str
+) -> list[str]:
+    """Save (or clear, when both empty) the lead's tailored first
+    email. Returns draft-rule violations; nothing is saved when
+    the list is non-empty."""
+    errors = validate_custom_step1(subject, body)
+    if errors:
+        return errors
+    lead.custom_subject = (subject or "").strip()
+    lead.custom_body = (body or "").strip()
+    db.add(lead)
+    db.commit()
+    return []
+
+
 def unsubscribe_token(lead_id: int) -> str:
     """HMAC token for the one-click unsubscribe link of one lead."""
     raw = hmac.new(
@@ -751,6 +913,9 @@ def start_sequences(
     if lead_ids:
         query = query.filter(OutreachSequence.lead_id.in_(lead_ids))
     seqs = query.order_by(OutreachSequence.id).all()
+    # A bounced (invalid) address is never started again until a
+    # human fixes the address and clears the flag.
+    seqs = [s for s in seqs if s.lead is not None and not s.lead.email_invalid]
     for i, seq in enumerate(seqs):
         day = i // cap
         slot = i % cap
@@ -825,6 +990,15 @@ def run_outreach(
             db.commit()
             stats["skipped_no_email"] += 1
             continue
+        if lead.email_invalid:
+            # The address bounced before: never send to it again.
+            seq.status = SequenceStatus.PAUSED
+            seq.pause_reason = "bounce"
+            seq.next_send_at = None
+            db.add(seq)
+            db.commit()
+            stats["skipped_no_email"] += 1
+            continue
         template = (
             db.query(OutreachTemplate)
             .filter(
@@ -858,7 +1032,10 @@ def run_outreach(
             )
             db.add(send_row)
             db.flush()
-        subject, body = render_template(template, lead)
+        if seq.current_step == 1 and has_custom_step1(lead):
+            subject, body = render_step1(db, lead)
+        else:
+            subject, body = render_template(template, lead)
         body = body + compliance_footer(lead)
         try:
             sent_msg = send_fn(db, account, [lead.contact_email], [], subject, body)
@@ -898,8 +1075,213 @@ def run_outreach(
 
 
 # ---------------------------------------------------------------------
+# Bounce detection
+# ---------------------------------------------------------------------
+
+_BOUNCE_SENDER_RE = re.compile(
+    r"(mailer-daemon|postmaster|mail delivery|delivery subsystem)",
+    re.IGNORECASE,
+)
+_BOUNCE_SUBJECT_RE = re.compile(
+    r"(undeliverable|delivery status notification|mail delivery failed|"
+    r"returned mail|delivery failure|failure notice|"
+    r"message not delivered|delivery has failed)",
+    re.IGNORECASE,
+)
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
+def _looks_like_bounce(message: Message) -> bool:
+    """A delivery-status notification: DSN sender or a failure
+    subject. Deliberately narrow — a buyer writing "delivery
+    failed" in a normal reply from their own address is not a
+    bounce, so a failure subject only counts from a DSN-style
+    sender or with a DSN subject shape."""
+    sender = (message.sender or "").lower()
+    subject = message.subject or ""
+    if _BOUNCE_SENDER_RE.search(sender):
+        return True
+    return bool(_BOUNCE_SUBJECT_RE.search(subject)) and (
+        "daemon" in sender or "postmaster" in sender or "noreply" in sender
+        or "no-reply" in sender or "notification" in sender
+    )
+
+
+def detect_bounces(db: Session, now: datetime | None = None) -> list[int]:
+    """Pause sequences whose sent step bounced; mark the address
+    invalid. Returns the lead ids newly marked.
+
+    Matching is strict so warm-up mail can never misfire: a
+    candidate bounce must (a) look like a delivery-status
+    notification, (b) arrive at/after the send it blames, and
+    (c) either reference the sent message's Message-ID
+    (In-Reply-To / References) or name the lead's exact contact
+    email in its body. A bounce blames at most one send (the
+    latest un-bounced send to that address before it arrived).
+    Idempotent: sends already marked bounced are skipped.
+    """
+    now = now or datetime.utcnow()
+    marked: list[int] = []
+    sent_rows = (
+        db.query(OutreachSend)
+        .filter(
+            OutreachSend.status == "sent",
+            OutreachSend.bounced_at.is_(None),
+            OutreachSend.sent_at.isnot(None),
+        )
+        .all()
+    )
+    if not sent_rows:
+        return marked
+    # Sent-message headers for Message-ID matching.
+    header_by_send: dict[int, str] = {}
+    msg_ids = [r.message_id for r in sent_rows if r.message_id]
+    if msg_ids:
+        for msg in db.query(Message).filter(Message.id.in_(msg_ids)).all():
+            if msg.message_id_header:
+                header_by_send[msg.id] = msg.message_id_header.strip().strip("<>")
+    earliest_send = min(r.sent_at for r in sent_rows)
+    bounces = (
+        db.query(Message)
+        .filter(
+            Message.direction == MessageDirection.INCOMING,
+            Message.is_deleted == False,  # noqa: E712
+            Message.received_at >= earliest_send,
+        )
+        .order_by(Message.received_at.asc())
+        .all()
+    )
+    for bounce in bounces:
+        if not _looks_like_bounce(bounce):
+            continue
+        received = bounce.received_at or bounce.created_at
+        refs = f"{bounce.in_reply_to or ''} {bounce.references_header or ''}"
+        body_emails = {
+            e.lower() for e in _EMAIL_RE.findall(bounce.body_text or "")
+        }
+        # Latest matching un-bounced send wins.
+        match: OutreachSend | None = None
+        for row in sorted(sent_rows, key=lambda r: r.sent_at, reverse=True):
+            if row.bounced_at is not None or row.status != "sent":
+                continue
+            if received is not None and row.sent_at and received < row.sent_at:
+                continue
+            seq = row.sequence
+            lead = seq.lead if seq is not None else None
+            if lead is None or not lead.contact_email:
+                continue
+            header = header_by_send.get(row.message_id or -1, "")
+            by_header = bool(header) and header in refs
+            by_recipient = lead.contact_email.lower() in body_emails
+            if by_header or by_recipient:
+                match = row
+                break
+        if match is None:
+            continue
+        seq = match.sequence
+        lead = seq.lead
+        match.status = "bounced"
+        match.bounced_at = received or now
+        match.error = f"退信：{bounce.subject or '投递失败通知'}"
+        db.add(match)
+        if seq.status in (SequenceStatus.ACTIVE, SequenceStatus.PAUSED):
+            seq.status = SequenceStatus.PAUSED
+            seq.pause_reason = "bounce"
+            seq.next_send_at = None
+            db.add(seq)
+        if not lead.email_invalid:
+            lead.email_invalid = True
+            db.add(lead)
+            marked.append(lead.id)
+        if lead.company_id:
+            db.add(
+                Note(
+                    company_id=lead.company_id,
+                    person_id=lead.person_id,
+                    opportunity_id=lead.opportunity_id,
+                    type=NoteType.EMAIL,
+                    content=(
+                        f"开发信退信：{lead.contact_email} 投递失败"
+                        f"（{bounce.subject or '投递失败通知'}），序列已自动暂停，"
+                        "该邮箱已标记无效。换可用邮箱后再手动恢复。"
+                    ),
+                    recorded_at=now,
+                )
+            )
+        db.commit()
+    return marked
+
+
+# ---------------------------------------------------------------------
+# Test send (pre-flight)
+# ---------------------------------------------------------------------
+
+TEST_RECIPIENT = "dsarewkopmn@gmail.com"
+
+
+def send_test_email(db: Session, lead: AcquisitionLead, send_fn=None) -> dict:
+    """Send this lead's rendered step-1 mail to the operator's own
+    mailbox as a pre-flight check.
+
+    The subject is prefixed "[TEST] "; no OutreachSend row is
+    created (the daily cap is untouched) and no sequence state
+    changes. Returns {"sent": bool, "error": str}."""
+    send_fn = send_fn or send_mail
+    from_email = resolve_from_email(db)
+    account = (
+        db.query(MailAccount).filter(MailAccount.email == from_email).first()
+        if from_email
+        else None
+    )
+    if account is None or not account.can_send:
+        return {"sent": False, "error": "发件邮箱未连接或无发送权限"}
+    subject, body = render_step1(db, lead)
+    body = body + compliance_footer(lead)
+    try:
+        send_fn(db, account, [TEST_RECIPIENT], [], f"[TEST] {subject}", body)
+    except Exception as e:  # noqa: BLE001 — report, never raise to UI
+        return {"sent": False, "error": str(e)[:300]}
+    return {"sent": True, "error": ""}
+
+
+# ---------------------------------------------------------------------
 # Reply detection
 # ---------------------------------------------------------------------
+
+REPLY_TASK_PREFIX = "回复开发信："
+
+
+def _ensure_reply_task(db: Session, lead: AcquisitionLead, reply: Message, now: datetime) -> None:
+    """Same-day follow-up task for a sequence reply (deduped per
+    opportunity: one open reply task at a time)."""
+    if not lead.opportunity_id:
+        return
+    existing = (
+        db.query(Task)
+        .filter(
+            Task.related_type == "opportunity",
+            Task.related_id == lead.opportunity_id,
+            Task.title.like(f"{REPLY_TASK_PREFIX}%"),
+        )
+        .first()
+    )
+    if existing is not None:
+        return
+    db.add(
+        Task(
+            title=f"{REPLY_TASK_PREFIX}{lead.company_name}",
+            status=TaskStatus.OPEN,
+            due_date=now.date(),
+            related_type="opportunity",
+            related_id=lead.opportunity_id,
+            notes=(
+                f"买家已回复开发信（{reply.subject or '无主题'}，"
+                f"发件人 {reply.sender or lead.contact_email}）。"
+                "请从 sales@gnker.com 跟进报价/样品。"
+            ),
+        )
+    )
+
 
 def detect_replies(db: Session, now: datetime | None = None) -> list[int]:
     """Mark leads whose buyer replied, and stop their sequences.
@@ -968,6 +1350,7 @@ def detect_replies(db: Session, now: datetime | None = None) -> list[int]:
                     recorded_at=now,
                 )
             )
+        _ensure_reply_task(db, lead, reply, now)
         db.commit()
         marked.append(lead.id)
     return marked
@@ -999,6 +1382,10 @@ def dashboard_stats(db: Session) -> dict:
     sent_steps = (
         db.query(OutreachSend).filter(OutreachSend.status == "sent").count()
     )
+    bounced_steps = (
+        db.query(OutreachSend).filter(OutreachSend.status == "bounced").count()
+    )
+    invalid_emails = sum(1 for lead in leads if lead.email_invalid)
     replied = seq_by_status.get(SequenceStatus.REPLIED, 0)
     reply_rate = (
         round(100.0 * replied / len(sent_sequence_ids), 1)
@@ -1025,6 +1412,8 @@ def dashboard_stats(db: Session) -> dict:
         "sequences": len(sequences),
         "seq_by_status": seq_by_status,
         "sent_steps": sent_steps,
+        "bounced_steps": bounced_steps,
+        "invalid_emails": invalid_emails,
         "sent_sequences": len(sent_sequence_ids),
         "replied": replied,
         "reply_rate": reply_rate,

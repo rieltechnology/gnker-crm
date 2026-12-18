@@ -97,7 +97,9 @@ def pipeline_overview(db: Session, *, mail_unread: int = 0, replies_unread: int 
         from app.models import AcquisitionCandidate, CandidateStatus
         from app.services import icp as _icp
 
-        _threshold = int(_icp.load_icp(db).get("auto_enrich_threshold", 60))
+        # High-score = at/above the approve threshold (default
+        # 70): the candidates a human should review first.
+        _threshold = int(_icp.load_icp(db).get("approve_threshold", 70))
         _high_candidates = (
             db.query(func.count(AcquisitionCandidate.id))
             .filter(
@@ -114,11 +116,9 @@ def pipeline_overview(db: Session, *, mail_unread: int = 0, replies_unread: int 
             "key": "leads",
             "label": "获客",
             "count": db.query(func.count(AcquisitionLead.id)).scalar() or 0,
-            "sub": (
-                f"线索 · 待审高分候选 {_high_candidates}"
-                if _high_candidates
-                else "线索 · 找客户/开发信"
-            ),
+            # The count is always visible (quiet 0 state included);
+            # the alert + review link appear only when > 0.
+            "sub": f"线索 · 待审高分候选 {_high_candidates}",
             "href": "/acquisition/candidates" if _high_candidates else "/acquisition",
             "alert": f"{_high_candidates} 家高分候选待审" if _high_candidates else "",
         },
@@ -164,7 +164,12 @@ def pipeline_overview(db: Session, *, mail_unread: int = 0, replies_unread: int 
             "alert": "",
         },
     ]
-    return {"stages": stages, "stuck": stuck, "stuck_total": stuck_total}
+    return {
+        "stages": stages,
+        "stuck": stuck,
+        "stuck_total": stuck_total,
+        "high_candidates": _high_candidates,
+    }
 
 
 # ---- Stage-advance actions (pipeline B) ----

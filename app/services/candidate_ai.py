@@ -41,7 +41,7 @@ and never touches mail sync, outreach, or workflows.
 import json
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
@@ -594,6 +594,52 @@ def apply_result(candidate: AcquisitionCandidate, result: dict) -> None:
     )
     candidate.ai_pages_checked = result.get("pages_checked") or 0
     candidate.ai_screened_at = datetime.utcnow()
+    # A success clears the retry state: the site is reachable.
+    candidate.screen_attempts = 0
+    candidate.screen_next_retry_at = None
+    candidate.screen_blocked_reason = ""
+
+
+# Screening retry policy (2026-12-18): a site whose fetch keeps
+# failing (anti-bot block, dead host) is deferred with backoff so
+# it cannot stall the queue head; after MAX_SCREEN_ATTEMPTS fetch
+# failures it leaves the automatic rotation (still reviewable and
+# manually rescreenable). AI-side failures are infrastructure, not
+# the candidate's fault: short deferral, no attempt counted.
+MAX_SCREEN_ATTEMPTS = 5
+_FETCH_FAILURE_MARKERS = ("抓取失败", "首页抓取失败")
+
+
+def _is_fetch_failure(result: dict) -> bool:
+    error = str(result.get("error") or "")
+    return any(marker in error for marker in _FETCH_FAILURE_MARKERS)
+
+
+def apply_screen_failure(
+    candidate: AcquisitionCandidate, result: dict, now: datetime | None = None
+) -> None:
+    """Record a failed screening attempt with backoff/blocking."""
+    now = now or datetime.utcnow()
+    if _is_fetch_failure(result):
+        candidate.screen_attempts = (candidate.screen_attempts or 0) + 1
+        if candidate.screen_attempts >= MAX_SCREEN_ATTEMPTS:
+            candidate.screen_blocked_reason = (
+                "官网抓取多次失败（疑似反爬拦截或站点不可达），"
+                "已暂停自动预审，可手动重审"
+            )
+            candidate.screen_next_retry_at = None
+        else:
+            backoff_hours = min(6 * candidate.screen_attempts, 72)
+            candidate.screen_next_retry_at = now + timedelta(hours=backoff_hours)
+    else:
+        candidate.screen_next_retry_at = now + timedelta(hours=1)
+
+
+def reset_screen_retry(candidate: AcquisitionCandidate) -> None:
+    """Clear retry/block state (manual rescreen starts fresh)."""
+    candidate.screen_attempts = 0
+    candidate.screen_next_retry_at = None
+    candidate.screen_blocked_reason = ""
 
 
 def screen_new_candidates(
@@ -630,13 +676,22 @@ def screen_new_candidates(
     )
     if engine is None:
         engine = effective_screening_engine(db)
-    todo = list(candidates or [])[: max(0, limit)]
-    for i, candidate in enumerate(todo):
-        if i > 0:
+    # Walk the whole candidate list until `limit` screenings have
+    # SUCCEEDED: a fetch-blocked candidate is deferred with
+    # backoff and the round moves on to the next candidate in the
+    # same run, instead of the same blocked head eating every
+    # round's slots.
+    todo = list(candidates or [])
+    attempted = 0
+    for candidate in todo:
+        if stats["screened"] >= max(0, limit):
+            break
+        if attempted > 0:
             try:
                 sleep_fn(AGNES_SLEEP_SECONDS)
             except Exception:
                 pass
+        attempted += 1
         try:
             result = screen_candidate(
                 candidate.website,
@@ -651,12 +706,15 @@ def screen_new_candidates(
             apply_result(candidate, result)
             stats["screened"] += 1
         else:
+            apply_screen_failure(candidate, result)
             stats["failed"] += 1
+            if candidate.screen_blocked_reason:
+                stats["blocked"] = stats.get("blocked", 0) + 1
         db.add(candidate)
     try:
         db.commit()
     except Exception:
         db.rollback()
-        stats["failed"] = len(todo)
+        stats["failed"] = attempted
         stats["screened"] = 0
     return stats

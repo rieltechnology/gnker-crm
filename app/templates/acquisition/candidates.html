@@ -108,6 +108,14 @@
         {% else %}
         <span class="cand-chip">AI 未预审</span>
         {% endif %}
+        {% if c.screen_blocked_reason %}
+        <span class="cand-chip cand-chip-ai-notfit" title="{{ c.screen_blocked_reason }}">抓取被拦截（已暂停自动预审）</span>
+        {% elif c.screen_next_retry_at %}
+        <span class="cand-chip cand-chip-ai-unclear" title="官网抓取失败 {{ c.screen_attempts }} 次，自动预审已退避，下次重试 {{ c.screen_next_retry_at | shanghai('%Y-%m-%d %H:%M') }}">抓取退避中 · {{ c.screen_attempts }} 次</span>
+        {% endif %}
+        {% if c.custom_subject %}
+        <span class="cand-chip" title="已备定制首封，批准转线索时自动带入">已备定制首封</span>
+        {% endif %}
         <span class="status-pill {% if c.status == 'pending' %}status-warn{% elif c.status == 'approved' %}status-ok{% elif c.status == 'imported' %}status-info{% else %}status-muted{% endif %}">{{ candidate_labels.get(c.status, c.status) }}</span>
       </div>
     </div>

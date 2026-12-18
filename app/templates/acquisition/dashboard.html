@@ -4,6 +4,21 @@
 {% block page_title %}海外获客{% endblock %}
 
 {% block content %}
+{% if notice == "custom-saved" %}
+<div class="alert alert-info">定制首封已保存：该线索第 1 封将按定制稿发送（序列仍待启动，不会立即发信）。</div>
+{% elif notice == "custom-reset" %}
+<div class="alert alert-info">已恢复为模板首封。</div>
+{% elif notice.startswith("custom-error:") %}
+<div class="alert alert-error">定制首封未保存：{{ notice[13:] }}</div>
+{% elif notice == "test-sent" %}
+<div class="alert alert-info">测试邮件已发送到 dsarewkopmn@gmail.com（主题带 [TEST]），不占用每日上限、未改变序列状态。</div>
+{% elif notice.startswith("test-failed:") %}
+<div class="alert alert-error">测试邮件发送失败：{{ notice[12:] }}</div>
+{% elif notice == "email-fixed" %}
+<div class="alert alert-info">联系邮箱已更新、无效标记已清除。序列仍为暂停状态，确认无误后点「继续」恢复。</div>
+{% elif notice == "email-fix-invalid" %}
+<div class="alert alert-error">邮箱格式不正确，未保存。</div>
+{% endif %}
 <section class="kpi-row">
   <div class="card kpi">
     <div class="kpi-label">线索总数</div>
@@ -13,7 +28,7 @@
   <div class="card kpi">
     <div class="kpi-label">已发邮件</div>
     <div class="kpi-value">{{ stats.sent_steps }}</div>
-    <div class="kpi-sub">覆盖 {{ stats.sent_sequences }} 个序列</div>
+    <div class="kpi-sub">覆盖 {{ stats.sent_sequences }} 个序列 · 退信 {{ stats.bounced_steps }} · 无效邮箱 {{ stats.invalid_emails }}</div>
   </div>
   <div class="card kpi">
     <div class="kpi-label">已回复</div>
@@ -68,7 +83,8 @@
     进行中 {{ stats.seq_by_status.get("active", 0) }} ·
     已暂停 {{ stats.seq_by_status.get("paused", 0) }} ·
     已回复 {{ stats.seq_by_status.get("replied", 0) }} ·
-    已完成 {{ stats.seq_by_status.get("completed", 0) }}
+    已完成 {{ stats.seq_by_status.get("completed", 0) }} ·
+    退信 {{ stats.bounced_steps }} 封（退信的序列自动暂停、邮箱标记无效）
   </p>
   <p>
     按来源：
@@ -131,21 +147,45 @@
         <td>{{ lead_labels.get(lead.status, lead.status) }}</td>
         <td>
           {% if seq %}
-            {% if seq.status == "paused" and seq.current_step == 1 %}待启动{% else %}{{ seq_labels.get(seq.status, seq.status) }} · 第 {{ seq.current_step }} 步{% endif %}
+            {% if seq.status == "paused" and seq.pause_reason == "bounce" %}已暂停（退信）{% elif seq.status == "paused" and seq.current_step == 1 %}待启动{% else %}{{ seq_labels.get(seq.status, seq.status) }} · 第 {{ seq.current_step }} 步{% endif %}
             {% if seq.next_send_at %}<div class="sub">下次 {{ seq.next_send_at | shanghai('%Y-%m-%d %H:%M') }}</div>{% endif %}
           {% else %}—{% endif %}
+          {% if custom_flags.get(lead.id) %}<div class="sub"><span class="cand-chip">定制首封</span></div>{% endif %}
           {% set draft = drafts.get(lead.id) %}
           {% if draft %}
           <details class="cand-details">
-            <summary>预览第 1 封</summary>
+            <summary>预览 / 编辑第 1 封</summary>
             <div class="cand-detail-body">
               <p><strong>{{ draft[0] }}</strong></p>
               <pre>{{ draft[1] }}</pre>
+              <form method="post" action="/acquisition/{{ lead.id }}/custom-step1">
+                <label>定制主题（留空 = 用模板）
+                  <input type="text" name="subject" value="{{ lead.custom_subject }}">
+                </label>
+                <label>定制正文（≤120 词、无破折号、无价格）
+                  <textarea name="body" rows="9">{{ lead.custom_body }}</textarea>
+                </label>
+                <button class="btn btn-sm btn-primary" type="submit" name="action" value="save">保存定制首封</button>
+                {% if custom_flags.get(lead.id) %}
+                <button class="btn btn-sm" type="submit" name="action" value="reset">恢复模板</button>
+                {% endif %}
+              </form>
+              <form method="post" action="/acquisition/{{ lead.id }}/send-test" style="display:inline">
+                <button class="btn btn-sm" type="submit">发送测试到我的邮箱</button>
+              </form>
             </div>
           </details>
           {% endif %}
         </td>
-        <td>{{ lead.contact_email or "—" }}</td>
+        <td>{{ lead.contact_email or "—" }}
+          {% if lead.email_invalid %}
+          <div class="sub"><span class="cand-chip">邮箱无效（退信）</span></div>
+          <form method="post" action="/acquisition/{{ lead.id }}/fix-email">
+            <input type="email" name="contact_email" placeholder="换一个可用邮箱" required>
+            <button class="btn btn-sm" type="submit">更新邮箱</button>
+          </form>
+          {% endif %}
+        </td>
         <td>{{ lead.batch or "—" }}</td>
         <td>
           {% if seq and seq.status == "active" %}
