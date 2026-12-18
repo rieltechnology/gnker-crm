@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ app_name }}{% endblock %}</title>
   <link rel="stylesheet" href="{{ static_url('css/style.css') }}">
+  <link rel="icon" type="image/png" href="/brand/logo.png">
   {% block head %}{% endblock %}
 </head>
 <body>
   <div class="shell">
     <aside class="sidebar">
       <div class="brand">
-        <span class="brand-mark">{{ company_name[:1] | upper }}</span>
+        <img class="brand-logo" src="/brand/logo.png" alt="GNKER">
         <span class="brand-name">{{ company_name }}</span>
       </div>
       <nav class="nav">
@@ -82,6 +83,8 @@
             <button type="submit">查采购链接</button>
           </form>
           <a class="btn btn-sm topbar-site-btn" href="https://www.gnker.com/" target="_blank" rel="noopener">打开 gnker.com 官网</a>
+          <button class="btn btn-sm" id="voice-alerts-toggle" type="button" aria-pressed="true" title="新聊天/新邮件语音播报；浏览器限制，首次点击页面后才有声">语音提醒：开</button>
+          <span class="text-muted" style="font-size:12px">点击页面后生效</span>
           <span class="topbar-company">{{ company_name }}</span>
           {% if current_user %}
           <span class="topbar-user">{{ current_user.display_name or current_user.email }} · <a href="/account/password">修改密码</a> · <a href="/logout">退出</a></span>
@@ -133,6 +136,7 @@
       });
     })();
   </script>
+  <script src="/static/js/voice-alerts.js?v=1"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

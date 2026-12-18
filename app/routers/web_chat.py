@@ -9,6 +9,13 @@ restricted to the public site origins in app/main.py):
 - GET  /api/web-chat/conversations/{token}/messages?after_id=N
   polling for agent/AI replies
 - POST /api/web-chat/conversations/{token}/email      leave an email
+- GET  /api/web-chat/presets                visitor-facing presets
+  (enabled FAQ questions, welcome, proactive popup; never shortcuts)
+- POST /api/web-chat/conversations/{token}/faq   tap an FAQ chip;
+  the preset answer comes back instantly, no AI call
+- POST /api/web-chat/conversations/{token}/human  "Talk to a human":
+  flags needs_human (AI stops), posts the preset human message,
+  alerts sales@ once; repeat taps do not re-alert
 
 Abuse controls: per-IP and per-conversation rate limits, message
 length cap, a honeypot field (``website`` — real visitors never fill
@@ -21,6 +28,9 @@ Workbench pages (login required, like every other page):
 - GET  /web-chat/{id}            thread; marks visitor messages read
 - POST /web-chat/{id}/reply      agent reply (stops AI auto-reply)
 - POST /web-chat/{id}/close      close the conversation
+- GET  /web-chat/presets         auto-reply preset config page
+- POST /web-chat/presets         save presets (FAQ / shortcuts /
+  proactive popup / welcome), effective on next widget load
 """
 
 import re
@@ -34,6 +44,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.web_chat import (
     SENDER_AGENT,
+    SENDER_AI,
     SENDER_VISITOR,
     STATUS_OPEN,
     WebChatConversation,
@@ -42,6 +53,9 @@ from app.models.web_chat import (
 from app.rendering import templates
 from app.routers.common import page_ctx
 from app.services import web_chat as chat
+from app.services import web_chat_presets as presets
+from app.services.auth import get_current_user
+from app.services.language import contains_cjk, language_name
 
 router = APIRouter(tags=["web-chat"])
 
@@ -275,9 +289,196 @@ async def submit_email(
     return {"ok": True, "conversation": _conversation_json(conv)}
 
 
+@router.post("/api/web-chat/conversations/{token}/human")
+async def talk_to_human(
+    token: str, request: Request, db: Session = Depends(get_db)
+):
+    """Visitor asks for a human: AI stops, team is alerted once."""
+    if not _origin_ok(request):
+        return JSONResponse({"detail": "origin not allowed"}, status_code=403)
+    conv = _get_conversation(db, token)
+    if conv is None:
+        return JSONResponse(
+            {"detail": "conversation not found"}, status_code=404
+        )
+    data = await _json_body(request)
+    if data.get("website"):  # honeypot: silently drop
+        return {"ok": True, "messages": []}
+    if conv.status != STATUS_OPEN:
+        return JSONResponse({"detail": "conversation closed"}, status_code=409)
+    ip_hash = chat.hash_ip(_client_ip(request))
+    window, limit = LIMIT_SEND_IP
+    if chat.rate_limited(f"send-ip:{ip_hash}", limit, window):
+        return JSONResponse({"detail": "too many requests"}, status_code=429)
+
+    if conv.needs_human:
+        # Already with a human: no duplicate message, no re-alert.
+        return {
+            "ok": True,
+            "already_human": True,
+            "conversation": _conversation_json(conv),
+            "messages": [],
+        }
+    conv.needs_human = True
+    message = presets.get_presets(db)["human"]["message"]
+    msg = chat.add_message(db, conv, SENDER_AGENT, message)
+    db.commit()
+    db.refresh(msg)
+    chat.send_alert(db, conv, "网站聊天访客要求真人客服，请跟进")
+    db.commit()
+    return {
+        "ok": True,
+        "already_human": False,
+        "conversation": _conversation_json(conv),
+        "messages": [_msg_json(msg)],
+    }
+
+
+@router.get("/api/web-chat/presets")
+def public_presets(request: Request, db: Session = Depends(get_db)):
+    if not _origin_ok(request):
+        return JSONResponse({"detail": "origin not allowed"}, status_code=403)
+    ip_hash = chat.hash_ip(_client_ip(request))
+    window, limit = LIMIT_POLL_IP
+    if chat.rate_limited(f"presets:{ip_hash}", limit, window):
+        return JSONResponse({"detail": "too many requests"}, status_code=429)
+    return presets.public_presets(db)
+
+
+@router.post("/api/web-chat/conversations/{token}/faq")
+async def faq_answer(
+    token: str, request: Request, db: Session = Depends(get_db)
+):
+    """FAQ chip tap: preset answer instantly, AI is never called."""
+    if not _origin_ok(request):
+        return JSONResponse({"detail": "origin not allowed"}, status_code=403)
+    conv = _get_conversation(db, token)
+    if conv is None:
+        return JSONResponse(
+            {"detail": "conversation not found"}, status_code=404
+        )
+    data = await _json_body(request)
+    if data.get("website"):  # honeypot: silently drop
+        return {"ok": True, "messages": []}
+    faq = presets.find_faq(db, str(data.get("faq_id") or ""))
+    if faq is None:
+        return JSONResponse({"detail": "faq not found"}, status_code=404)
+    if conv.status != STATUS_OPEN:
+        return JSONResponse({"detail": "conversation closed"}, status_code=409)
+    ip_hash = chat.hash_ip(_client_ip(request))
+    window, limit = LIMIT_SEND_IP
+    if chat.rate_limited(f"send-ip:{ip_hash}", limit, window):
+        return JSONResponse({"detail": "too many requests"}, status_code=429)
+    window, limit = LIMIT_SEND_CONV
+    if chat.rate_limited(f"send-conv:{conv.id}", limit, window):
+        return JSONResponse({"detail": "too many requests"}, status_code=429)
+
+    first_visitor_message = (
+        db.query(WebChatMessage)
+        .filter(
+            WebChatMessage.conversation_id == conv.id,
+            WebChatMessage.sender == SENDER_VISITOR,
+        )
+        .count()
+        == 0
+    )
+    visitor_msg = chat.add_message(db, conv, SENDER_VISITOR, faq["question"])
+    answer_msg = chat.add_message(db, conv, SENDER_AI, faq["answer"])
+    db.commit()
+    db.refresh(visitor_msg)
+    db.refresh(answer_msg)
+    if first_visitor_message:
+        chat.send_alert(db, conv, "网站有新的聊天咨询")
+        db.commit()
+    return {
+        "ok": True,
+        "conversation": _conversation_json(conv),
+        "messages": [_msg_json(visitor_msg), _msg_json(answer_msg)],
+    }
+
+
 # ------------------------------------------------------------------
 # Workbench inbox
 # ------------------------------------------------------------------
+
+
+@router.get("/web-chat/install")
+def install_page(request: Request, db: Session = Depends(get_db)):
+    """手机安装说明（安卓 APK + iPhone PWA），登录后可见。
+
+    APK download URL lives in app_settings key
+    "crm_android_apk_url" (empty = 准备中 placeholder). When the APK
+    is built, upload it somewhere downloadable and save the URL in
+    that setting — no code change needed.
+    """
+    from app.services.app_settings import get_setting
+
+    return templates.TemplateResponse(
+        request,
+        "web_chat/install.html",
+        page_ctx(
+            request,
+            "web_chat",
+            apk_url=(get_setting(db, "crm_android_apk_url") or "").strip(),
+        ),
+    )
+
+
+@router.get("/web-chat/presets")
+def presets_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    return templates.TemplateResponse(
+        request,
+        "web_chat/presets.html",
+        page_ctx(
+            request, "web_chat", presets=presets.get_presets(db)
+        ),
+    )
+
+
+@router.post("/web-chat/presets")
+async def presets_save(
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    form = await request.form()
+
+    def rows(prefix, fields):
+        out = []
+        ids = form.getlist(f"{prefix}_id")
+        for i, row_id in enumerate(ids):
+            row = {"id": row_id}
+            for field in fields:
+                values = form.getlist(f"{prefix}_{field}")
+                row[field] = values[i] if i < len(values) else ""
+            row["enabled"] = form.get(f"{prefix}_enabled_{i}") == "1"
+            out.append(row)
+        return out
+
+    try:
+        delay = int(form.get("proactive_delay") or 30)
+    except (TypeError, ValueError):
+        delay = 30
+    presets.save_presets(
+        db,
+        {
+            "welcome": form.get("welcome") or "",
+            "human": {"message": form.get("human_message") or ""},
+            "proactive": {
+                "enabled": form.get("proactive_enabled") == "1",
+                "delay_seconds": delay,
+                "message": form.get("proactive_message") or "",
+            },
+            "faqs": rows("faq", ["question", "answer", "sort"]),
+            "shortcuts": rows("shortcut", ["name", "content"]),
+            "glossary": rows("glossary", ["term", "note"]),
+        },
+    )
+    return RedirectResponse(url="/web-chat/presets?saved=1", status_code=303)
 
 
 @router.get("/web-chat")
@@ -312,8 +513,14 @@ def inbox(request: Request, db: Session = Depends(get_db)):
             .order_by(WebChatMessage.id.desc())
             .first()
         )
+        lang = chat.conversation_language(db, conv)
         conversations.append(
-            {"conv": conv, "unread": unread_n or 0, "last": last}
+            {
+                "conv": conv,
+                "unread": unread_n or 0,
+                "last": last,
+                "lang_name": language_name(lang),
+            }
         )
     return templates.TemplateResponse(
         request,
@@ -322,13 +529,7 @@ def inbox(request: Request, db: Session = Depends(get_db)):
     )
 
 
-@router.get("/web-chat/{conversation_id}")
-def thread(
-    conversation_id: int, request: Request, db: Session = Depends(get_db)
-):
-    conv = db.get(WebChatConversation, conversation_id)
-    if conv is None:
-        return RedirectResponse(url="/web-chat", status_code=303)
+def _render_thread(request, db, conv, error="", draft=""):
     messages = (
         db.query(WebChatMessage)
         .filter(WebChatMessage.conversation_id == conv.id)
@@ -342,17 +543,44 @@ def thread(
             changed = True
     if changed:
         db.commit()
+    # Visitor/AI messages auto-translate to Chinese for reading;
+    # cached on the row, failures only mark the row in the template.
+    failed = chat.ensure_message_translations(db, messages)
+    lang = chat.conversation_language(db, conv)
     return templates.TemplateResponse(
         request,
         "web_chat/detail.html",
-        page_ctx(request, "web_chat", conv=conv, messages=messages),
+        page_ctx(
+            request,
+            "web_chat",
+            conv=conv,
+            messages=messages,
+            shortcuts=presets.enabled_shortcuts(db),
+            lang_name=language_name(lang),
+            lang_code=lang,
+            translate_failed=failed,
+            error=error,
+            draft=draft,
+        ),
     )
+
+
+@router.get("/web-chat/{conversation_id}")
+def thread(
+    conversation_id: int, request: Request, db: Session = Depends(get_db)
+):
+    conv = db.get(WebChatConversation, conversation_id)
+    if conv is None:
+        return RedirectResponse(url="/web-chat", status_code=303)
+    return _render_thread(request, db, conv)
 
 
 @router.post("/web-chat/{conversation_id}/reply")
 def agent_reply(
+    request: Request,
     conversation_id: int,
     body: str = Form(""),
+    auto_translate: str = Form(""),
     db: Session = Depends(get_db),
 ):
     conv = db.get(WebChatConversation, conversation_id)
@@ -360,7 +588,38 @@ def agent_reply(
         return RedirectResponse(url="/web-chat", status_code=303)
     body = body.strip()[: chat.MAX_MESSAGE_CHARS]
     if body and conv.status == STATUS_OPEN:
-        chat.add_message(db, conv, SENDER_AGENT, body)
+        sent_body = body
+        original = ""
+        # Chinese draft + auto-translate on: translate into the
+        # visitor's language before sending. English drafts (incl.
+        # English shortcuts) are never re-translated. On failure
+        # nothing is sent — the Chinese original must never reach
+        # the visitor by accident.
+        if auto_translate == "1" and contains_cjk(body):
+            target = chat.conversation_language(db, conv) or "en"
+            if target != "zh":
+                from app.services.translation import (
+                    TranslateError,
+                    translate_text,
+                )
+
+                try:
+                    sent_body = translate_text(db, body, target)
+                except TranslateError:
+                    return _render_thread(
+                        request,
+                        db,
+                        conv,
+                        error=(
+                            "自动翻译失败，消息未发送。请重试，"
+                            "或关掉自动翻译改用英文直发。"
+                        ),
+                        draft=body,
+                    )
+                original = body
+        msg = chat.add_message(db, conv, SENDER_AGENT, sent_body)
+        if original:
+            msg.original_body = original
         # A human is on it now — AI stops auto-replying here.
         conv.needs_human = True
         db.commit()
@@ -378,3 +637,64 @@ def agent_close(conversation_id: int, db: Session = Depends(get_db)):
     return RedirectResponse(
         url=f"/web-chat/{conversation_id}", status_code=303
     )
+
+@router.get("/api/workbench/unread-counts")
+def unread_counts(
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Lightweight poll target for voice alerts (25s interval).
+
+    Returns unread website-chat and mail counts plus the language
+    label of the newest unread item in each, so the workbench can
+    announce e.g. 「有新的网站聊天，德语客户」. Login required;
+    counts reuse the same queries as the nav badges.
+    """
+    from app.models import Message, MessageDirection
+
+    chat_unread = chat.unread_visitor_count(db)
+    latest_chat = (
+        db.query(WebChatMessage)
+        .filter(
+            WebChatMessage.sender == SENDER_VISITOR,
+            WebChatMessage.is_read == False,  # noqa: E712
+        )
+        .order_by(WebChatMessage.id.desc())
+        .first()
+    )
+    chat_lang = ""
+    if latest_chat is not None:
+        conv = db.get(WebChatConversation, latest_chat.conversation_id)
+        if conv is not None:
+            chat_lang = language_name(
+                chat.conversation_language(db, conv)
+            )
+    mail_query = db.query(Message).filter(
+        Message.direction == MessageDirection.INCOMING,
+        Message.is_read == False,  # noqa: E712
+        Message.is_deleted == False,  # noqa: E712
+    )
+    mail_unread = mail_query.count()
+    latest_mail = mail_query.order_by(Message.id.desc()).first()
+    mail_lang = ""
+    if latest_mail is not None:
+        from app.routers.mail import _ensure_language
+
+        code = _ensure_language(db, latest_mail)
+        mail_lang = language_name("" if code == "unknown" else code)
+    needs_human = (
+        db.query(WebChatConversation)
+        .filter(
+            WebChatConversation.needs_human == True,  # noqa: E712
+            WebChatConversation.status == STATUS_OPEN,
+        )
+        .count()
+    )
+    return {
+        "web_chat_unread": chat_unread,
+        "web_chat_needs_human": needs_human,
+        "mail_unread": mail_unread,
+        "latest_chat_lang": chat_lang,
+        "latest_mail_lang": mail_lang,
+    }
+

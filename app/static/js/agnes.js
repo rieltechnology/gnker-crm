@@ -8,7 +8,7 @@
  * note after the field (once only).
  */
 (function () {
-  function draft(endpoint, payload) {
+  function post(endpoint, payload) {
     return fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -33,13 +33,19 @@
               "请求失败（HTTP " + resp.status + "），请稍后重试。";
             throw new Error(msg);
           }
-          return data.draft || "";
+          return data;
         });
       })
       .catch(function (err) {
         if (err instanceof Error) throw err;
         throw new Error("Agnes 请求失败，请稍后重试。");
       });
+  }
+
+  function draft(endpoint, payload) {
+    return post(endpoint, payload).then(function (data) {
+      return data.draft || "";
+    });
   }
 
   function markAi(field) {
@@ -67,5 +73,5 @@
     }
   }
 
-  window.Agnes = { draft: draft, markAi: markAi, setBusy: setBusy };
+  window.Agnes = { draft: draft, post: post, markAi: markAi, setBusy: setBusy };
 })();

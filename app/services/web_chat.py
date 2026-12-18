@@ -124,6 +124,27 @@ def unread_visitor_count(db: Session) -> int:
     )
 
 
+def system_prompt(db: Session) -> str:
+    """Guardrails + enabled FAQ presets as the AI knowledge base.
+
+    Editing a preset in the workbench changes the chip answer and
+    this wording together. The hard rules above always win over any
+    preset text.
+    """
+    from app.services.web_chat_presets import faq_knowledge
+
+    knowledge = faq_knowledge(db)
+    if not knowledge:
+        return SYSTEM_PROMPT
+    return (
+        SYSTEM_PROMPT
+        + "\n\nApproved FAQ answers (use this exact wording and "
+        "these facts when the visitor asks about the same topic; "
+        "the hard rules above still win if anything conflicts):\n\n"
+        + knowledge
+    )
+
+
 def _ai_history(db: Session, conversation: WebChatConversation) -> list[dict]:
     rows = (
         db.query(WebChatMessage)
@@ -133,7 +154,7 @@ def _ai_history(db: Session, conversation: WebChatConversation) -> list[dict]:
         .all()
     )
     rows.reverse()
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    messages = [{"role": "system", "content": system_prompt(db)}]
     for row in rows:
         if row.sender == SENDER_VISITOR:
             messages.append({"role": "user", "content": row.body})
@@ -208,8 +229,13 @@ def send_alert(
             .order_by(WebChatMessage.id.desc())
             .first()
         )
+        from app.services.language import language_name
+
+        lang_code = conversation_language(db, conversation)
         lines = [
             f"会话 #{conversation.id}",
+            f"来信语言：{language_name(lang_code)}"
+            + (f"（{lang_code}）" if lang_code else ""),
             f"来源页面：{conversation.source_page or '-'}",
             f"访客邮箱：{conversation.visitor_email or '（未留）'}",
             f"最新访客消息：{last.body if last else '-'}",
@@ -234,3 +260,65 @@ def send_alert(
 def close_conversation(db: Session, conversation: WebChatConversation) -> None:
     conversation.status = STATUS_CLOSED
     add_message(db, conversation, SENDER_SYSTEM, "会话已由客服关闭。")
+
+def conversation_language(
+    db: Session, conversation: WebChatConversation
+) -> str:
+    """Visitor language code: browser tag first, text detection as
+    fallback (same result for the label, the alert mail, and the
+    reply-translation target — never detected twice differently)."""
+    from app.services.language import detect_from_text, normalize_tag
+
+    code = normalize_tag(conversation.language)
+    if code:
+        return code
+    rows = (
+        db.query(WebChatMessage)
+        .filter(
+            WebChatMessage.conversation_id == conversation.id,
+            WebChatMessage.sender == SENDER_VISITOR,
+        )
+        .order_by(WebChatMessage.id)
+        .limit(5)
+        .all()
+    )
+    for row in rows:
+        code = detect_from_text(row.body)
+        if code:
+            return code
+    return ""
+
+
+def ensure_message_translations(
+    db: Session, messages: list, limit: int = 20
+) -> set:
+    """Fill body_zh cache for visitor/AI messages (inbox reading).
+
+    Returns ids that failed to translate this time — the inbox shows
+    the original plus a small note, never blocks. Cached rows and
+    already-Chinese rows never call the AI.
+    """
+    from app.services.language import contains_cjk
+    from app.services.translation import TranslateError, translate_text
+
+    failed = set()
+    done = 0
+    for msg in messages:
+        if msg.sender not in (SENDER_VISITOR, SENDER_AI):
+            continue
+        if (msg.body_zh or "").strip() or not (msg.body or "").strip():
+            continue
+        if contains_cjk(msg.body):
+            continue
+        if done >= limit:
+            break
+        done += 1
+        try:
+            msg.body_zh = translate_text(db, msg.body, "zh")
+            msg.translated_at = datetime.utcnow()
+        except TranslateError:
+            failed.add(msg.id)
+    if done:
+        db.commit()
+    return failed
+

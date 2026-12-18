@@ -207,3 +207,75 @@ def ai_template_wording(payload: dict, db: Session = Depends(get_db), user=Depen
     except ai_chain.AIChainError as e:
         return _ai_error(e)
     return JSONResponse({"ok": True, "draft": draft, "ai": True})
+
+
+# ---- Mail translation ----
+
+from app.services import mail_translate
+
+
+def _translate_guard(user):
+    if mail_translate.rate_limited(f"user:{user.id}"):
+        return JSONResponse(
+            {"ok": False, "error": "翻译太频繁，请稍后再试。"},
+            status_code=429,
+        )
+    return None
+
+
+@router.post("/api/ai/mail-translate")
+def ai_mail_translate(payload: dict, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Translate one inbox message to Chinese (cached on the row)."""
+    try:
+        message_id = int(payload.get("message_id") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=404, detail="message not found")
+    message = db.get(Message, message_id)
+    if message is None:
+        raise HTTPException(status_code=404, detail="message not found")
+    cached = bool(
+        (message.translated_body or "").strip()
+        or (message.translated_subject or "").strip()
+    )
+    if not cached:
+        if not ai_chain.is_configured():
+            return _not_configured()
+        limited = _translate_guard(user)
+        if limited is not None:
+            return limited
+    try:
+        subject, body, was_cached = mail_translate.translate_message(
+            db, message
+        )
+    except mail_translate.TranslateError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=502)
+    return JSONResponse(
+        {
+            "ok": True,
+            "subject": subject,
+            "draft": body,
+            "cached": was_cached,
+            "ai": True,
+        }
+    )
+
+
+@router.post("/api/ai/mail-translate-draft")
+def ai_mail_translate_draft(payload: dict, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Translate a Chinese compose draft into business English."""
+    if not ai_chain.is_configured():
+        return _not_configured()
+    limited = _translate_guard(user)
+    if limited is not None:
+        return limited
+    try:
+        subject, body = mail_translate.translate_draft(
+            db,
+            str(payload.get("subject") or ""),
+            str(payload.get("body") or ""),
+        )
+    except mail_translate.TranslateError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=502)
+    return JSONResponse(
+        {"ok": True, "subject": subject, "draft": body, "ai": True}
+    )

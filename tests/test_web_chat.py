@@ -262,7 +262,12 @@ def test_agent_reply_stops_ai(client, monkeypatch):
     assert resp.status_code == 200
     resp = _send(client, token, "Thanks!")
     assert [m["sender"] for m in resp.json()["messages"]] == [SENDER_VISITOR]
-    assert len(calls) == 1  # AI only answered the first message
+    # AI only answered the first message (inbox detail may also call
+    # the translator for the Chinese reading view — not counted).
+    chat_calls = [
+        c for c in calls if "chat assistant" in c[0]["content"]
+    ]
+    assert len(chat_calls) == 1
 
 
 # ------------------------------------------------------------------
@@ -332,7 +337,7 @@ def test_migration_web_chat_round_trip(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/webchat-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["c9d1a2b3f4e5"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["d4e5f6a7b8c9"]
     command.upgrade(cfg, "head")
     tables = inspect(create_engine(db_url)).get_table_names()
     assert "web_chat_conversations" in tables

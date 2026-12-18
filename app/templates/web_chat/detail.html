@@ -13,7 +13,7 @@
   </p>
   <p class="sub">
     来源页面：{{ conv.source_page or '—' }} ·
-    语言：{{ conv.language or '—' }} ·
+    来信语言：<span class="badge badge-accent">{{ lang_name }}</span>{% if conv.language %}（{{ conv.language }}）{% endif %} ·
     访客邮箱：{% if conv.visitor_email %}<a href="mailto:{{ conv.visitor_email }}">{{ conv.visitor_email }}</a>{% else %}（未留）{% endif %} ·
     开始于 {{ conv.created_at | shanghai }}
   </p>
@@ -30,7 +30,24 @@
           {% if msg.sender == 'visitor' %}访客{% elif msg.sender == 'ai' %}AI 助手{% else %}客服{% endif %}
           · {{ msg.created_at | shanghai }}
         </div>
+        {% if msg.body_zh %}
+        <div class="webchat-body">{{ msg.body_zh }}</div>
+        <details class="webchat-original">
+          <summary>原文（{{ lang_name }}）</summary>
+          <div class="webchat-body">{{ msg.body }}</div>
+        </details>
+        {% else %}
         <div class="webchat-body">{{ msg.body }}</div>
+        {% if msg.id in translate_failed %}
+        <div class="webchat-meta">中文翻译失败，显示原文；刷新页面可重试。</div>
+        {% endif %}
+        {% endif %}
+        {% if msg.original_body %}
+        <details class="webchat-original">
+          <summary>中文原文（已自动译成{{ lang_name }}发出）</summary>
+          <div class="webchat-body">{{ msg.original_body }}</div>
+        </details>
+        {% endif %}
       </div>
       {% endif %}
     {% else %}
@@ -41,8 +58,23 @@
 
 {% if conv.status == 'open' %}
 <section class="card">
+  {% if shortcuts %}
+  <p class="sub">快捷回复（点选插入，可改后再发）：</p>
+  <p>
+    {% for sc in shortcuts %}
+    <button type="button" class="btn btn-sm webchat-shortcut" data-content="{{ sc.content }}">{{ sc.name }}</button>
+    {% endfor %}
+  </p>
+  {% endif %}
+  {% if error %}<p class="alert">{{ error }}</p>{% endif %}
   <form method="post" action="/web-chat/{{ conv.id }}/reply">
-    <textarea name="body" rows="3" maxlength="2000" placeholder="回复访客…（回复后 AI 不再自动回复这个会话）" style="width:100%"></textarea>
+    <textarea name="body" id="webchat-reply-body" rows="3" maxlength="2000" placeholder="回复访客…可直接写中文，发送时自动译成{{ lang_name }}（回复后 AI 不再自动回复这个会话）" style="width:100%">{{ draft or '' }}</textarea>
+    <p>
+      <label style="font-weight:400">
+        <input type="checkbox" name="auto_translate" value="1" checked>
+        自动翻译：中文回复译成访客语言（{{ lang_name }}）再发；关掉则原文直发（写英文时用）
+      </label>
+    </p>
     <p>
       <button class="btn btn-primary" type="submit">发送回复</button>
     </p>
@@ -52,4 +84,20 @@
   </form>
 </section>
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var body = document.getElementById("webchat-reply-body");
+  if (!body) return;
+  document.querySelectorAll(".webchat-shortcut").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var text = btn.getAttribute("data-content") || "";
+      body.value = body.value ? body.value + "\n" + text : text;
+      body.focus();
+    });
+  });
+})();
+</script>
 {% endblock %}

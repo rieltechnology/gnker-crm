@@ -421,7 +421,7 @@ def test_migration_single_head_and_roundtrip(tmp_path, monkeypatch):
     db_file = tmp_path / "mig.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
     cfg = Config("alembic.ini")
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["c9d1a2b3f4e5"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["d4e5f6a7b8c9"]
 
     command.upgrade(cfg, "c4a91f2e8b73")
     engine = create_engine(f"sqlite:///{db_file}")

@@ -5,7 +5,8 @@
 
 {% block content %}
 <section class="card">
-  <p class="sub">gnker.com 访客的在线聊天。AI 先自动回复常见问题；转人工或你回复后，AI 不再插话。未读会话排在最前面。</p>
+  <p class="sub">gnker.com 访客的在线聊天。AI 先自动回复常见问题；转人工或你回复后，AI 不再插话。未读会话排在最前面。
+  <a href="/web-chat/presets">自动回复预设配置 →</a> · <a href="/web-chat/install">手机安装（安卓 APK / iPhone PWA）→</a></p>
 </section>
 
 <section class="card">
@@ -18,6 +19,7 @@
         <td>{% if item.unread %}<span class="badge badge-unread">{{ item.unread }} 未读</span>{% endif %}</td>
         <td>
           <a href="/web-chat/{{ item.conv.id }}">会话 #{{ item.conv.id }}</a>
+          <span class="badge badge-accent">{{ item.lang_name }}</span>
           {% if item.conv.visitor_email %}<div class="sub">{{ item.conv.visitor_email }}</div>{% endif %}
           {% if item.conv.language %}<div class="sub">{{ item.conv.language }}</div>{% endif %}
         </td>

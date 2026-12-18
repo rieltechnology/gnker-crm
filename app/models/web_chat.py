@@ -103,6 +103,15 @@ class WebChatMessage(Base):
     # For ai/agent/system messages: delivered to the widget (the
     # widget polls; this flag is informational only).
     is_read: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Cached Chinese translation for the workbench inbox (visitor /
+    # AI messages); empty until first translated. The visitor always
+    # sees `body`, never this.
+    body_zh: Mapped[str] = mapped_column(Text, default="")
+    # Agent replies written in Chinese and auto-translated before
+    # sending keep the Chinese original here; `body` is what the
+    # visitor actually received.
+    original_body: Mapped[str] = mapped_column(Text, default="")
+    translated_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow
     )

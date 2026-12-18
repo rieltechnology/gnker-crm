@@ -7,7 +7,10 @@
  * file works on staging. No third-party libraries. Visitor token is
  * kept in localStorage so the thread resumes across pages/visits.
  * Polling (not WebSocket): every 4s while the panel is open, every
- * 20s while closed (for the unread dot).
+ * 20s while closed (for the unread dot). Presets (FAQ chips, welcome
+ * text, proactive popup) come from GET /api/web-chat/presets, edited
+ * in the workbench at /web-chat/presets; FAQ answers are served one
+ * tap at a time by the API, shortcuts never reach the visitor.
  */
 (function () {
   'use strict';
@@ -33,6 +36,8 @@
   var unread = 0;
   var pollTimer = null;
   var started = false;
+  var presets = null;
+  var PROACTIVE_KEY = 'gnker-webchat-proactive-shown';
 
   /* ---------- styles ---------- */
   var css = [
@@ -71,6 +76,11 @@
     'padding:9px 11px;font-size:13px;min-width:0}',
     '.gc-email button{background:' + NAVY + ';color:#fff;border:none;',
     'border-radius:10px;padding:9px 14px;cursor:pointer;font-size:13px}',
+    '.gc-human-row{padding:8px 14px 0;background:#fff;text-align:center}',
+    '.gc-human{border:none;background:none;color:#5b6b7d;',
+    'font-size:12px;text-decoration:underline;cursor:pointer;padding:6px 8px}',
+    '.gc-human:hover{color:' + NAVY + '}',
+    '.gc-human:disabled{opacity:.55;cursor:default}',
     '.gc-foot{display:flex;gap:8px;padding:12px;border-top:1px solid #e1e9f1;',
     'background:#fff}',
     '.gc-foot textarea{flex:1;border:1px solid #d7e0e9;border-radius:12px;',
@@ -80,10 +90,28 @@
     'border-radius:12px;padding:0 18px;cursor:pointer;font-size:14px;',
     'font-weight:700}',
     '.gc-foot button:disabled{opacity:.55;cursor:default}',
+    '.gc-faqs{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px 2px;',
+    'background:#f4f7fa}',
+    '.gc-faq{border:1px solid #c9d6e4;background:#fff;color:' + NAVY + ';',
+    'border-radius:999px;padding:6px 11px;font-size:12px;cursor:pointer;',
+    'text-align:left}',
+    '.gc-faq:hover{border-color:' + NAVY + '}',
+    '.gc-faq:disabled{opacity:.55;cursor:default}',
+    '#gnker-chat-proactive{position:fixed;right:88px;bottom:28px;',
+    'z-index:99990;max-width:280px;background:#fff;color:#10233a;',
+    'border:1px solid #d7e0e9;border-radius:14px;border-bottom-right-radius:4px;',
+    'box-shadow:0 12px 34px rgba(10,33,56,.28);padding:12px 30px 12px 14px;',
+    'font:13px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;',
+    'cursor:pointer;display:none}',
+    '#gnker-chat-proactive.show{display:block}',
+    '#gnker-chat-proactive button{position:absolute;top:4px;right:6px;',
+    'border:none;background:none;color:#5b6b7d;font-size:15px;',
+    'cursor:pointer;padding:2px 4px}',
     '@media (max-width:700px){',
     '#gnker-chat-btn{right:14px;bottom:86px}',
     '#gnker-chat-panel{right:12px;bottom:154px;',
     'max-height:calc(100vh - 190px)}',
+    '#gnker-chat-proactive{right:82px;bottom:94px;max-width:240px}',
     '}'
   ].join('');
   var style = document.createElement('style');
@@ -106,18 +134,30 @@
     '<div class="gc-head"><b>GNKER</b>' +
     '<span>Presentation remotes &amp; all-in-one PCs · OEM/ODM</span></div>' +
     '<div class="gc-msgs" id="gc-msgs"></div>' +
+    '<div class="gc-faqs" id="gc-faqs" style="display:none"></div>' +
     '<div class="gc-email" id="gc-email">' +
     '<p>Leave your email and we will follow up within 1 business day.</p>' +
     '<div class="gc-email-row">' +
     '<input type="email" id="gc-email-input" placeholder="you@company.com" autocomplete="email">' +
     '<button type="button" id="gc-email-btn">Send</button></div></div>' +
+    '<div class="gc-human-row">' +
+    '<button type="button" class="gc-human" id="gc-human">' +
+    'Talk to a human</button></div>' +
     '<div class="gc-foot">' +
     '<textarea id="gc-input" rows="1" maxlength="2000" ' +
     'placeholder="Type your message…"></textarea>' +
     '<button type="button" id="gc-send">Send</button></div>';
 
+  var proactiveEl = document.createElement('div');
+  proactiveEl.id = 'gnker-chat-proactive';
+  proactiveEl.setAttribute('role', 'button');
+  proactiveEl.innerHTML =
+    '<span id="gc-proactive-text"></span>' +
+    '<button type="button" aria-label="Dismiss">×</button>';
+
   document.body.appendChild(btn);
   document.body.appendChild(panel);
+  document.body.appendChild(proactiveEl);
 
   var msgsEl = panel.querySelector('#gc-msgs');
   var inputEl = panel.querySelector('#gc-input');
@@ -126,6 +166,10 @@
   var emailBox = panel.querySelector('#gc-email');
   var emailInput = panel.querySelector('#gc-email-input');
   var emailBtn = panel.querySelector('#gc-email-btn');
+  var faqsEl = panel.querySelector('#gc-faqs');
+  var proactiveText = proactiveEl.querySelector('#gc-proactive-text');
+  var proactiveClose = proactiveEl.querySelector('button');
+  var humanBtn = panel.querySelector('#gc-human');
 
   function scrollDown() { msgsEl.scrollTop = msgsEl.scrollHeight; }
 
@@ -150,7 +194,8 @@
     if (msgsEl.children.length) return;
     var div = document.createElement('div');
     div.className = 'gc-msg gc-ai';
-    div.textContent = 'Hi, welcome to GNKER. How can we help you today?';
+    div.textContent = (presets && presets.welcome) ||
+      'Hi, welcome to GNKER. How can we help you today?';
     msgsEl.appendChild(div);
   }
 
@@ -161,6 +206,75 @@
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     });
+  }
+
+  function renderFaqs() {
+    if (!presets || !presets.faqs || !presets.faqs.length) return;
+    faqsEl.innerHTML = '';
+    presets.faqs.forEach(function (faq) {
+      var chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'gc-faq';
+      chip.textContent = faq.question;
+      chip.addEventListener('click', function () { sendFaq(faq, chip); });
+      faqsEl.appendChild(chip);
+    });
+    faqsEl.style.display = 'flex';
+  }
+
+  function sendFaq(faq, chip) {
+    if (chip.disabled) return;
+    chip.disabled = true;
+    ensureConversation().then(function () {
+      return api('/api/web-chat/conversations/' +
+                 encodeURIComponent(token) + '/faq', {
+        method: 'POST',
+        body: JSON.stringify({ faq_id: faq.id })
+      });
+    }).then(function (data) {
+      (data.messages || []).forEach(renderMessage);
+      scrollDown();
+    }).catch(function () {
+      var div = document.createElement('div');
+      div.className = 'gc-msg gc-ai';
+      div.textContent =
+        'Sorry, that could not be sent. Please type your question ' +
+        'or email sales@gnker.com.';
+      msgsEl.appendChild(div);
+      scrollDown();
+    }).then(function () { chip.disabled = false; });
+  }
+
+  function proactiveSeen() {
+    try { return !!window.sessionStorage.getItem(PROACTIVE_KEY); }
+    catch (e) { return false; }
+  }
+
+  function markProactiveSeen() {
+    try { window.sessionStorage.setItem(PROACTIVE_KEY, '1'); } catch (e) {}
+  }
+
+  function scheduleProactive() {
+    if (!presets || !presets.proactive || !presets.proactive.enabled) return;
+    if (open || proactiveSeen()) return;
+    var delay = Math.max(5, presets.proactive.delay_seconds || 30) * 1000;
+    window.setTimeout(function () {
+      if (open || proactiveSeen()) return;
+      proactiveText.textContent = presets.proactive.message || '';
+      if (!proactiveText.textContent) return;
+      proactiveEl.classList.add('show');
+      markProactiveSeen();
+    }, delay);
+  }
+
+  function loadPresets() {
+    return api('/api/web-chat/presets')
+      .then(function (data) {
+        presets = data;
+        renderFaqs();
+        scheduleProactive();
+      })
+      .catch(function () { /* defaults: no chips, no popup */ });
   }
 
   function ensureConversation() {
@@ -239,6 +353,8 @@
     open = !open;
     panel.classList.toggle('open', open);
     if (open) {
+      proactiveEl.classList.remove('show');
+      markProactiveSeen();
       unread = 0;
       dotEl.style.display = 'none';
       ensureConversation().then(function () { poll(); scrollDown(); });
@@ -271,6 +387,55 @@
       emailInput.style.borderColor = RED;
     });
   });
+
+  humanBtn.addEventListener('click', function () {
+    if (humanBtn.disabled) return;
+    humanBtn.disabled = true;
+    ensureConversation().then(function () {
+      return api('/api/web-chat/conversations/' +
+                 encodeURIComponent(token) + '/human', {
+        method: 'POST',
+        body: JSON.stringify({})
+      });
+    }).then(function (data) {
+      (data.messages || []).forEach(renderMessage);
+      if (data.already_human) {
+        var div = document.createElement('div');
+        div.className = 'gc-msg gc-agent';
+        div.textContent = (presets && presets.human &&
+          presets.human.message) ||
+          'Our team will reply within 1 business day. Please ' +
+          'leave your email below, or WhatsApp +86 188 2376 3418 ' +
+          '/ sales@gnker.com.';
+        msgsEl.appendChild(div);
+      }
+      /* Guide to the email box for follow-up. */
+      emailBox.style.display = 'block';
+      scrollDown();
+      humanBtn.textContent = 'Connected to our team';
+    }).catch(function () {
+      humanBtn.disabled = false;
+      var div = document.createElement('div');
+      div.className = 'gc-msg gc-agent';
+      div.textContent =
+        'Please email sales@gnker.com or WhatsApp ' +
+        '+86 188 2376 3418 and we will reply within 1 business day.';
+      msgsEl.appendChild(div);
+      scrollDown();
+    });
+  });
+
+  proactiveEl.addEventListener('click', function () {
+    proactiveEl.classList.remove('show');
+    if (!open) btn.click();
+  });
+  proactiveClose.addEventListener('click', function (e) {
+    e.stopPropagation();
+    proactiveEl.classList.remove('show');
+    markProactiveSeen();
+  });
+
+  loadPresets();
 
   /* Resume silently so agent replies raise the unread dot even
      before the visitor opens the panel on a later page. */

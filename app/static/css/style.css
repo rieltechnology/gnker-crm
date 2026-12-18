@@ -65,6 +65,12 @@ a { color: inherit; text-decoration: none; }
   display: flex; align-items: center; justify-content: center;
   font-size: 18px;
 }
+/* GNKER logo (navy icon): white rounded backing so it stays clear
+   on the dark sidebar. */
+.brand-logo {
+  width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+  background: #fff; padding: 2px; object-fit: contain;
+}
 .nav {
   display: flex; flex-direction: column; gap: 4px;
   flex: 1; min-height: 0; overflow-y: auto;
@@ -582,6 +588,11 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
   border: 1px solid rgba(255, 255, 255, 0.25);
   font-size: 22px;
   font-weight: 700;
+}
+.auth-brand-logo {
+  width: 56px; height: 56px; border-radius: 14px;
+  background: #fff; padding: 3px; object-fit: contain;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 .auth-brand-name {
   margin: 24px 0 0;

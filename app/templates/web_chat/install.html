@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block title %}手机安装 · {{ app_name }}{% endblock %}
+{% block page_title %}手机安装工作台{% endblock %}
+
+{% block content %}
+<section class="card">
+  <p class="sub">换手机时照着这里装：安卓装 APK，iPhone 用 PWA（添加到主屏幕）。装好后图标是 GNKER 标志，打开登录工作台即可，聊天、邮件、语音提醒都在里面。</p>
+  <p><a href="/web-chat">← 返回网站聊天收件箱</a></p>
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>安卓手机：安装 APK</h2></div>
+  {% if apk_url %}
+  <p><a class="btn btn-primary" href="{{ apk_url }}">下载安卓 APK</a></p>
+  {% else %}
+  <p><button class="btn" type="button" disabled>下载安卓 APK（准备中）</button></p>
+  <p class="sub">APK 还在制作中，做好后下载按钮会出现在这里。在此之前安卓也可以先用下面的 PWA 方式（Chrome 打开 crm.gnker.com → 菜单 → 添加到主屏幕）。</p>
+  {% endif %}
+  <ol>
+    <li>在安卓手机上打开本页，点上面的「下载安卓 APK」。</li>
+    <li>下载完成后点开文件安装；系统若提示「未知来源」，按提示允许浏览器/文件管理器安装应用，然后继续。</li>
+    <li>安装完成，桌面会出现 GNKER 图标；打开后登录工作台账号即可。</li>
+    <li>首次打开后在页面上点一下，语音提醒才会出声（浏览器限制，顶栏有开关）。</li>
+  </ol>
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>iPhone：PWA 添加到主屏幕</h2></div>
+  <p class="sub">iPhone 不装 APK，用 Safari 添加到主屏幕，效果一样是桌面图标打开。</p>
+  <ol>
+    <li>用 <strong>Safari</strong> 打开 <strong>crm.gnker.com</strong> 并登录。</li>
+    <li>点底部中间的「分享」按钮（方框加向上箭头）。</li>
+    <li>在菜单里选「添加到主屏幕」，名称保持 GNKER，点「添加」。</li>
+    <li>回到桌面，点 GNKER 图标打开，登录工作台即可。</li>
+    <li>首次打开后在页面上点一下，语音提醒才会出声（顶栏有开关）。</li>
+  </ol>
+</section>
+{% endblock %}

@@ -5,11 +5,11 @@
 
 {% block content %}
 <section class="card">
-  <div class="card-head"><h2>{{ message.subject or "(无主题)" }}</h2></div>
+  <div class="card-head"><h2 id="mail-subject">{{ message.subject or "(无主题)" }}</h2></div>
   <p class="text-muted">
     发件人：{{ message.sender }}<br>
     收件人：{{ message.recipients }}{% if message.cc %}<br>抄送：{{ message.cc }}{% endif %}<br>
-    时间：{{ message.received_at | shanghai('%Y-%m-%d %H:%M') if message.received_at else "—" }} · 账号：{{ account.email if account else "—" }}
+    时间：{{ message.received_at | shanghai('%Y-%m-%d %H:%M') if message.received_at else "—" }} · 账号：{{ account.email if account else "—" }} · 来信语言：<span class="badge badge-accent">{{ lang_name }}</span>
     {% if message.company_id %} · 已关联公司 <a href="/companies/{{ message.company_id }}">查看</a>{% endif %}
   </p>
   {% if attachments %}
@@ -43,11 +43,16 @@
       <button class="btn" type="submit" onclick="return confirm('移到垃圾箱？')">删除</button>
     </form>
     {% endif %}
+    {% if agnes_enabled %}
+    <button class="btn" type="button" id="mail-translate-btn">{% if message.translated_body or message.translated_subject %}🌐 显示中文译文{% else %}🌐 翻译成中文{% endif %}</button>
+    {% else %}
+    <button class="btn" type="button" disabled title="未配置 AI Key">🌐 翻译成中文</button>
+    {% endif %}
     <a class="btn" href="/mail">回邮件列表</a>
   </div>
 </section>
 
-<section class="card">
+<section class="card" id="mail-original">
   {% if message.body_html %}
   <div>{{ message.body_html | safe }}</div>
   {% elif message.body_text %}
@@ -55,6 +60,12 @@
   {% else %}
   <p class="empty">这封邮件没有正文。</p>
   {% endif %}
+</section>
+
+<section class="card" id="mail-translation" style="display:none">
+  <div class="card-head"><h2>中文译文</h2></div>
+  <pre id="mail-translation-body" style="white-space: pre-wrap; font-family: inherit; margin: 0"></pre>
+  <p class="text-muted">AI 翻译，仅供阅读参考；型号、数量、链接以原文为准。</p>
 </section>
 
 {% if thread and thread | length > 1 %}
@@ -73,4 +84,54 @@
   </table>
 </section>
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ static_url('js/agnes.js') }}"></script>
+<script>
+(function () {
+  var btn = document.getElementById("mail-translate-btn");
+  if (!btn) return;
+  var subjectEl = document.getElementById("mail-subject");
+  var originalSubject = subjectEl.textContent;
+  var box = document.getElementById("mail-translation");
+  var bodyEl = document.getElementById("mail-translation-body");
+  var loaded = false;
+  var showing = false;
+  function show(data) {
+    if (data.subject) subjectEl.textContent = data.subject;
+    bodyEl.textContent = data.draft || "";
+    box.style.display = "";
+    showing = true;
+    btn.textContent = "🌐 显示原文";
+  }
+  btn.addEventListener("click", function () {
+    if (loaded) {
+      if (showing) {
+        subjectEl.textContent = originalSubject;
+        box.style.display = "none";
+        showing = false;
+        btn.textContent = "🌐 显示中文译文";
+      } else {
+        box.style.display = "";
+        showing = true;
+        btn.textContent = "🌐 显示原文";
+      }
+      return;
+    }
+    window.Agnes.setBusy(btn, true);
+    btn.textContent = "翻译中…";
+    window.Agnes.post("/api/ai/mail-translate", { message_id: {{ message.id }} })
+      .then(function (data) {
+        loaded = true;
+        show(data);
+      })
+      .catch(function (err) {
+        alert(err.message || "翻译失败，请稍后重试。原文不受影响。");
+        btn.textContent = "🌐 翻译成中文";
+      })
+      .finally(function () { btn.disabled = false; });
+  });
+})();
+</script>
 {% endblock %}

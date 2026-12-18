@@ -12,11 +12,17 @@ app/services/sessions.py). Unauthenticated page visits redirect to /login;
 API calls get a 401.
 """
 
+import base64
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import (
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -68,7 +74,8 @@ app = FastAPI(title=app_settings.app_name)
 
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
-PUBLIC_PATHS = {"/login", "/setup", "/health", "/robots.txt", "/auth/google/callback",
+PUBLIC_PATHS = {"/login", "/setup", "/health", "/robots.txt",
+                 "/brand/logo.png", "/auth/google/callback",
                  "/auth/google/ga4/callback", "/auth/google/gsc/callback",
                  "/api/sourcing/collect", "/api/collect/ping",
                  "/api/inquiries", "/api/whatsapp/webhook",
@@ -189,6 +196,29 @@ class NoIndexMiddleware(BaseHTTPMiddleware):
 # Added last so it runs outermost and stamps every response,
 # including auth redirects and CORS preflights.
 app.add_middleware(NoIndexMiddleware)
+
+
+_LOGO_PNG: bytes | None = None
+
+
+@app.get("/brand/logo.png", include_in_schema=False)
+async def brand_logo():
+    """GNKER logo for the sidebar / login page / favicon.
+
+    Stored as base64 text (app/static/img/gnker-logo-icon.png.b64,
+    same pattern as the company seal) because snapshot pushes only
+    carry UTF-8 files — a binary PNG cannot ride the manifest.
+    Decoded once and cached in-process; long browser cache.
+    """
+    global _LOGO_PNG
+    if _LOGO_PNG is None:
+        raw = (BASE_DIR / "static" / "img" / "gnker-logo-icon.png.b64")
+        _LOGO_PNG = base64.b64decode(raw.read_text(encoding="utf-8"))
+    return Response(
+        content=_LOGO_PNG,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=604800"},
+    )
 
 
 @app.get("/robots.txt", include_in_schema=False)

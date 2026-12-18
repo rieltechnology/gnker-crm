@@ -103,4 +103,16 @@ class Message(Base):
     company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"))
     person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"))
     received_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Cached Chinese translation of subject/body (workbench 翻译
+    # button); empty until first translated. See
+    # app/services/mail_translate.py.
+    translated_subject: Mapped[str] = mapped_column(Text, default="")
+    translated_body: Mapped[str] = mapped_column(Text, default="")
+    translated_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Detected source language code (e.g. "de") for the inbox
+    # language label; "" = not detected yet. Cached so list renders
+    # never recompute. See app/services/language.py.
+    detected_language: Mapped[str] = mapped_column(
+        String(20), default=""
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

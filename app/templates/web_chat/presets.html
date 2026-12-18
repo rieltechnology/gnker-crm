@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+
+{% block title %}自动回复预设 · {{ app_name }}{% endblock %}
+{% block page_title %}网站聊天 · 自动回复预设{% endblock %}
+
+{% block content %}
+<section class="card">
+  <p class="sub">
+    <a href="/web-chat">← 返回会话列表</a>
+  </p>
+  <p class="sub">
+    这里是网站聊天的预设自动回复（从 tawk.to 搬过来的那套）。保存后立即生效，
+    访客下次打开聊天窗口就会读到新配置。FAQ 问题会显示为聊天窗口里的快捷问题，
+    点一下直接返回预设答案、不走 AI；启用的 FAQ 同时是 AI 的知识库，改了 AI 跟着变。
+    快捷回复只给客服在会话里点选插入，访客看不到。删掉一行：把问题/名称清空后保存。
+  </p>
+  {% if request.query_params.get('saved') %}
+  <p class="alert">已保存，预设已生效。</p>
+  {% endif %}
+</section>
+
+<form method="post" action="/web-chat/presets">
+  <section class="card form-card">
+    <div class="card-head"><h2>欢迎语与主动弹窗</h2></div>
+    <div class="form-grid">
+      <div class="field full">
+        <label>欢迎语（访客打开聊天窗口第一句）</label>
+        <input type="text" name="welcome" maxlength="500" value="{{ presets.welcome }}">
+      </div>
+      <div class="field full">
+        <label>真人客服提示语（访客点「Talk to a human」后显示，同时邮件提醒 sales@）</label>
+        <textarea name="human_message" rows="3" maxlength="1000">{{ presets.human.message }}</textarea>
+      </div>
+      <div class="field">
+        <label>主动弹窗</label>
+        <label style="font-weight:400">
+          <input type="checkbox" name="proactive_enabled" value="1" {% if presets.proactive.enabled %}checked{% endif %}>
+          启用（访客停留一段时间后弹出，每次访问只弹一次）
+        </label>
+      </div>
+      <div class="field">
+        <label>弹窗延迟（秒，5–600）</label>
+        <input type="number" name="proactive_delay" min="5" max="600" value="{{ presets.proactive.delay_seconds }}">
+      </div>
+      <div class="field full">
+        <label>弹窗文案</label>
+        <textarea name="proactive_message" rows="2" maxlength="500">{{ presets.proactive.message }}</textarea>
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-card">
+    <div class="card-head"><h2>FAQ 快捷问题（访客点选直答）</h2></div>
+    {% for faq in presets.faqs %}
+    <div class="form-grid" style="border-top:1px solid var(--border); padding-top:12px; margin-top:12px">
+      <input type="hidden" name="faq_id" value="{{ faq.id }}">
+      <div class="field full">
+        <label>问题</label>
+        <input type="text" name="faq_question" maxlength="300" value="{{ faq.question }}">
+      </div>
+      <div class="field full">
+        <label>预设答案</label>
+        <textarea name="faq_answer" rows="3" maxlength="2000">{{ faq.answer }}</textarea>
+      </div>
+      <div class="field">
+        <label>排序（小在前）</label>
+        <input type="number" name="faq_sort" value="{{ faq.sort }}">
+      </div>
+      <div class="field">
+        <label>状态</label>
+        <label style="font-weight:400">
+          <input type="checkbox" name="faq_enabled_{{ loop.index0 }}" value="1" {% if faq.enabled %}checked{% endif %}>
+          启用
+        </label>
+      </div>
+    </div>
+    {% endfor %}
+    <div class="form-grid" style="border-top:1px dashed var(--border); padding-top:12px; margin-top:12px">
+      <input type="hidden" name="faq_id" value="">
+      <div class="field full">
+        <label>新增问题（留空不加）</label>
+        <input type="text" name="faq_question" maxlength="300" value="" placeholder="New question…">
+      </div>
+      <div class="field full">
+        <label>新增答案</label>
+        <textarea name="faq_answer" rows="3" maxlength="2000" placeholder="Preset answer…"></textarea>
+      </div>
+      <div class="field">
+        <label>排序</label>
+        <input type="number" name="faq_sort" value="99">
+      </div>
+      <div class="field">
+        <label>状态</label>
+        <label style="font-weight:400">
+          <input type="checkbox" name="faq_enabled_{{ presets.faqs | length }}" value="1" checked>
+          启用
+        </label>
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-card">
+    <div class="card-head"><h2>快捷回复（客服专用，访客看不到）</h2></div>
+    {% for sc in presets.shortcuts %}
+    <div class="form-grid" style="border-top:1px solid var(--border); padding-top:12px; margin-top:12px">
+      <input type="hidden" name="shortcut_id" value="{{ sc.id }}">
+      <div class="field">
+        <label>名称</label>
+        <input type="text" name="shortcut_name" maxlength="60" value="{{ sc.name }}">
+      </div>
+      <div class="field">
+        <label>状态</label>
+        <label style="font-weight:400">
+          <input type="checkbox" name="shortcut_enabled_{{ loop.index0 }}" value="1" {% if sc.enabled %}checked{% endif %}>
+          启用
+        </label>
+      </div>
+      <div class="field full">
+        <label>内容</label>
+        <textarea name="shortcut_content" rows="2" maxlength="2000">{{ sc.content }}</textarea>
+      </div>
+    </div>
+    {% endfor %}
+    <div class="form-grid" style="border-top:1px dashed var(--border); padding-top:12px; margin-top:12px">
+      <input type="hidden" name="shortcut_id" value="">
+      <div class="field">
+        <label>新增名称（留空不加）</label>
+        <input type="text" name="shortcut_name" maxlength="60" value="" placeholder="new-shortcut">
+      </div>
+      <div class="field">
+        <label>状态</label>
+        <label style="font-weight:400">
+          <input type="checkbox" name="shortcut_enabled_{{ presets.shortcuts | length }}" value="1" checked>
+          启用
+        </label>
+      </div>
+      <div class="field full">
+        <label>新增内容</label>
+        <textarea name="shortcut_content" rows="2" maxlength="2000"></textarea>
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-card">
+    <div class="card-head"><h2>翻译术语表（会话翻译 + 邮件翻译共用）</h2></div>
+    <p class="sub">专业商务翻译的强制术语：翻译时注入提示词，保证行业词口径一致。删掉一行：把术语清空后保存。</p>
+    {% for gl in presets.glossary %}
+    <div class="form-grid" style="border-top:1px solid var(--border); padding-top:12px; margin-top:12px">
+      <input type="hidden" name="glossary_id" value="{{ gl.id }}">
+      <div class="field">
+        <label>术语</label>
+        <input type="text" name="glossary_term" maxlength="120" value="{{ gl.term }}">
+      </div>
+      <div class="field">
+        <label>状态</label>
+        <label style="font-weight:400">
+          <input type="checkbox" name="glossary_enabled_{{ loop.index0 }}" value="1" {% if gl.enabled %}checked{% endif %}>
+          启用
+        </label>
+      </div>
+      <div class="field full">
+        <label>说明（译法要求）</label>
+        <input type="text" name="glossary_note" maxlength="300" value="{{ gl.note }}">
+      </div>
+    </div>
+    {% endfor %}
+    <div class="form-grid" style="border-top:1px dashed var(--border); padding-top:12px; margin-top:12px">
+      <input type="hidden" name="glossary_id" value="">
+      <div class="field">
+        <label>新增术语（留空不加）</label>
+        <input type="text" name="glossary_term" maxlength="120" value="">
+      </div>
+      <div class="field">
+        <label>状态</label>
+        <label style="font-weight:400">
+          <input type="checkbox" name="glossary_enabled_{{ presets.glossary | length }}" value="1" checked>
+          启用
+        </label>
+      </div>
+      <div class="field full">
+        <label>新增说明</label>
+        <input type="text" name="glossary_note" maxlength="300" value="">
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">保存预设</button>
+      <a class="btn" href="/web-chat">取消</a>
+    </div>
+  </section>
+</form>
+{% endblock %}

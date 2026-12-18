@@ -109,6 +109,26 @@ def _list_messages(db: Session, account_id: int, folder: str, q: str):
     return query.order_by(Message.received_at.desc().nulls_last(), Message.id.desc())
 
 
+def _ensure_language(db: Session, message: Message) -> str:
+    """Detected source-language code, cached on the row.
+
+    Text rules only (app/services/language.py) — no AI quota. The
+    sentinel "unknown" is cached too so list renders never recompute;
+    the label shows 未知语言 rather than guessing.
+    """
+    if message.detected_language:
+        return message.detected_language
+    from app.services.language import detect_from_text
+    from app.services.mail_translate import mail_body_text
+
+    code = detect_from_text(
+        f"{message.subject or ''}\n{mail_body_text(message)[:2000]}"
+    )
+    message.detected_language = code or "unknown"
+    db.commit()
+    return message.detected_language
+
+
 # ---- Inbox ----
 
 @router.get("/mail")
@@ -173,6 +193,16 @@ def inbox_page(
             )
         messages = pagination.items
         page_warmup_ids = warmup_ids(messages)
+    from app.services.language import language_name
+
+    lang_names = {
+        m.id: language_name(
+            "" if _ensure_language(db, m) == "unknown"
+            else m.detected_language
+        )
+        for m in messages
+        if m.direction == MessageDirection.INCOMING
+    }
     return templates.TemplateResponse(
         request,
         "mail/inbox.html",
@@ -192,6 +222,7 @@ def inbox_page(
             warmup_total=warmup_total,
             warmup_unread=warmup_unread,
             warmup_ids=page_warmup_ids,
+            lang_names=lang_names,
         ),
     )
 
@@ -656,6 +687,9 @@ def detail_page(
             .order_by(Message.received_at.asc().nulls_last(), Message.id.asc())
             .all()
         )
+    from app.services.language import language_name
+
+    lang_code = _ensure_language(db, message)
     attachments = []
     try:
         attachments = json.loads(message.attachments_json or "[]")
@@ -671,6 +705,9 @@ def detail_page(
             account=account,
             thread=thread,
             attachments=attachments,
+            lang_name=language_name(
+                "" if lang_code == "unknown" else lang_code
+            ),
         ),
     )
 

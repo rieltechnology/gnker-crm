@@ -64,7 +64,7 @@
       <tr class="{% if not m.is_read %}row-unread{% endif %}">
         <td>{% if not m.is_read %}<span class="badge badge-unread">未读</span>{% endif %}{% if m.id in warmup_ids %} <span class="badge" title="预热邮件（e-warmup 池）">预热</span>{% endif %}</td>
         <td>{{ m.sender if m.direction.value == 'incoming' else m.recipients }}</td>
-        <td><a href="/mail/{{ m.id }}">{{ m.subject or "(无主题)" }}</a></td>
+        <td><a href="/mail/{{ m.id }}">{{ m.subject or "(无主题)" }}</a>{% if lang_names.get(m.id) %} <span class="badge badge-accent">{{ lang_names[m.id] }}</span>{% endif %}</td>
         <td>{{ m.received_at | shanghai if m.received_at else "—" }}</td>
       </tr>
       {% endfor %}

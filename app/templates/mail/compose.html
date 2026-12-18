@@ -29,11 +29,20 @@
       </div>
       <div class="field full">
         <label>主题</label>
-        <input type="text" name="subject" required value="{{ subject }}">
+        <input type="text" name="subject" id="subject" required value="{{ subject }}">
       </div>
       <div class="field full">
         <label>正文</label>
         <textarea name="body" id="body" rows="12" required></textarea>
+        <div style="margin-top:6px">
+          {% if agnes_enabled %}
+          <button type="button" class="btn" id="translate-draft-btn">🌐 中文草稿译成英文</button>
+          <span class="text-muted">先用中文写草稿，点这里译成商务英文填回编辑框，发送前可改。</span>
+          {% else %}
+          <button type="button" class="btn" disabled title="未配置 AI Key">🌐 中文草稿译成英文</button>
+          <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
+          {% endif %}
+        </div>
         {% if reply_msg %}
         <div style="margin-top:6px">
           {% if agnes_enabled %}
@@ -106,6 +115,34 @@
       });
     });
   }
+})();
+
+(function () {
+  var tbtn = document.getElementById("translate-draft-btn");
+  var tbody = document.getElementById("body");
+  var tsubject = document.getElementById("subject");
+  if (!tbtn || !tbody) return;
+  tbtn.addEventListener("click", function () {
+    if (!tbody.value.trim() && !(tsubject && tsubject.value.trim())) {
+      alert("编辑框是空的，先写中文草稿再翻译。");
+      return;
+    }
+    window.Agnes.setBusy(tbtn, true);
+    tbtn.textContent = "翻译中…";
+    window.Agnes.post("/api/ai/mail-translate-draft", {
+      subject: tsubject ? tsubject.value : "",
+      body: tbody.value
+    }).then(function (data) {
+      if (data.draft) tbody.value = data.draft;
+      if (data.subject && tsubject) tsubject.value = data.subject;
+      window.Agnes.markAi(tbody);
+      tbody.focus();
+    }).catch(function (err) {
+      alert(err.message || "翻译失败，请稍后重试。草稿未改动。");
+    }).finally(function () {
+      window.Agnes.setBusy(tbtn, false, "🌐 中文草稿译成英文");
+    });
+  });
 })();
 
 (function () {

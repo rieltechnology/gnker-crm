@@ -667,7 +667,7 @@ def test_migration_creates_acquisition_tables(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/acq-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["c9d1a2b3f4e5"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["d4e5f6a7b8c9"]
     command.upgrade(cfg, "head")
     inspector = inspect(create_engine(db_url))
     for table in (
