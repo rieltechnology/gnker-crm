@@ -206,6 +206,41 @@
   </div>
 </section>
 
+<section class="card form-card">
+  <div class="card-head"><h2>客户画像（六个买家角色）</h2></div>
+  <p class="text-muted">完整画像见客户画像文档（2026-12-18 版，含批次 1 真实原型）。机器 ICP 与画像第 1 节一致；改画像先改文档，再同步这里。</p>
+  <ul>
+    <li><strong>A 大分销商采购经理</strong>：线卡管理严格、准入流程长；切入点是价值型补充线 + 样品提议，首封走新供应商引入格式。</li>
+    <li><strong>B 专业 AV/UC 分销商</strong>：卖给集成商与经销商；切入点是兼容性对照（Keynote/Google Slides、USB-C 接收器）与教室/会议室批量部署。</li>
+    <li><strong>C 小零售商 / 多渠道卖家</strong>：1–50 人、决策快；切入点是标准款无起订量、先拿样品上架、现成产品图与规格。</li>
+    <li><strong>D 品牌卖家（OEM 买家）</strong>：自有品牌在售；切入点是绿光 OEM、RF039 双接收器差异化、200 台起贴牌。</li>
+    <li><strong>E 教育/培训装备采购</strong>：学校渠道经销商与集成商；切入点是免驱即插即用、K500 的 100 米控制距离打大教室。</li>
+    <li><strong>F 一体机 B2B 买家</strong>：办公室刷新与机房更新；切入点是 24 寸选型表、整批验收协议、MOQ 10 台。</li>
+  </ul>
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>候选自动通过</h2></div>
+  <p class="text-muted">
+    打开后，ICP 分达到门槛且邮箱<strong>已验证</strong>（仅 verified，不含 accept-all / 域名可收信）的待审候选，
+    会由 worker 自动导入为线索（序列仍为待启动、波次待定，不会发信）。已在 CRM 的公司自动跳过。
+    今日已自动通过 {{ auto_approved_today }} 家。
+  </p>
+  <div class="form-grid">
+    <div class="field">
+      <label><input type="checkbox" name="auto_approve_enabled"{% if auto_approve.enabled %} checked{% endif %}> 启用自动通过</label>
+    </div>
+    <div class="field">
+      <label>ICP 门槛（≥）</label>
+      <input type="number" name="auto_approve_min_icp" value="{{ auto_approve.min_icp }}" min="0" max="100">
+    </div>
+    <div class="field">
+      <label>每日自动通过上限（家）</label>
+      <input type="number" name="auto_approve_daily_cap" value="{{ auto_approve.daily_cap }}" min="0" max="200">
+    </div>
+  </div>
+</section>
+
 <div class="form-actions">
   <button class="btn btn-primary" type="submit">保存获客设置</button>
 </div>

@@ -37,7 +37,7 @@ DEFAULT_ICP: dict = {
         "laser pointer remote",
     ],
     "keywords_tier2": ["all in one PC"],
-    "buyer_types": "分销商、批发商、多渠道卖家（Amazon/eBay 卖家）为主，进口商次之；不做终端零售小店和终端用户",
+    "buyer_types": "分销商、批发商、多渠道卖家（Amazon/eBay 卖家）为主；小零售商同为一级客群（专业 AV/演示器材零售、办公电子小店、小型电商卖家）；进口商次之；不做终端用户",
     "tier1_countries": [
         "United States", "Germany", "France",
         "United Kingdom", "Canada", "Australia",
@@ -46,8 +46,8 @@ DEFAULT_ICP: dict = {
         "Spain", "Italy", "Portugal", "United Arab Emirates",
         "Saudi Arabia", "South Africa",
     ],
-    "exclude": "中国大陆同行、无网站的皮包贸易公司",
-    "profile": "11-200 人；年采购演示/办公类产品 5 万美元以上；已有办公、教育或 AV 产品线；有自有网站和产品目录；多渠道销售（官网+Amazon+eBay）",
+    "exclude": "中国大陆同行制造商、无网站的皮包贸易商、纯 dropship 站、类目明显不对口者",
+    "profile": "1-200 人（微型零售商 1-10 人也可，标准款无 MOQ 小批量即可）；分销商年采购演示/办公类产品 5 万美元以上，零售商以目录里有演示/办公品类为据；已有办公、教育或 AV 产品线；有自有网站和产品目录；多渠道销售（官网+Amazon+eBay）",
     "signals": "网站有 presentation clicker / remote 类目页；在卖 Logitech、Kensington 等竞品；有 OEM / private label 页面；做教育培训渠道；进口记录含 8471.60",
     "contact_target": "采购经理 / Buyer 优先，小公司找老板；优先具名邮箱，info@ 通用邮箱靠后",
     "weights": {
@@ -88,12 +88,16 @@ _LOCAL_VARIANTS = {
         "Funk-Presenter Distributor AV Deutschland",
         "Präsentationsfernbedienung Großhandel",
         "Logitech Presenter Händler Distributor Deutschland",
+        "Präsentationsfernbedienung kaufen Shop",
+        "Presenter kaufen Online-Shop Deutschland",
     ],
     "France": [
         "télécommande de présentation distributeur grossiste France",
         "pointeur laser présentation distributeur France",
         "présentateur sans fil grossiste audiovisuel",
         "Logitech télécommande présentation revendeur France",
+        "télécommande présentation boutique acheter",
+        "pointeur laser présentation magasin France",
     ],
     "Spain": [
         "presentador inalámbrico distribuidor mayorista España",
@@ -168,6 +172,9 @@ def align_stored_icp(db: Session) -> dict:
         "tier1_countries": list(stored.get("tier1_countries") or []),
         "tier2_countries": list(stored.get("tier2_countries") or []),
         "weights": dict(stored.get("weights") or {}),
+        "buyer_types": stored.get("buyer_types") or "",
+        "profile": stored.get("profile") or "",
+        "exclude": stored.get("exclude") or "",
     }
     aligned = dict(stored)
     aligned["keywords"] = _union(before["keywords"], DEFAULT_ICP["keywords"])
@@ -181,12 +188,21 @@ def align_stored_icp(db: Session) -> dict:
         before["tier2_countries"], DEFAULT_ICP["tier2_countries"]
     )
     aligned["weights"] = dict(DEFAULT_ICP["weights"])
+    # Buyer-type/profile/exclude text is part of the locked
+    # profile since the 2026-12-18 broadening (small retailers
+    # first-class; personas doc section 1).
+    aligned["buyer_types"] = DEFAULT_ICP["buyer_types"]
+    aligned["profile"] = DEFAULT_ICP["profile"]
+    aligned["exclude"] = DEFAULT_ICP["exclude"]
     after = {
         "keywords": aligned["keywords"],
         "keywords_tier2": aligned["keywords_tier2"],
         "tier1_countries": aligned["tier1_countries"],
         "tier2_countries": aligned["tier2_countries"],
         "weights": aligned["weights"],
+        "buyer_types": aligned["buyer_types"],
+        "profile": aligned["profile"],
+        "exclude": aligned["exclude"],
     }
     changed = before != after
     if changed:
@@ -228,10 +244,14 @@ def _country_queries(country: str, icp: dict, tier: int) -> list[str]:
         out.append(f"Logitech presentation remote reseller {country}")
         out.append(f"AV distributor education {country} presentation")
         out.append(f"{keywords[1]} wholesale supplier {country}")
-        out.extend(local[:4])
+        # Small retailers are a first-class segment (2026-12-18).
+        out.append(f"presentation clicker shop {country}")
+        out.append(f"buy presentation remote store {country}")
+        out.extend(local[:6])
     else:
         out.append(f"{keywords[0]} distributor {country}")
         out.append(f"presentation clicker wholesale {country}")
+        out.append(f"presentation clicker shop {country}")
         out.extend(local[:2])
     # Dedupe, keep order.
     seen: set[str] = set()
@@ -275,6 +295,18 @@ def _category_component(c) -> tuple[float, str]:
     fit = (getattr(c, "ai_fit", "") or "").strip()
     if fit == "likely_distributor":
         return 5.0, "AI 判定为分销商（已确认）"
+    if fit == "likely_retailer":
+        # Small retailers are first-class (2026-12-18): a shop
+        # clearly selling presentation/office electronics is a
+        # strong category fit even at micro size.
+        analysis = {}
+        try:
+            analysis = c.ai_analysis_parsed or {}
+        except Exception:
+            analysis = {}
+        if analysis.get("products_found"):
+            return 4.5, "AI 判定为零售商且查到相关产品（已确认）"
+        return 4.0, "AI 判定为零售商，品类对口（已确认）"
     if fit == "unclear":
         return 2.0, "AI 判定不明确（待核实）"
     if fit == "not_fit":
@@ -282,7 +314,8 @@ def _category_component(c) -> tuple[float, str]:
     text = f"{c.company_name or ''} {c.snippet or ''}".lower()
     hits = sum(
         1 for term in ("presentation", "clicker", "presenter", "laser pointer",
-                       "distributor", "wholesale", "reseller")
+                       "distributor", "wholesale", "reseller", "retail",
+                       "shop", "store")
         if term in text
     )
     if hits >= 3:
@@ -337,7 +370,7 @@ def _catalogue_component(c) -> tuple[float, str]:
     return 0.0, "无官网（无法验证）"
 
 
-def _size_component(c) -> tuple[float, str]:
+def _size_component(c, category_value: float = 0.0) -> tuple[float, str]:
     analysis = {}
     try:
         analysis = c.ai_analysis_parsed or {}
@@ -345,8 +378,18 @@ def _size_component(c) -> tuple[float, str]:
         analysis = {}
     signals = analysis.get("b2b_signals") or []
     risks = " ".join(analysis.get("risks") or []).lower()
-    if any(term in risks for term in ("one-person", "one person", "tiny", "sole trader", "个人")):
-        return 1.0, "规模疑似过小（待核实）"
+    micro = any(
+        term in risks
+        for term in ("one-person", "one person", "tiny", "sole trader", "个人",
+                     "small shop", "micro", "1-10", "few employees")
+    )
+    if micro:
+        # 2026-12-18 broadening: no 11-staff floor. A micro
+        # retailer with strong category fit earns partial size
+        # points instead of ~0 (standard remotes have no MOQ).
+        if category_value >= 4.0:
+            return 2.5, "微型零售商，品类强匹配，部分规模分（待核实）"
+        return 1.5, "规模偏小（待核实）"
     if signals:
         return 3.0, "有 B2B 规模信号（待核实）"
     return 2.0, "规模未知（待核实）"
@@ -378,7 +421,10 @@ def score_candidate(c, icp: dict) -> tuple[int, dict]:
     weighted = 0.0
     max_weighted = 0.0
     for key, fn in _COMPONENTS.items():
-        value, note = fn(c)
+        if key == "size":
+            value, note = fn(c, breakdown.get("category", {}).get("value", 0.0))
+        else:
+            value, note = fn(c)
         weight = float(weights.get(key, 1) or 0)
         breakdown[key] = {
             "label": _COMPONENT_LABELS[key],
@@ -523,3 +569,56 @@ def run_pipeline(db: Session, screen_cap: int = 20, enrich_cap: int = 10) -> dic
     except Exception as e:  # noqa: BLE001
         stats["errors"].append(f"reject: {e.__class__.__name__}")
     return stats
+
+
+# Buyer segments (2026-12-18 broadening). Canonical Chinese labels
+# are stored on candidate.buyer_type / lead.lead_type.
+BUYER_TYPE_LABELS = {
+    "distributor": "分销商/批发",
+    "retailer": "小零售商",
+    "importer": "进口商",
+    "other": "其他",
+}
+BUYER_TYPES = tuple(BUYER_TYPE_LABELS.values())
+
+
+def canonical_buyer_type(raw: str) -> str:
+    """Map an AI/free-text buyer classification to a canonical
+    segment label; "" when unknown."""
+    text = (raw or "").strip().lower()
+    if not text:
+        return ""
+    if text in BUYER_TYPE_LABELS.values():
+        return text
+    if any(t in text for t in ("retail", "零售", "shop", "store", "e-commerce", "ecommerce", "电商")):
+        return "小零售商"
+    if any(t in text for t in ("import", "进口")):
+        return "进口商"
+    if any(t in text for t in ("distribut", "wholesale", "reseller", "分销", "批发", "经销")):
+        return "分销商/批发"
+    return "其他"
+
+
+def buyer_type_of_candidate(c) -> str:
+    """Canonical buyer segment for a candidate: stored value
+    first, else derived from the AI fit/analysis (covers rows
+    screened before buyer_type existed)."""
+    stored = canonical_buyer_type(getattr(c, "buyer_type", "") or "")
+    if stored:
+        return stored
+    fit = (getattr(c, "ai_fit", "") or "").strip()
+    if fit == "likely_retailer":
+        return "小零售商"
+    if fit == "likely_distributor":
+        return "分销商/批发"
+    analysis = {}
+    try:
+        analysis = c.ai_analysis_parsed or {}
+    except Exception:
+        analysis = {}
+    derived = canonical_buyer_type(str(analysis.get("buyer_type") or ""))
+    if derived:
+        return derived
+    if fit == "not_fit":
+        return "其他"
+    return ""

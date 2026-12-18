@@ -236,6 +236,16 @@ def sync_all_once() -> None:
                 except Exception as e:
                     print(f"[worker] icp pipeline failed: {e}", flush=True)
                     traceback.print_exc()
+                # Auto-approve (2026-12-18): ICP>=threshold +
+                # verified email candidates become leads (paused
+                # sequences; never sends).
+                try:
+                    aa = candidate_mining.run_auto_approve(db)
+                    if aa.get("approved") or aa.get("skipped_duplicate"):
+                        print(f"[worker] auto-approve: {aa}", flush=True)
+                except Exception as e:
+                    print(f"[worker] auto-approve failed: {e}", flush=True)
+                    traceback.print_exc()
         except Exception as e:
             print(f"[worker] candidates failed: {e}", flush=True)
             traceback.print_exc()

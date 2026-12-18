@@ -569,6 +569,8 @@ def acquisition_settings_page(
             icp_profile=_icp_profile(db),
             outreach_enabled=acq.outreach_enabled(db),
             outreach_daily_cap=acq.outreach_daily_cap(db),
+            auto_approve=candidate_mining.auto_approve_settings(db),
+            auto_approved_today=candidate_mining.auto_approved_today(db),
             hunter_configured=hunter.is_configured(),
             guide_sections=_ACQUISITION_GUIDE_SECTIONS,
         ),
@@ -766,6 +768,29 @@ async def acquisition_settings_save(
         _save_or_clear(db, "outreach_daily_cap", str(cap), "10")
     elif (form.get("outreach_daily_cap") or "").strip():
         kept.append("outreach_daily_cap")
+
+    # --- Auto-approve (ICP>=threshold + verified email) ---
+    aa_on = form.get("auto_approve_enabled") == "on"
+    _save_or_clear(
+        db, candidate_mining.AUTO_APPROVE_ENABLED_KEY,
+        "1" if aa_on else "0", "1",
+    )
+    aa_min = _parse_int_or_none(form.get("auto_approve_min_icp") or "")
+    if aa_min is not None and 0 <= aa_min <= 100:
+        _save_or_clear(
+            db, candidate_mining.AUTO_APPROVE_MIN_ICP_KEY, str(aa_min),
+            str(candidate_mining.AUTO_APPROVE_DEFAULT_MIN_ICP),
+        )
+    elif (form.get("auto_approve_min_icp") or "").strip():
+        kept.append("auto_approve_min_icp")
+    aa_cap = _parse_int_or_none(form.get("auto_approve_daily_cap") or "")
+    if aa_cap is not None and 0 <= aa_cap <= 200:
+        _save_or_clear(
+            db, candidate_mining.AUTO_APPROVE_DAILY_CAP_KEY, str(aa_cap),
+            str(candidate_mining.AUTO_APPROVE_DEFAULT_DAILY_CAP),
+        )
+    elif (form.get("auto_approve_daily_cap") or "").strip():
+        kept.append("auto_approve_daily_cap")
 
     # --- AI screening ---
     ai_on = form.get("ai_enabled") == "on"

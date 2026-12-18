@@ -1040,8 +1040,14 @@ def mine_candidates(
 # Review actions (called from the router)
 # ---------------------------------------------------------------------
 
+AUTO_APPROVE_MARKER = "自动通过（ICP≥70·邮箱已验证）"
+
+
 def approve_candidate(
-    db: Session, candidate: AcquisitionCandidate, now: datetime | None = None
+    db: Session,
+    candidate: AcquisitionCandidate,
+    now: datetime | None = None,
+    auto_approved: bool = False,
 ) -> dict:
     """Approve a candidate: reuse the phase-1 import path to create
     Company + Person + Opportunity (stage 询盘) and a lead in status
@@ -1097,12 +1103,18 @@ def approve_candidate(
             ai_email = ""
         contact_email = ai_email
         email_source = "ai" if ai_email else ""
+    from app.services import icp as _icp
+
+    notes = candidate.snippet or ""
+    if auto_approved:
+        notes = f"{notes}\n{AUTO_APPROVE_MARKER}" if notes else AUTO_APPROVE_MARKER
     row = {
         "company_name": candidate.company_name,
         "country": candidate.country,
         "city": candidate.city,
         "website": candidate.website,
-        "lead_type": "",
+        # Buyer segment rides onto the lead (2026-12-18).
+        "lead_type": _icp.buyer_type_of_candidate(candidate),
         "source": "search-mining",
         "lead_score": candidate.icp_score or candidate.score,
         "contact_name": "",
@@ -1111,7 +1123,7 @@ def approve_candidate(
         # along to the lead (empty = shared template).
         "custom_subject": candidate.custom_subject or "",
         "custom_body": candidate.custom_body or "",
-        "notes": candidate.snippet or "",
+        "notes": notes,
     }
     batch = new_batch_id(db)
     result = confirm_import(db, [row], batch, source_default="search-mining")
@@ -1155,3 +1167,98 @@ def reject_candidate(
     db.add(candidate)
     db.commit()
     return candidate
+
+
+# ---------------------------------------------------------------------
+# Auto-approve (user decision 2026-12-18): candidates at/above the
+# ICP threshold with a VERIFIED email import themselves as leads.
+# Sequences stay PAUSED (confirm_import creates them paused),
+# wave stays 待定， and the outreach switch is untouched — sending
+# still needs the operator to start sequences. Daily cap guards
+# against a mining burst flooding the workbench.
+# ---------------------------------------------------------------------
+
+AUTO_APPROVE_ENABLED_KEY = "auto_approve_enabled"
+AUTO_APPROVE_MIN_ICP_KEY = "auto_approve_min_icp"
+AUTO_APPROVE_DAILY_CAP_KEY = "auto_approve_daily_cap"
+AUTO_APPROVE_DEFAULT_MIN_ICP = 70
+AUTO_APPROVE_DEFAULT_DAILY_CAP = 20
+
+
+def auto_approve_settings(db: Session) -> dict:
+    from app.services import app_settings
+
+    def _int(key: str, default: int) -> int:
+        raw = app_settings.get_setting(db, key)
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            return default
+
+    return {
+        # Default ON per the user's 2026-12-18 decision.
+        "enabled": app_settings.get_setting(db, AUTO_APPROVE_ENABLED_KEY) != "0",
+        "min_icp": _int(AUTO_APPROVE_MIN_ICP_KEY, AUTO_APPROVE_DEFAULT_MIN_ICP),
+        "daily_cap": _int(
+            AUTO_APPROVE_DAILY_CAP_KEY, AUTO_APPROVE_DEFAULT_DAILY_CAP
+        ),
+    }
+
+
+def auto_approved_today(db: Session, now: datetime | None = None) -> int:
+    from app.models import AcquisitionLead
+
+    now = now or datetime.utcnow()
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return (
+        db.query(AcquisitionLead)
+        .filter(
+            AcquisitionLead.created_at >= day_start,
+            AcquisitionLead.notes.contains(AUTO_APPROVE_MARKER),
+        )
+        .count()
+    )
+
+
+def run_auto_approve(db: Session, now: datetime | None = None) -> dict:
+    """One auto-approve pass. Eligible: PENDING, icp_score >=
+    threshold, enrich_status == "verified" (never accept_all /
+    mx_ok / unverified), enrich_email present. Duplicates are
+    marked rejected by approve_candidate's existing semantics.
+    Returns {enabled, approved, skipped_duplicate, remaining_cap}."""
+    now = now or datetime.utcnow()
+    cfg = auto_approve_settings(db)
+    if not cfg["enabled"]:
+        return {"enabled": False, "approved": 0, "skipped_duplicate": 0,
+                "remaining_cap": 0}
+    remaining = max(0, cfg["daily_cap"] - auto_approved_today(db, now))
+    if remaining == 0:
+        return {"enabled": True, "approved": 0, "skipped_duplicate": 0,
+                "remaining_cap": 0}
+    eligible = (
+        db.query(AcquisitionCandidate)
+        .filter(
+            AcquisitionCandidate.status == CandidateStatus.PENDING,
+            AcquisitionCandidate.icp_score >= cfg["min_icp"],
+            AcquisitionCandidate.enrich_status == "verified",
+            AcquisitionCandidate.enrich_email != "",
+        )
+        .order_by(AcquisitionCandidate.icp_score.desc())
+        .all()
+    )
+    approved = 0
+    skipped = 0
+    for cand in eligible:
+        if approved >= remaining:
+            break
+        result = approve_candidate(db, cand, now=now, auto_approved=True)
+        if result.get("created", 0) >= 1:
+            approved += 1
+        else:
+            skipped += 1
+    return {
+        "enabled": True,
+        "approved": approved,
+        "skipped_duplicate": skipped,
+        "remaining_cap": max(0, remaining - approved),
+    }

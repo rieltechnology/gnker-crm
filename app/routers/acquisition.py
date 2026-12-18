@@ -25,6 +25,7 @@ from app.routers.common import page_ctx, paginate_query
 from app.services import acquisition as acq
 from app.services import candidate_ai
 from app.services import candidate_mining as mining
+from app.services import leads_workbench as wb
 
 router = APIRouter(tags=["acquisition"])
 
@@ -82,13 +83,12 @@ def acquisition_page(
         1 for s in sequences.values()
         if s.status == SequenceStatus.PAUSED and s.current_step == 1
     )
-    drafts = {}
-    custom_flags = {}
-    for lead in pagination.items:
-        # Preview shows exactly what step 1 would send: the
-        # per-lead tailored draft when set, else the template.
-        drafts[lead.id] = acq.render_step1(db, lead)
-        custom_flags[lead.id] = acq.has_custom_step1(lead)
+    # Workbench summary (2026-12-18): the full leads table moved
+    # to /acquisition/leads; the dashboard keeps queue counts,
+    # the exception list and a short recent preview.
+    wb_counts = wb.queue_counts(db)
+    exceptions = wb.list_leads(db, queue="needs_action")[:5]
+    recent_leads = wb.list_leads(db, sort="updated")[:5]
     return templates.TemplateResponse(
         request,
         "acquisition/dashboard.html",
@@ -104,8 +104,10 @@ def acquisition_page(
             outreach_enabled=acq.outreach_enabled(db),
             outreach_daily_cap=acq.outreach_daily_cap(db),
             waiting_sequences=waiting_sequences,
-            drafts=drafts,
-            custom_flags=custom_flags,
+            wb_counts=wb_counts,
+            queue_labels=wb.QUEUE_LABELS,
+            exceptions=exceptions,
+            recent_leads=recent_leads,
             notice=notice,
             lead_labels=LeadStatus.LABELS,
             seq_labels={
@@ -532,7 +534,9 @@ def candidate_enrich(candidate_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/acquisition/{lead_id}/pause")
-def sequence_pause(lead_id: int, db: Session = Depends(get_db)):
+def sequence_pause(
+    lead_id: int, back: str = Form(default=""), db: Session = Depends(get_db)
+):
     seq = (
         db.query(OutreachSequence)
         .filter(OutreachSequence.lead_id == lead_id)
@@ -542,11 +546,13 @@ def sequence_pause(lead_id: int, db: Session = Depends(get_db)):
         seq.status = SequenceStatus.PAUSED
         db.add(seq)
         db.commit()
-    return RedirectResponse(url="/acquisition", status_code=303)
+    return RedirectResponse(url=_back_url(back, "paused"), status_code=303)
 
 
 @router.post("/acquisition/{lead_id}/resume")
-def sequence_resume(lead_id: int, db: Session = Depends(get_db)):
+def sequence_resume(
+    lead_id: int, back: str = Form(default=""), db: Session = Depends(get_db)
+):
     seq = (
         db.query(OutreachSequence)
         .filter(OutreachSequence.lead_id == lead_id)
@@ -561,7 +567,7 @@ def sequence_resume(lead_id: int, db: Session = Depends(get_db)):
         seq.next_send_at = datetime.utcnow()
         db.add(seq)
         db.commit()
-    return RedirectResponse(url="/acquisition", status_code=303)
+    return RedirectResponse(url=_back_url(back, "resumed"), status_code=303)
 
 
 @router.post("/acquisition/detect-replies")
@@ -571,12 +577,24 @@ def detect_replies_now(db: Session = Depends(get_db)):
     return RedirectResponse(url="/acquisition", status_code=303)
 
 
+def _back_url(back: str, notice: str) -> str:
+    """Redirect target after a lead action: the workbench (with
+    its filters) when the form came from there, else the
+    dashboard. Only local /acquisition paths are honored."""
+    from urllib.parse import quote
+
+    base = back if back.startswith("/acquisition") else "/acquisition"
+    sep = "&" if "?" in base else "?"
+    return f"{base}{sep}notice={quote(notice)}"
+
+
 @router.post("/acquisition/{lead_id}/custom-step1")
 def lead_custom_step1(
     lead_id: int,
     action: str = Form(default="save"),
     subject: str = Form(default=""),
     body: str = Form(default=""),
+    back: str = Form(default=""),
     db: Session = Depends(get_db),
 ):
     """Save or clear the lead's tailored first email. Saving is
@@ -596,15 +614,13 @@ def lead_custom_step1(
             errors = acq.set_custom_step1(db, lead, subject, body)
             if errors:
                 notice = "custom-error:" + "；".join(errors)
-    from urllib.parse import quote
-
-    return RedirectResponse(
-        url=f"/acquisition?notice={quote(notice)}", status_code=303
-    )
+    return RedirectResponse(url=_back_url(back, notice), status_code=303)
 
 
 @router.post("/acquisition/{lead_id}/send-test")
-def lead_send_test(lead_id: int, db: Session = Depends(get_db)):
+def lead_send_test(
+    lead_id: int, back: str = Form(default=""), db: Session = Depends(get_db)
+):
     """Pre-flight: send this lead's rendered step-1 mail to the
     operator's own mailbox ([TEST] subject). No OutreachSend row,
     no cap consumption, no sequence state change."""
@@ -616,17 +632,14 @@ def lead_send_test(lead_id: int, db: Session = Depends(get_db)):
         result = acq.send_test_email(db, lead)
         if not result.get("sent"):
             notice = "test-failed:" + (result.get("error") or "发送失败")
-    from urllib.parse import quote
-
-    return RedirectResponse(
-        url=f"/acquisition?notice={quote(notice)}", status_code=303
-    )
+    return RedirectResponse(url=_back_url(back, notice), status_code=303)
 
 
 @router.post("/acquisition/{lead_id}/fix-email")
 def lead_fix_email(
     lead_id: int,
     contact_email: str = Form(default=""),
+    back: str = Form(default=""),
     db: Session = Depends(get_db),
 ):
     """Human fix after a bounce: set a replacement contact email
@@ -653,11 +666,7 @@ def lead_fix_email(
                 seq.pause_reason = ""
                 db.add(seq)
             db.commit()
-    from urllib.parse import quote
-
-    return RedirectResponse(
-        url=f"/acquisition?notice={quote(notice)}", status_code=303
-    )
+    return RedirectResponse(url=_back_url(back, notice), status_code=303)
 
 
 @router.get("/acquisition/unsubscribe")
@@ -707,5 +716,161 @@ def unsubscribe_page(
             "app_name": settings.app_name,
             "company_name": settings.company_name,
             "ok": True,
+        },
+    )
+
+
+# ---------------------------------------------------------------------
+# Leads workbench (/acquisition/leads)
+# ---------------------------------------------------------------------
+
+def _wb_filters(request: Request) -> dict:
+    p = request.query_params
+    return {
+        "queue": p.get("queue", ""),
+        "q": p.get("q", ""),
+        "country": p.get("country", ""),
+        "batch": p.get("batch", ""),
+        "tier": p.get("tier", ""),
+        "email_status": p.get("email_status", ""),
+        "custom": p.get("custom", ""),
+        "wave": p.get("wave", ""),
+        "buyer_type": p.get("buyer_type", ""),
+        "sort": p.get("sort", "score"),
+    }
+
+
+def _wb_back(request: Request) -> str:
+    """Current workbench URL (path + query) for form round-trips."""
+    url = request.url.path
+    if request.url.query:
+        url += "?" + request.url.query
+    return url
+
+
+@router.get("/acquisition/leads")
+def leads_workbench(
+    request: Request, notice: str = "", detail: int = 0,
+    db: Session = Depends(get_db),
+):
+    from app.routers.common import paginate_list
+
+    acq.ensure_templates(db)
+    counts = wb.queue_counts(db)
+    filters = _wb_filters(request)
+    if filters["queue"] not in wb.QUEUES:
+        # Default: exceptions first, else the waiting queue.
+        filters["queue"] = (
+            "needs_action" if counts["needs_action"] else "waiting"
+        )
+    rows = wb.list_leads(db, **filters)
+    pagination = paginate_list(rows, request)
+    detail_row = None
+    timeline: list[dict] = []
+    detail_draft = None
+    if detail:
+        detail_row = next(
+            (r for r in wb.list_leads(db) if r["lead"].id == detail), None
+        )
+        if detail_row is not None:
+            timeline = wb.lead_timeline(db, detail_row["lead"])
+            detail_draft = acq.render_step1(db, detail_row["lead"])
+    return templates.TemplateResponse(
+        request,
+        "acquisition/leads.html",
+        page_ctx(
+            request,
+            "acquisition_leads",
+            pagination=pagination,
+            counts=counts,
+            queue_labels=wb.QUEUE_LABELS,
+            filters=filters,
+            options=wb.filter_options(db),
+            waves=wb.WAVES,
+            wave_counts=wb.wave_counts(db),
+            buyer_types=["分销商/批发", "小零售商", "进口商", "其他"],
+            auto_approved_24h=acq.dashboard_stats(db).get("auto_approved_24h", 0),
+            email_status_labels=wb.EMAIL_STATUS_LABELS,
+            lead_labels=LeadStatus.LABELS,
+            seq_labels={
+                SequenceStatus.ACTIVE: "进行中",
+                SequenceStatus.PAUSED: "已暂停",
+                SequenceStatus.REPLIED: "已回复",
+                SequenceStatus.COMPLETED: "已完成",
+            },
+            outreach_enabled=acq.outreach_enabled(db),
+            outreach_daily_cap=acq.outreach_daily_cap(db),
+            detail_row=detail_row,
+            timeline=timeline,
+            detail_draft=detail_draft,
+            back=_wb_back(request),
+            notice=notice,
+        ),
+    )
+
+
+@router.post("/acquisition/leads/bulk")
+async def leads_bulk(request: Request, db: Session = Depends(get_db)):
+    """Bulk workbench actions: start / pause / set wave. Start
+    reuses the phase-1 path (daily-cap staggering; the outreach
+    switch still governs sending)."""
+    form = await request.form()
+    action = (form.get("action") or "").strip()
+    wave = (form.get("wave") or "").strip()
+    back = (form.get("back") or "/acquisition/leads").strip()
+    ids = []
+    for raw in form.getlist("ids"):
+        try:
+            ids.append(int(raw))
+        except (TypeError, ValueError):
+            continue
+    notice = "bulk-none"
+    if action == "start":
+        result = wb.bulk_start(db, ids)
+        notice = f"bulk-started:{result['started']}:{result['skipped']}"
+    elif action == "pause":
+        result = wb.bulk_pause(db, ids)
+        notice = f"bulk-paused:{result['paused']}:{result['skipped']}"
+    elif action == "wave":
+        result = wb.set_wave(db, ids, wave)
+        notice = f"bulk-wave:{wave}:{result['updated']}"
+    return RedirectResponse(url=_back_url(back, notice), status_code=303)
+
+
+@router.post("/acquisition/leads/{lead_id}/wave")
+def lead_set_wave(
+    lead_id: int,
+    wave: str = Form(default=""),
+    back: str = Form(default=""),
+    db: Session = Depends(get_db),
+):
+    result = wb.set_wave(db, [lead_id], wave)
+    notice = f"wave-set:{wave}" if result["updated"] else "wave-invalid"
+    return RedirectResponse(url=_back_url(back, notice), status_code=303)
+
+
+@router.get("/acquisition/leads/export.csv")
+def leads_export(request: Request, db: Session = Depends(get_db)):
+    """CSV export of the selected leads (ids param) or the
+    current filtered set. No prices anywhere."""
+    from fastapi.responses import Response
+
+    ids_param = request.query_params.get("ids", "")
+    ids = []
+    for raw in ids_param.split(","):
+        try:
+            ids.append(int(raw))
+        except (TypeError, ValueError):
+            continue
+    rows = wb.list_leads(db, **_wb_filters(request))
+    if ids:
+        wanted = set(ids)
+        rows = [r for r in rows if r["lead"].id in wanted]
+    body = wb.export_csv(rows)
+    return Response(
+        content=body,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="gnker-leads.csv"'
         },
     )

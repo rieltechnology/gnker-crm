@@ -891,3 +891,56 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
      inside their wrap instead of crushing every column. */
   .table-wrap > .table { min-width: 600px; }
 }
+
+
+/* Leads workbench (2026-12-18) */
+.wb-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.wb-tab {
+  padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px;
+  font-size: 13px; color: var(--text); text-decoration: none; background: var(--surface);
+}
+.wb-tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.wb-count { font-weight: 700; }
+.wb-filters {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px; margin: 12px 0; align-items: end;
+}
+.wb-filter-actions { flex-direction: row; gap: 8px; }
+.wb-bulkbar {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  padding: 10px 0; border-top: 1px solid var(--border);
+}
+.wb-bulkbar select {
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px;
+  font-size: 14px; background: var(--surface); font-family: inherit;
+}
+.wb-table td { vertical-align: top; }
+.wb-row-active { background: var(--surface-muted); }
+.wb-dots { display: inline-flex; gap: 4px; }
+.wb-dot {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: 50%; font-size: 11px;
+  border: 1px solid var(--border); color: var(--muted); background: var(--surface);
+}
+.wb-dot.dot-sent { background: #16a34a; border-color: #16a34a; color: #fff; }
+.wb-dot.dot-bounced { background: #dc2626; border-color: #dc2626; color: #fff; }
+.wb-dot.dot-failed { background: #f59e0b; border-color: #f59e0b; color: #fff; }
+.wb-dot.dot-pending { border-color: var(--accent); color: var(--accent); }
+.cand-chip-warn { background: #fee2e2; color: #991b1b; }
+.tier-70plus { background: #dcfce7; color: #166534; }
+.tier-60-69 { background: #e0f2fe; color: #075985; }
+.tier-40-59 { background: #fef9c3; color: #854d0e; }
+.tier-lt40 { background: var(--surface-muted); color: var(--muted); }
+.wb-detail { margin-top: 16px; }
+.wb-pre {
+  white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
+  background: var(--surface-muted); border-radius: 8px; padding: 12px 16px;
+  font-size: 13px; line-height: 1.6;
+}
+.wb-wave-form, .wb-fix-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 10px 0; }
+.wb-wave-form select {
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px;
+  font-size: 14px; background: var(--surface); font-family: inherit;
+}
+.wb-timeline { list-style: none; margin: 8px 0; padding: 0; }
+.wb-timeline li { padding: 8px 0; border-top: 1px solid var(--border); }
