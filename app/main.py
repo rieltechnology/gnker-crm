@@ -75,7 +75,9 @@ app = FastAPI(title=app_settings.app_name)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
 PUBLIC_PATHS = {"/login", "/setup", "/health", "/robots.txt",
-                 "/brand/logo.png", "/auth/google/callback",
+                 "/brand/logo.png", "/brand/icon-192.png",
+                 "/brand/icon-512.png", "/sw.js",
+                 "/auth/google/callback",
                  "/auth/google/ga4/callback", "/auth/google/gsc/callback",
                  "/api/sourcing/collect", "/api/collect/ping",
                  "/api/inquiries", "/api/whatsapp/webhook",
@@ -218,6 +220,44 @@ async def brand_logo():
         content=_LOGO_PNG,
         media_type="image/png",
         headers={"Cache-Control": "public, max-age=604800"},
+    )
+
+
+_ICON_PNG: dict[int, bytes] = {}
+
+
+@app.get("/brand/icon-{size}.png", include_in_schema=False)
+async def brand_icon(size: int):
+    """PWA icons (192/512) for the installable workbench.
+
+    Same base64-text storage as the logo (snapshot pushes are
+    UTF-8 only). Only the two generated sizes exist.
+    """
+    if size not in (192, 512):
+        return Response(status_code=404)
+    if size not in _ICON_PNG:
+        raw = (BASE_DIR / "static" / "img" / f"gnker-icon-{size}.png.b64")
+        _ICON_PNG[size] = base64.b64decode(raw.read_text(encoding="utf-8"))
+    return Response(
+        content=_ICON_PNG[size],
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=604800"},
+    )
+
+
+@app.get("/sw.js", include_in_schema=False)
+async def service_worker():
+    """Root-scoped service worker for the PWA shell cache.
+
+    Served from / so its scope covers the whole workbench; the
+    script itself only caches the manifest and brand icons.
+    """
+    script = (BASE_DIR / "static" / "sw.js").read_text(encoding="utf-8")
+    return Response(
+        content=script,
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache",
+                 "Service-Worker-Allowed": "/"},
     )
 
 

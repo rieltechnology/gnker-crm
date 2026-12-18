@@ -6,6 +6,14 @@
   <title>首次设置 · {{ app_name }}</title>
   <link rel="stylesheet" href="{{ static_url('css/style.css') }}">
   <link rel="icon" type="image/png" href="/brand/logo.png">
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <meta name="theme-color" content="#0a2138">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="GNKER 工作台">
+  <link rel="apple-touch-icon" href="/brand/icon-192.png">
+  <script>if("serviceWorker" in navigator){navigator.serviceWorker.register("/sw.js").catch(function(){});}</script>
 </head>
 <body class="auth-page">
   <div class="auth-shell">
