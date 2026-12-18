@@ -45,7 +45,7 @@
 <section class="card">
   <div class="card-head">
     <h2>获客引擎</h2>
-    <span class="card-hint">按 ICP 画像自动挖矿、预审、打分、补邮箱；只进待审队列，从不自动导入、从不自动发信</span>
+    <span class="card-hint">按 ICP 画像自动挖矿、预审、打分、补邮箱；ICP 达门槛且邮箱已验证的候选自动进线索（序列待启动），从不自动发信</span>
   </div>
   <p>
     挖矿{% if engine.mining_enabled %}开启{% else %}关闭{% endif %}（每 {{ engine.mining_interval }} 小时，{{ engine.queries_count }} 个 ICP 搜索词）·
@@ -131,84 +131,49 @@
 {% endif %}
 
 <section class="card">
-  <div class="card-head"><h2>线索列表</h2><span class="card-hint">共 {{ pagination.total }} 条</span></div>
-  {% if pagination.items %}
+  <div class="card-head">
+    <h2>线索工作台</h2>
+    <span class="card-hint">按队列处理线索：筛选、波次、批量启动都在工作台</span>
+  </div>
+  <p>
+    {% for q, label in queue_labels.items() %}
+    <a class="btn btn-sm{% if q == "needs_action" and wb_counts[q] %} btn-primary{% endif %}" href="/acquisition/leads?queue={{ q }}">{{ label }} {{ wb_counts[q] }}</a>
+    {% endfor %}
+    <span class="sub">近 24 小时自动通过 {{ stats.auto_approved_24h }} 家 · 新进小零售商高分 {{ stats.retailer_new_high_24h }} 家</span>
+  </p>
+  {% if exceptions %}
+  <h3>需要处理（最新 {{ exceptions | length }} 条）</h3>
   <table class="table">
-    <thead><tr><th>公司</th><th>国家 / 城市</th><th>类型</th><th>来源</th><th>分数</th><th>状态</th><th>序列</th><th>联系邮箱</th><th>批次</th><th></th></tr></thead>
+    <thead><tr><th>公司</th><th>问题</th><th>联系邮箱</th><th></th></tr></thead>
     <tbody>
-      {% for lead in pagination.items %}
-      {% set seq = sequences.get(lead.id) %}
+      {% for row in exceptions %}
       <tr>
-        <td><strong>{{ lead.company_name }}</strong>{% if lead.website %}<div class="sub">{{ lead.website }}</div>{% endif %}</td>
-        <td>{{ lead.country or "—" }}{% if lead.city %} / {{ lead.city }}{% endif %}</td>
-        <td>{{ lead.lead_type or "—" }}</td>
-        <td>{{ lead.source or "—" }}</td>
-        <td>{{ lead.lead_score }}</td>
-        <td>{{ lead_labels.get(lead.status, lead.status) }}</td>
-        <td>
-          {% if seq %}
-            {% if seq.status == "paused" and seq.pause_reason == "bounce" %}已暂停（退信）{% elif seq.status == "paused" and seq.current_step == 1 %}待启动{% else %}{{ seq_labels.get(seq.status, seq.status) }} · 第 {{ seq.current_step }} 步{% endif %}
-            {% if seq.next_send_at %}<div class="sub">下次 {{ seq.next_send_at | shanghai('%Y-%m-%d %H:%M') }}</div>{% endif %}
-          {% else %}—{% endif %}
-          {% if custom_flags.get(lead.id) %}<div class="sub"><span class="cand-chip">定制首封</span></div>{% endif %}
-          {% set draft = drafts.get(lead.id) %}
-          {% if draft %}
-          <details class="cand-details">
-            <summary>预览 / 编辑第 1 封</summary>
-            <div class="cand-detail-body">
-              <p><strong>{{ draft[0] }}</strong></p>
-              <pre>{{ draft[1] }}</pre>
-              <form method="post" action="/acquisition/{{ lead.id }}/custom-step1">
-                <div class="field">
-                  <label>定制主题（留空 = 用模板）</label>
-                  <input type="text" name="subject" value="{{ lead.custom_subject }}">
-                </div>
-                <div class="field">
-                  <label>定制正文（≤120 词、无破折号、无价格）</label>
-                  <textarea name="body" rows="9">{{ lead.custom_body }}</textarea>
-                </div>
-                <button class="btn btn-sm btn-primary" type="submit" name="action" value="save">保存定制首封</button>
-                {% if custom_flags.get(lead.id) %}
-                <button class="btn btn-sm" type="submit" name="action" value="reset">恢复模板</button>
-                {% endif %}
-              </form>
-              <form method="post" action="/acquisition/{{ lead.id }}/send-test" style="display:inline">
-                <button class="btn btn-sm" type="submit">发送测试到我的邮箱</button>
-              </form>
-            </div>
-          </details>
-          {% endif %}
-        </td>
-        <td>{{ lead.contact_email or "—" }}
-          {% if lead.email_invalid %}
-          <div class="sub"><span class="cand-chip">邮箱无效（退信）</span></div>
-          <form method="post" action="/acquisition/{{ lead.id }}/fix-email">
-            <div class="field">
-              <input type="email" name="contact_email" placeholder="换一个可用邮箱" required>
-            </div>
-            <button class="btn btn-sm" type="submit">更新邮箱</button>
-          </form>
-          {% endif %}
-        </td>
-        <td>{{ lead.batch or "—" }}</td>
-        <td>
-          {% if seq and seq.status == "active" %}
-          <form method="post" action="/acquisition/{{ lead.id }}/pause" style="display:inline">
-            <button class="btn btn-sm" type="submit">暂停</button>
-          </form>
-          {% elif seq and seq.status == "paused" %}
-          <form method="post" action="/acquisition/{{ lead.id }}/resume" style="display:inline">
-            <button class="btn btn-sm" type="submit">继续</button>
-          </form>
-          {% endif %}
-        </td>
+        <td><strong>{{ row.lead.company_name }}</strong></td>
+        <td>{% if row.lead.email_invalid %}邮箱无效（退信）{% elif row.seq and row.seq.pause_reason == "bounce" %}序列因退信暂停{% else %}已回复待跟进{% endif %}</td>
+        <td>{{ row.lead.contact_email or "—" }}</td>
+        <td><a class="btn btn-sm" href="/acquisition/leads?queue=needs_action&detail={{ row.lead.id }}">处理</a></td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
-  {% include "_pagination.html" %}
-  {% else %}
-  <p class="empty">还没有线索。<a href="/acquisition/import">导入第一批名单</a>后，序列会自动开始。</p>
   {% endif %}
+  {% if recent_leads %}
+  <h3>最近更新的线索</h3>
+  <table class="table">
+    <thead><tr><th>公司</th><th>国家</th><th>ICP</th><th>波次</th><th>队列</th></tr></thead>
+    <tbody>
+      {% for row in recent_leads %}
+      <tr>
+        <td><strong>{{ row.lead.company_name }}</strong>{% if row.auto_approved %} <span class="cand-chip">自动通过</span>{% endif %}{% if row.custom %} <span class="cand-chip">定制首封</span>{% endif %}</td>
+        <td>{{ row.lead.country or "—" }}</td>
+        <td>{{ row.lead.lead_score }}</td>
+        <td>{{ row.lead.wave }}</td>
+        <td>{{ queue_labels[row.queue] }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <p><a class="btn btn-sm btn-primary" href="/acquisition/leads">打开线索工作台</a></p>
 </section>
 {% endblock %}

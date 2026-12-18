@@ -358,6 +358,13 @@ _SYSTEM_PROMPT = (
     "- \"likely_distributor\" only when the pages clearly show the "
     "company sells or distributes presentation remotes, office "
     "electronics or IT products (ideally to business customers).\n"
+    "- \"likely_retailer\" when the pages clearly show a retailer "
+    "(specialty AV/presentation shop, office-electronics shop, or "
+    "small e-commerce seller with its own web shop) selling "
+    "presentation remotes or office electronics. Small retailers "
+    "count as buyers: do not downgrade a company for being small.\n"
+    "- buyer_type: \"distributor\" | \"retailer\" | \"importer\" | "
+    "\"other\" -- the segment the evidence supports.\n"
     "- \"not_fit\" when the company clearly does something else "
     "(unrelated manufacturer, blog, marketplace listing, job board, "
     "logistics only).\n"
@@ -380,7 +387,8 @@ _SYSTEM_PROMPT = (
     "Reply with ONLY a JSON object, no other text."
 )
 
-_FIT_VALUES = ("likely_distributor", "unclear", "not_fit")
+_FIT_VALUES = ("likely_distributor", "likely_retailer", "unclear", "not_fit")
+_BUYER_TYPE_VALUES = ("distributor", "retailer", "importer", "other")
 
 
 def _parse_analysis(raw: str) -> dict | None:
@@ -438,8 +446,12 @@ def _parse_analysis(raw: str) -> dict | None:
     risks = [
         str(r)[:200] for r in (data.get("risks") or []) if isinstance(r, str)
     ][:10]
+    buyer_type = str(data.get("buyer_type") or "").strip()
+    if buyer_type not in _BUYER_TYPE_VALUES:
+        buyer_type = ""
     return {
         "fit": fit,
+        "buyer_type": buyer_type,
         "score": score,
         "company_name": str(data.get("company_name") or "")[:255],
         "country": str(data.get("country") or "")[:100],
@@ -537,7 +549,8 @@ def screen_candidate(
         f"Pages fetched ({len(evidence['pages'])} pages):\n"
         f"{_evidence_text(evidence['pages'])}\n\n"
         "Return ONLY this JSON object:\n"
-        '{"fit": "likely_distributor" | "unclear" | "not_fit", '
+        '{"fit": "likely_distributor" | "likely_retailer" | "unclear" | "not_fit", '
+        '"buyer_type": "distributor" | "retailer" | "importer" | "other", '
         '"score": <integer 0-100>, "company_name": "...", '
         '"country": "...", "contact_email": "...", '
         '"products_found": [{"model": "...", "price": "...", '
@@ -586,6 +599,11 @@ def apply_result(candidate: AcquisitionCandidate, result: dict) -> None:
     """Write a successful screening onto the candidate row."""
     candidate.ai_score = result.get("score")
     candidate.ai_fit = result.get("fit") or ""
+    from app.services import icp as _icp
+
+    candidate.buyer_type = _icp.canonical_buyer_type(
+        result.get("buyer_type") or ""
+    ) or _icp.buyer_type_of_candidate(candidate)
     candidate.ai_reason = result.get("reason") or ""
     candidate.ai_contact_email = result.get("contact_email") or ""
     candidate.ai_engine = result.get("engine") or ""

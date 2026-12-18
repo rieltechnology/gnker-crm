@@ -1,0 +1,295 @@
+{% extends "base.html" %}
+
+{% block title %}线索工作台 · {{ app_name }}{% endblock %}
+{% block page_title %}线索工作台{% endblock %}
+
+{% block content %}
+{% if notice.startswith("bulk-started:") %}
+{% set parts = notice.split(":") %}
+<div class="alert alert-info">批量启动完成：已启动 {{ parts[1] }} 个序列，跳过 {{ parts[2] }} 个（非待启动状态或邮箱无效）。{% if not outreach_enabled %}发送护栏当前关闭：序列已进入「进行中」，但护栏打开前不会发信。{% endif %}</div>
+{% elif notice.startswith("bulk-paused:") %}
+{% set parts = notice.split(":") %}
+<div class="alert alert-info">批量暂停完成：已暂停 {{ parts[1] }} 个序列，跳过 {{ parts[2] }} 个。</div>
+{% elif notice.startswith("bulk-wave:") %}
+{% set parts = notice.split(":") %}
+<div class="alert alert-info">已把 {{ parts[2] }} 条线索的波次设为「{{ parts[1] }}」。</div>
+{% elif notice.startswith("wave-set:") %}
+<div class="alert alert-info">波次已更新为「{{ notice[9:] }}」。</div>
+{% elif notice == "custom-saved" %}
+<div class="alert alert-info">定制首封已保存：该线索第 1 封将按定制稿发送（序列仍待启动，不会立即发信）。</div>
+{% elif notice == "custom-reset" %}
+<div class="alert alert-info">已恢复为模板首封。</div>
+{% elif notice.startswith("custom-error:") %}
+<div class="alert alert-error">定制首封未保存：{{ notice[13:] }}</div>
+{% elif notice == "test-sent" %}
+<div class="alert alert-info">测试邮件已发送到 dsarewkopmn@gmail.com（主题带 [TEST]），不占用每日上限、未改变序列状态。</div>
+{% elif notice.startswith("test-failed:") %}
+<div class="alert alert-error">测试邮件发送失败：{{ notice[12:] }}</div>
+{% elif notice == "email-fixed" %}
+<div class="alert alert-info">联系邮箱已更新、无效标记已清除。序列仍为暂停状态，确认无误后点「继续」恢复。</div>
+{% elif notice == "email-fix-invalid" %}
+<div class="alert alert-error">邮箱格式不正确，未保存。</div>
+{% elif notice == "paused" %}
+<div class="alert alert-info">序列已暂停。</div>
+{% elif notice == "resumed" %}
+<div class="alert alert-info">序列已恢复（下次发送已排到最近一轮）。</div>
+{% endif %}
+
+<section class="card">
+  <div class="card-head">
+    <h2>线索工作台</h2>
+    <span class="card-hint">共 {{ pagination.total }} 条（当前筛选）· 波次：首波 {{ wave_counts["首波"] }} · 第二波 {{ wave_counts["第二波"] }} · 待定 {{ wave_counts["待定"] }} · 近 24 小时自动通过 {{ auto_approved_24h }} 家</span>
+  </div>
+  <p>
+    发送护栏：{% if outreach_enabled %}<strong>已开启</strong>，每日上限 {{ outreach_daily_cap }} 封{% else %}<strong>已关闭</strong>（启动序列只会进入「进行中」，护栏打开前一封都不会发）{% endif %}
+  </p>
+  <nav class="wb-tabs" aria-label="线索队列">
+    {% for q, label in queue_labels.items() %}
+    <a class="wb-tab{% if filters.queue == q %} active{% endif %}" href="/acquisition/leads?queue={{ q }}">{{ label }} <span class="wb-count">{{ counts[q] }}</span></a>
+    {% endfor %}
+  </nav>
+
+  <form method="get" action="/acquisition/leads" class="wb-filters">
+    <input type="hidden" name="queue" value="{{ filters.queue }}">
+    <div class="field">
+      <label>搜索（公司 / 邮箱 / 网站）</label>
+      <input type="text" name="q" value="{{ filters.q }}" placeholder="关键词">
+    </div>
+    <div class="field">
+      <label>国家</label>
+      <select name="country">
+        <option value="">全部</option>
+        {% for c in options.countries %}<option value="{{ c }}"{% if filters.country == c %} selected{% endif %}>{{ c }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>批次</label>
+      <select name="batch">
+        <option value="">全部</option>
+        {% for b in options.batches %}<option value="{{ b }}"{% if filters.batch == b %} selected{% endif %}>{{ b }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>ICP 分档</label>
+      <select name="tier">
+        <option value="">全部</option>
+        {% for t in ["70+", "60-69", "40-59", "<40"] %}<option value="{{ t }}"{% if filters.tier == t %} selected{% endif %}>{{ t }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>买家类型</label>
+      <select name="buyer_type">
+        <option value="">全部</option>
+        {% for t in buyer_types %}<option value="{{ t }}"{% if filters.buyer_type == t %} selected{% endif %}>{{ t }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>邮箱状态</label>
+      <select name="email_status">
+        <option value="">全部</option>
+        {% for key, label in email_status_labels.items() %}<option value="{{ key }}"{% if filters.email_status == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>首封</label>
+      <select name="custom">
+        <option value="">全部</option>
+        <option value="custom"{% if filters.custom == "custom" %} selected{% endif %}>有定制</option>
+        <option value="template"{% if filters.custom == "template" %} selected{% endif %}>用模板</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>波次</label>
+      <select name="wave">
+        <option value="">全部</option>
+        {% for w in waves %}<option value="{{ w }}"{% if filters.wave == w %} selected{% endif %}>{{ w }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label>排序</label>
+      <select name="sort">
+        <option value="score"{% if filters.sort == "score" %} selected{% endif %}>ICP 分高→低</option>
+        <option value="next_send"{% if filters.sort == "next_send" %} selected{% endif %}>下次发送近→远</option>
+        <option value="updated"{% if filters.sort == "updated" %} selected{% endif %}>最近更新</option>
+      </select>
+    </div>
+    <div class="field wb-filter-actions">
+      <button class="btn btn-sm btn-primary" type="submit">筛选</button>
+      <a class="btn btn-sm" href="/acquisition/leads?queue={{ filters.queue }}">重置</a>
+    </div>
+  </form>
+
+  <form method="post" action="/acquisition/leads/bulk" id="wb-bulk-form">
+    <input type="hidden" name="back" value="{{ back }}">
+    <div class="wb-bulkbar">
+      <span class="sub">勾选后批量操作：</span>
+      <button class="btn btn-sm btn-primary" type="submit" name="action" value="start">批量启动</button>
+      <button class="btn btn-sm" type="submit" name="action" value="pause">批量暂停</button>
+      <select name="wave" aria-label="批量波次">
+        {% for w in waves %}<option value="{{ w }}">{{ w }}</option>{% endfor %}
+      </select>
+      <button class="btn btn-sm" type="submit" name="action" value="wave">设置波次</button>
+      <a class="btn btn-sm" href="/acquisition/leads/export.csv?queue={{ filters.queue }}&q={{ filters.q }}&country={{ filters.country }}&batch={{ filters.batch }}&tier={{ filters.tier }}&buyer_type={{ filters.buyer_type }}&email_status={{ filters.email_status }}&custom={{ filters.custom }}&wave={{ filters.wave }}&sort={{ filters.sort }}">导出当前筛选 CSV</a>
+    </div>
+
+    {% if pagination.items %}
+    <div class="table-wrap">
+    <table class="table wb-table">
+      <thead><tr>
+        <th><input type="checkbox" id="wb-check-all" aria-label="全选本页"></th>
+        <th>公司</th><th>联系邮箱</th><th>ICP</th><th>进度</th><th>波次</th><th>最近活动</th><th></th>
+      </tr></thead>
+      <tbody>
+        {% for row in pagination.items %}
+        {% set lead = row.lead %}
+        {% set seq = row.seq %}
+        <tr{% if detail_row and detail_row.lead.id == lead.id %} class="wb-row-active"{% endif %}>
+          <td><input type="checkbox" name="ids" value="{{ lead.id }}" aria-label="选择 {{ lead.company_name }}"></td>
+          <td>
+            <strong>{{ lead.company_name }}</strong>
+            {% if row.auto_approved %}<span class="cand-chip">自动通过</span>{% endif %}
+            {% if row.custom %}<span class="cand-chip">定制首封</span>{% endif %}
+            {% if lead.lead_type %}<span class="cand-chip">{{ lead.lead_type }}</span>{% endif %}
+            <div class="sub">{{ lead.country or "—" }}{% if lead.city %} / {{ lead.city }}{% endif %}{% if lead.website %} · {{ lead.website }}{% endif %}</div>
+          </td>
+          <td>
+            {{ lead.contact_email or "—" }}
+            <div class="sub"><span class="cand-chip{% if row.email_status == "invalid" %} cand-chip-warn{% endif %}">{{ row.email_status_label }}</span></div>
+          </td>
+          <td>
+            {{ lead.lead_score }}
+            <div class="sub"><span class="cand-chip tier-{{ row.tier | replace("+", "plus") | replace("<", "lt") }}">{{ row.tier }}</span></div>
+          </td>
+          <td>
+            <span class="wb-dots" title="第 1–3 封进度">
+              {% for step in [1, 2, 3] %}
+              {% set st = row.steps.get(step, "") %}
+              <span class="wb-dot{% if st == "sent" %} dot-sent{% elif st == "bounced" %} dot-bounced{% elif st == "failed" %} dot-failed{% elif st %} dot-pending{% endif %}" title="第 {{ step }} 封：{{ st or "未排" }}">{{ step }}</span>
+              {% endfor %}
+            </span>
+            <div class="sub">
+              {% if seq %}
+                {% if seq.status == "paused" and seq.pause_reason == "bounce" %}已暂停（退信）{% elif seq.status == "paused" and seq.current_step == 1 %}待启动{% else %}{{ seq_labels.get(seq.status, seq.status) }}{% endif %}
+                {% if row.next_send_at %} · 下次 {{ row.next_send_at | shanghai('%m-%d %H:%M') }}{% endif %}
+              {% else %}无序列{% endif %}
+            </div>
+          </td>
+          <td>
+            <span class="cand-chip">{{ lead.wave }}</span>
+          </td>
+          <td>{{ row.last_activity | shanghai('%Y-%m-%d') if row.last_activity else "—" }}</td>
+          <td><a class="btn btn-sm" href="/acquisition/leads?queue={{ filters.queue }}&detail={{ lead.id }}">详情</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% include "_pagination.html" %}
+    {% else %}
+    <p class="empty">这个队列/筛选下没有线索。</p>
+    {% endif %}
+  </form>
+</section>
+
+{% if detail_row %}
+{% set lead = detail_row.lead %}
+{% set seq = detail_row.seq %}
+<section class="card wb-detail" id="lead-detail">
+  <div class="card-head">
+    <h2>{{ lead.company_name }}</h2>
+    <span class="card-hint">
+      {{ lead.country or "—" }}{% if lead.city %} / {{ lead.city }}{% endif %} · ICP {{ lead.lead_score }}（{{ detail_row.tier }}）· {{ lead.lead_type or "类型未标注" }} · 批次 {{ lead.batch or "—" }}
+      {% if detail_row.auto_approved %} · 自动通过{% endif %}
+    </span>
+    <a class="btn btn-sm" href="/acquisition/leads?queue={{ filters.queue }}">关闭详情</a>
+  </div>
+  <p>
+    联系邮箱：{{ lead.contact_email or "—" }}（{{ detail_row.email_status_label }}）
+    {% if lead.website %} · 网站：{{ lead.website }}{% endif %}
+    {% if lead.opportunity_id %} · <a href="/opportunities/{{ lead.opportunity_id }}">关联商机</a>{% endif %}
+    {% if lead.company_id %} · <a href="/companies/{{ lead.company_id }}">公司页</a>{% endif %}
+  </p>
+  <p>
+    序列：{% if seq %}{% if seq.status == "paused" and seq.pause_reason == "bounce" %}已暂停（退信）{% elif seq.status == "paused" and seq.current_step == 1 %}待启动{% else %}{{ seq_labels.get(seq.status, seq.status) }} · 第 {{ seq.current_step }} 步{% endif %}{% if seq.next_send_at %} · 下次发送 {{ seq.next_send_at | shanghai('%Y-%m-%d %H:%M') }}{% endif %}{% else %}无序列（无可用邮箱）{% endif %}
+    {% if seq and seq.status == "active" %}
+    <form method="post" action="/acquisition/{{ lead.id }}/pause" style="display:inline">
+      <input type="hidden" name="back" value="{{ back }}">
+      <button class="btn btn-sm" type="submit">暂停序列</button>
+    </form>
+    {% elif seq and seq.status == "paused" %}
+    <form method="post" action="/acquisition/{{ lead.id }}/resume" style="display:inline">
+      <input type="hidden" name="back" value="{{ back }}">
+      <button class="btn btn-sm" type="submit">继续序列</button>
+    </form>
+    {% endif %}
+  </p>
+
+  <form method="post" action="/acquisition/leads/{{ lead.id }}/wave" class="wb-wave-form">
+    <input type="hidden" name="back" value="{{ back }}">
+    <label>波次
+      <select name="wave">
+        {% for w in waves %}<option value="{{ w }}"{% if lead.wave == w %} selected{% endif %}>{{ w }}</option>{% endfor %}
+      </select>
+    </label>
+    <button class="btn btn-sm" type="submit">保存波次</button>
+  </form>
+
+  {% if lead.email_invalid %}
+  <form method="post" action="/acquisition/{{ lead.id }}/fix-email" class="wb-fix-form">
+    <input type="hidden" name="back" value="{{ back }}">
+    <div class="field">
+      <label>邮箱无效（退信）：换一个可用邮箱</label>
+      <input type="email" name="contact_email" placeholder="new@example.com" required>
+    </div>
+    <button class="btn btn-sm btn-primary" type="submit">更新邮箱</button>
+  </form>
+  {% endif %}
+
+  <h3>第 1 封预览{% if detail_row.custom %}（定制稿）{% else %}（模板）{% endif %}</h3>
+  <p><strong>{{ detail_draft[0] }}</strong></p>
+  <pre class="wb-pre">{{ detail_draft[1] }}</pre>
+  <form method="post" action="/acquisition/{{ lead.id }}/custom-step1">
+    <input type="hidden" name="back" value="{{ back }}">
+    <div class="field">
+      <label>定制主题（留空 = 用模板）</label>
+      <input type="text" name="subject" value="{{ lead.custom_subject }}">
+    </div>
+    <div class="field">
+      <label>定制正文（≤120 词、无破折号、无价格）</label>
+      <textarea name="body" rows="9">{{ lead.custom_body }}</textarea>
+    </div>
+    <button class="btn btn-sm btn-primary" type="submit" name="action" value="save">保存定制首封</button>
+    {% if detail_row.custom %}
+    <button class="btn btn-sm" type="submit" name="action" value="reset">恢复模板</button>
+    {% endif %}
+  </form>
+  <form method="post" action="/acquisition/{{ lead.id }}/send-test" style="display:inline">
+    <input type="hidden" name="back" value="{{ back }}">
+    <button class="btn btn-sm" type="submit">发送测试到我的邮箱</button>
+  </form>
+
+  <h3>时间线</h3>
+  {% if timeline %}
+  <ul class="wb-timeline">
+    {% for ev in timeline %}
+    <li>
+      <span class="sub">{{ ev.at | shanghai('%Y-%m-%d %H:%M') if ev.at else "" }}</span>
+      <strong>{{ ev.label }}</strong>
+      {% if ev.detail %}<div class="sub">{{ ev.detail }}</div>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">暂无发送/回复记录（序列尚未启动）。</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<script>
+document.getElementById("wb-check-all")?.addEventListener("change", function (e) {
+  document.querySelectorAll('#wb-bulk-form input[name="ids"]').forEach(function (box) {
+    box.checked = e.target.checked;
+  });
+});
+</script>
+{% endblock %}

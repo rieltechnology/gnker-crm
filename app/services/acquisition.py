@@ -71,8 +71,10 @@ Would samples and a quotation be useful for {{company_name}}?
 
 Best regards,
 Anna Yan
-GNKER / RIEL TECHNOLOGY CO., LIMITED
-https://www.gnker.com""",
+Sales Manager | GNKER
+RIEL TECHNOLOGY CO., LIMITED
+www.gnker.com | sales@gnker.com
+WhatsApp: +86 188 2376 3418""",
     },
     {
         "key": "step2",
@@ -92,7 +94,10 @@ Shall I send a few sample units for your team to evaluate?
 
 Best regards,
 Anna Yan
-GNKER / RIEL TECHNOLOGY CO., LIMITED""",
+Sales Manager | GNKER
+RIEL TECHNOLOGY CO., LIMITED
+www.gnker.com | sales@gnker.com
+WhatsApp: +86 188 2376 3418""",
     },
     {
         "key": "step3",
@@ -109,7 +114,10 @@ Thank you for your time.
 
 Best regards,
 Anna Yan
-GNKER / RIEL TECHNOLOGY CO., LIMITED""",
+Sales Manager | GNKER
+RIEL TECHNOLOGY CO., LIMITED
+www.gnker.com | sales@gnker.com
+WhatsApp: +86 188 2376 3418""",
     },
 ]
 
@@ -122,11 +130,12 @@ _LEGACY_TEMPLATE_SUBJECTS = {
     "step3": "Closing the loop — GNKER presentation remotes",
 }
 
-# The 2026-12-17 shipped bodies/subject, kept so ensure_templates
-# can refresh rows still carrying them verbatim to the current
-# defaults (2026-12-18: em dashes removed from cold-email copy —
-# the standing draft rule bans them). Rows the admin edited are
-# never touched: refresh requires an exact body match.
+# The shipped bodies/subject immediately before the current
+# defaults, kept so ensure_templates can refresh rows still
+# carrying them verbatim (2026-12-18: signature redesigned —
+# Sales Manager line, site + email + WhatsApp; one URL only).
+# Rows the admin edited are never touched: refresh requires an
+# exact body match.
 _PREVIOUS_TEMPLATE_TEXT = {
     "step1": {
         "subject": "Wholesale inquiry: wireless presentation remotes",
@@ -140,7 +149,7 @@ Would samples and a quotation be useful for {{company_name}}?
 
 Best regards,
 Anna Yan
-GNKER — RIEL TECHNOLOGY CO., LIMITED
+GNKER / RIEL TECHNOLOGY CO., LIMITED
 https://www.gnker.com""",
     },
     "step2": {
@@ -158,10 +167,10 @@ Shall I send a few sample units for your team to evaluate?
 
 Best regards,
 Anna Yan
-GNKER — RIEL TECHNOLOGY CO., LIMITED""",
+GNKER / RIEL TECHNOLOGY CO., LIMITED""",
     },
     "step3": {
-        "subject": "Wholesale inquiry: presentation remotes — closing the loop",
+        "subject": "Wholesale inquiry: presentation remotes, closing the loop",
         "body": """Hi {{contact_name}},
 
 This is my last note on this, so I will keep it short.
@@ -172,7 +181,7 @@ Thank you for your time.
 
 Best regards,
 Anna Yan
-GNKER — RIEL TECHNOLOGY CO., LIMITED""",
+GNKER / RIEL TECHNOLOGY CO., LIMITED""",
     },
 }
 
@@ -1405,6 +1414,23 @@ def dashboard_stats(db: Session) -> dict:
         .limit(10)
         .all()
     )
+    since24 = datetime.utcnow() - timedelta(hours=24)
+    auto_approved_24h = sum(
+        1
+        for lead in leads
+        if lead.created_at
+        and lead.created_at >= since24
+        and "自动通过（ICP≥70·邮箱已验证）" in (lead.notes or "")
+    )
+    retailer_new_high_24h = (
+        db.query(AcquisitionCandidate)
+        .filter(
+            AcquisitionCandidate.discovered_at >= since24,
+            AcquisitionCandidate.icp_score >= 60,
+            AcquisitionCandidate.buyer_type == "小零售商",
+        )
+        .count()
+    )
     return {
         "total_leads": len(leads),
         "by_status": by_status,
@@ -1414,6 +1440,8 @@ def dashboard_stats(db: Session) -> dict:
         "sent_steps": sent_steps,
         "bounced_steps": bounced_steps,
         "invalid_emails": invalid_emails,
+        "auto_approved_24h": auto_approved_24h,
+        "retailer_new_high_24h": retailer_new_high_24h,
         "sent_sequences": len(sent_sequence_ids),
         "replied": replied,
         "reply_rate": reply_rate,

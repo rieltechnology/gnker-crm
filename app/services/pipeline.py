@@ -109,8 +109,30 @@ def pipeline_overview(db: Session, *, mail_unread: int = 0, replies_unread: int 
             .scalar()
             or 0
         )
+        _since24 = datetime.utcnow() - timedelta(hours=24)
+        _auto_approved_24h = (
+            db.query(func.count(AcquisitionLead.id))
+            .filter(
+                AcquisitionLead.created_at >= _since24,
+                AcquisitionLead.notes.contains("自动通过（ICP≥70·邮箱已验证）"),
+            )
+            .scalar()
+            or 0
+        )
+        _retailer_new_high_24h = (
+            db.query(func.count(AcquisitionCandidate.id))
+            .filter(
+                AcquisitionCandidate.discovered_at >= _since24,
+                AcquisitionCandidate.icp_score >= 60,
+                AcquisitionCandidate.buyer_type == "小零售商",
+            )
+            .scalar()
+            or 0
+        )
     except Exception:
         _high_candidates = 0
+        _auto_approved_24h = 0
+        _retailer_new_high_24h = 0
     stages = [
         {
             "key": "leads",
@@ -119,7 +141,7 @@ def pipeline_overview(db: Session, *, mail_unread: int = 0, replies_unread: int 
             # The count is always visible (quiet 0 state included);
             # the alert + review link appear only when > 0.
             "sub": f"线索 · 待审高分候选 {_high_candidates}",
-            "href": "/acquisition/candidates" if _high_candidates else "/acquisition",
+            "href": "/acquisition/candidates" if _high_candidates else "/acquisition/leads",
             "alert": f"{_high_candidates} 家高分候选待审" if _high_candidates else "",
         },
         {
@@ -169,6 +191,8 @@ def pipeline_overview(db: Session, *, mail_unread: int = 0, replies_unread: int 
         "stuck": stuck,
         "stuck_total": stuck_total,
         "high_candidates": _high_candidates,
+        "auto_approved_24h": _auto_approved_24h,
+        "retailer_new_high_24h": _retailer_new_high_24h,
     }
 
 

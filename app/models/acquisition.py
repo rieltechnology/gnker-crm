@@ -157,6 +157,9 @@ class AcquisitionCandidate(Base):
     ai_analysis: Mapped[str] = mapped_column(Text, default="")
     ai_pages_checked: Mapped[int | None] = mapped_column(Integer, nullable=True)
     ai_screened_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Buyer segment from AI screening (2026-12-18 broadening):
+    # 分销商/批发 / 小零售商 / 进口商 / 其他. Empty until screened.
+    buyer_type: Mapped[str] = mapped_column(String(50), default="")
     # Customs enrichment (phase 2): email finding + verification
     # for high-fit candidates only. enrich_status: "" (never
     # enriched), "verified" (Hunter says the address is valid),
@@ -265,6 +268,9 @@ class AcquisitionLead(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     # Import batch id, e.g. "2026-11-29-01" — every import run gets one.
     batch: Mapped[str] = mapped_column(String(100), default="")
+    # Outreach wave (2026-12-18): 首波 / 第二波 / 待定. Defaults
+    # to 待定 so wave assignment is always an explicit decision.
+    wave: Mapped[str] = mapped_column(String(20), default="待定")
     # CRM records created at import-confirm time (null until confirmed).
     company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"))
     person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"))
