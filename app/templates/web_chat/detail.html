@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block title %}网站聊天 #{{ conv.id }} · {{ app_name }}{% endblock %}
+{% block page_title %}网站聊天 #{{ conv.id }}{% endblock %}
+
+{% block content %}
+<section class="card">
+  <p>
+    <a href="/web-chat">← 返回会话列表</a>
+    {% if conv.status == 'closed' %}<span class="badge">已关闭</span>
+    {% elif conv.needs_human %}<span class="badge badge-unread">待人工</span>
+    {% else %}<span class="badge badge-ok">AI 接待中</span>{% endif %}
+  </p>
+  <p class="sub">
+    来源页面：{{ conv.source_page or '—' }} ·
+    语言：{{ conv.language or '—' }} ·
+    访客邮箱：{% if conv.visitor_email %}<a href="mailto:{{ conv.visitor_email }}">{{ conv.visitor_email }}</a>{% else %}（未留）{% endif %} ·
+    开始于 {{ conv.created_at | shanghai }}
+  </p>
+</section>
+
+<section class="card">
+  <div class="webchat-thread">
+    {% for msg in messages %}
+      {% if msg.sender == 'system' %}
+      <div class="webchat-sys">{{ msg.body }} · {{ msg.created_at | shanghai }}</div>
+      {% else %}
+      <div class="webchat-msg webchat-{{ msg.sender }}">
+        <div class="webchat-meta">
+          {% if msg.sender == 'visitor' %}访客{% elif msg.sender == 'ai' %}AI 助手{% else %}客服{% endif %}
+          · {{ msg.created_at | shanghai }}
+        </div>
+        <div class="webchat-body">{{ msg.body }}</div>
+      </div>
+      {% endif %}
+    {% else %}
+    <p class="sub">访客打开了聊天窗口，还没有发消息。</p>
+    {% endfor %}
+  </div>
+</section>
+
+{% if conv.status == 'open' %}
+<section class="card">
+  <form method="post" action="/web-chat/{{ conv.id }}/reply">
+    <textarea name="body" rows="3" maxlength="2000" placeholder="回复访客…（回复后 AI 不再自动回复这个会话）" style="width:100%"></textarea>
+    <p>
+      <button class="btn btn-primary" type="submit">发送回复</button>
+    </p>
+  </form>
+  <form method="post" action="/web-chat/{{ conv.id }}/close" onsubmit="return confirm('关闭这个会话？访客将不能再发消息。')">
+    <button class="btn btn-danger btn-sm" type="submit">关闭会话</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

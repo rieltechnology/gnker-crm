@@ -865,7 +865,7 @@ def test_migration_creates_candidates_table(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/cand-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["b2c3d4e5f6a7"]
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["c9d1a2b3f4e5"]
     command.upgrade(cfg, "head")
     inspector = inspect(create_engine(db_url))
     assert "acquisition_candidates" in inspector.get_table_names()

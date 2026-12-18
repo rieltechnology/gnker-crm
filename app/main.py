@@ -23,7 +23,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.api import dashboard as dashboard_api
 from app.config import settings as app_settings
 from app.database import SessionLocal
-from app.models import Message, WhatsappMessage
+from app.models import Message, WebChatMessage, WhatsappMessage
 from app.models.mail import MessageDirection
 from app.rendering import templates
 from app.routers import (
@@ -52,6 +52,7 @@ from app.routers import (
     sourcing,
     tasks,
     trends,
+    web_chat,
     whatsapp,
     workflows,
     visitors,
@@ -72,7 +73,7 @@ PUBLIC_PATHS = {"/login", "/setup", "/health", "/robots.txt", "/auth/google/call
                  "/api/sourcing/collect", "/api/collect/ping",
                  "/api/inquiries", "/api/whatsapp/webhook",
                  "/acquisition/unsubscribe"}
-PUBLIC_PREFIXES = ("/static",)
+PUBLIC_PREFIXES = ("/static", "/api/web-chat")
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
@@ -132,6 +133,19 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 )
             except Exception:
                 request.state.whatsapp_unread_total = 0
+            # Unread website-chat visitor messages, for the sidebar
+            # badge on the "网站聊天" entry. Same best-effort pattern.
+            try:
+                request.state.web_chat_unread_total = (
+                    db.query(WebChatMessage)
+                    .filter(
+                        WebChatMessage.sender == "visitor",
+                        WebChatMessage.is_read == False,  # noqa: E712
+                    )
+                    .count()
+                )
+            except Exception:
+                request.state.web_chat_unread_total = 0
         finally:
             db.close()
         request.state.user = user
@@ -151,7 +165,7 @@ app.add_middleware(AuthMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["https://gnker.com", "https://www.gnker.com"],
-    allow_methods=["POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "X-Api-Token"],
 )
 
@@ -206,6 +220,7 @@ for module in (
     platform_export,
     settings,
     mail,
+    web_chat,
     whatsapp,
     acquisition,
     misc,

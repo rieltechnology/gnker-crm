@@ -1,0 +1,112 @@
+"""Website live-chat conversations and messages (self-built chat).
+
+Visitors on gnker.com chat through a small widget served by this app;
+conversations land in the workbench inbox (/web-chat). An AI assistant
+answers first (see app/services/web_chat.py); a human reply or an AI
+handoff stops the auto-replies for that conversation.
+
+``status``/``sender`` are plain strings, not Postgres enums, so adding
+a future value never needs an enum-type migration (the linksite
+incident: Alembic does not create enum types for op.add_column).
+
+The visitor is identified only by an opaque token kept in the
+browser's localStorage. No raw visitor IP is stored — only a SHA-256
+hash, used for rate limiting and abuse triage, never displayed.
+"""
+
+from datetime import datetime
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+
+# conversation status values
+STATUS_OPEN = "open"
+STATUS_CLOSED = "closed"
+
+# message sender values
+SENDER_VISITOR = "visitor"
+SENDER_AI = "ai"
+SENDER_AGENT = "agent"
+SENDER_SYSTEM = "system"
+
+
+class WebChatConversation(Base):
+    __tablename__ = "web_chat_conversations"
+    __table_args__ = (
+        Index("ix_web_chat_conv_token", "visitor_token", unique=True),
+        Index("ix_web_chat_conv_status_last", "status", "last_message_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Opaque visitor token (secrets.token_urlsafe). The widget keeps
+    # it in localStorage so a returning visitor resumes the thread.
+    visitor_token: Mapped[str] = mapped_column(String(80), nullable=False)
+    # Page the visitor first opened the chat from (full URL, truncated).
+    source_page: Mapped[str] = mapped_column(String(500), default="")
+    # Browser language tag, e.g. "en-US" (truncated, may be empty).
+    language: Mapped[str] = mapped_column(String(20), default="")
+    status: Mapped[str] = mapped_column(
+        String(20), default=STATUS_OPEN, nullable=False
+    )
+    # True once the conversation needs / has a human: AI handed off,
+    # or an agent replied. AI auto-reply stops from then on.
+    needs_human: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Visitor email, left voluntarily (offline follow-up). Empty until
+    # the visitor submits it through the widget.
+    visitor_email: Mapped[str] = mapped_column(String(255), default="")
+    # SHA-256 hex of the visitor IP — rate limiting only, never shown.
+    ip_hash: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow
+    )
+    last_message_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow
+    )
+
+    messages: Mapped[list["WebChatMessage"]] = relationship(
+        "WebChatMessage",
+        back_populates="conversation",
+        order_by="WebChatMessage.id",
+        cascade="all, delete-orphan",
+    )
+
+    @property
+    def is_open(self) -> bool:
+        return self.status == STATUS_OPEN
+
+
+class WebChatMessage(Base):
+    __tablename__ = "web_chat_messages"
+    __table_args__ = (
+        Index("ix_web_chat_msg_conv_id", "conversation_id", "id"),
+        Index("ix_web_chat_msg_unread", "sender", "is_read"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(
+        ForeignKey("web_chat_conversations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    sender: Mapped[str] = mapped_column(String(20), nullable=False)
+    body: Mapped[str] = mapped_column(Text, default="")
+    # For visitor messages: read by an agent in the workbench.
+    # For ai/agent/system messages: delivered to the widget (the
+    # widget polls; this flag is informational only).
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow
+    )
+
+    conversation: Mapped["WebChatConversation"] = relationship(
+        "WebChatConversation", back_populates="messages"
+    )

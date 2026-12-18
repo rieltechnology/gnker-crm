@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}网站聊天 · {{ app_name }}{% endblock %}
+{% block page_title %}网站聊天{% endblock %}
+
+{% block content %}
+<section class="card">
+  <p class="sub">gnker.com 访客的在线聊天。AI 先自动回复常见问题；转人工或你回复后，AI 不再插话。未读会话排在最前面。</p>
+</section>
+
+<section class="card">
+  {% if conversations %}
+  <table class="table">
+    <thead><tr><th></th><th>访客</th><th>最新消息</th><th>来源页面</th><th>状态</th><th>时间</th></tr></thead>
+    <tbody>
+      {% for item in conversations %}
+      <tr class="{% if item.unread %}row-unread{% endif %}">
+        <td>{% if item.unread %}<span class="badge badge-unread">{{ item.unread }} 未读</span>{% endif %}</td>
+        <td>
+          <a href="/web-chat/{{ item.conv.id }}">会话 #{{ item.conv.id }}</a>
+          {% if item.conv.visitor_email %}<div class="sub">{{ item.conv.visitor_email }}</div>{% endif %}
+          {% if item.conv.language %}<div class="sub">{{ item.conv.language }}</div>{% endif %}
+        </td>
+        <td>{% if item.last %}{{ item.last.body[:120] }}{% endif %}</td>
+        <td><div class="sub">{{ item.conv.source_page or '—' }}</div></td>
+        <td>
+          {% if item.conv.status == 'closed' %}<span class="badge">已关闭</span>
+          {% elif item.conv.needs_human %}<span class="badge badge-unread">待人工</span>
+          {% else %}<span class="badge badge-ok">AI 接待中</span>{% endif %}
+        </td>
+        <td>{{ item.conv.last_message_at | shanghai }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>还没有网站聊天。访客在 gnker.com 点开右下角聊天窗口发消息后，会话会出现在这里。</p>
+  {% endif %}
+</section>
+{% endblock %}

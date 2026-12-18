@@ -63,6 +63,10 @@ from app.models.visitor_stats import (  # noqa: F401
     VisitorLogState,
 )
 from app.models.workflow import Workflow, WorkflowRun  # noqa: F401
+from app.models.web_chat import (  # noqa: F401
+    WebChatConversation,
+    WebChatMessage,
+)
 from app.models.wp_sync import WpSyncLog  # noqa: F401
 
 __all__ = [
