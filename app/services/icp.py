@@ -142,6 +142,60 @@ def load_icp(db: Session | None) -> dict:
     return merged
 
 
+def align_stored_icp(db: Session) -> dict:
+    """Align the stored ICP profile to the locked profile
+    (user-confirmed 2026-12-17, DEFAULT_ICP): union the locked
+    keywords / tier-2 keywords / tier countries into the stored
+    profile and reset weights to the locked weights. Other stored
+    fields (thresholds, free text) are preserved. Returns
+    {"before": {...}, "after": {...}, "changed": bool} with the
+    aligned fields only, so callers can report the delta."""
+    from app.services import app_settings
+
+    stored = app_settings.get_json_setting(db, ICP_SETTING_KEY)
+    stored = stored if isinstance(stored, dict) else {}
+
+    def _union(existing, locked):
+        out = list(existing or [])
+        for item in locked:
+            if item not in out:
+                out.append(item)
+        return out
+
+    before = {
+        "keywords": list(stored.get("keywords") or []),
+        "keywords_tier2": list(stored.get("keywords_tier2") or []),
+        "tier1_countries": list(stored.get("tier1_countries") or []),
+        "tier2_countries": list(stored.get("tier2_countries") or []),
+        "weights": dict(stored.get("weights") or {}),
+    }
+    aligned = dict(stored)
+    aligned["keywords"] = _union(before["keywords"], DEFAULT_ICP["keywords"])
+    aligned["keywords_tier2"] = _union(
+        before["keywords_tier2"], DEFAULT_ICP["keywords_tier2"]
+    )
+    aligned["tier1_countries"] = _union(
+        before["tier1_countries"], DEFAULT_ICP["tier1_countries"]
+    )
+    aligned["tier2_countries"] = _union(
+        before["tier2_countries"], DEFAULT_ICP["tier2_countries"]
+    )
+    aligned["weights"] = dict(DEFAULT_ICP["weights"])
+    after = {
+        "keywords": aligned["keywords"],
+        "keywords_tier2": aligned["keywords_tier2"],
+        "tier1_countries": aligned["tier1_countries"],
+        "tier2_countries": aligned["tier2_countries"],
+        "weights": aligned["weights"],
+    }
+    changed = before != after
+    if changed:
+        app_settings.set_setting(
+            db, ICP_SETTING_KEY, json.dumps(aligned, ensure_ascii=False)
+        )
+    return {"before": before, "after": after, "changed": changed}
+
+
 def save_icp(db: Session, data: dict) -> dict:
     from app.services import app_settings
 
@@ -386,16 +440,27 @@ def run_pipeline(db: Session, screen_cap: int = 20, enrich_cap: int = 10) -> dic
     except Exception as e:  # noqa: BLE001
         stats["errors"].append(f"rescore: {e.__class__.__name__}")
     # 1. Screen the unscreened backlog, best ICP score first.
+    # Candidates in fetch-failure backoff (or blocked after
+    # repeated failures) are skipped so they cannot stall the
+    # queue head; the pool is oversized so one round can walk
+    # past blocked rows and still fill its success quota.
     try:
+        from datetime import datetime as _dt
+
+        _now = _dt.utcnow()
         backlog = (
             db.query(AcquisitionCandidate)
             .filter(
                 AcquisitionCandidate.status == CandidateStatus.PENDING,
                 AcquisitionCandidate.ai_screened_at.is_(None),
+                AcquisitionCandidate.screen_blocked_reason == "",
+                (AcquisitionCandidate.screen_next_retry_at.is_(None))
+                | (AcquisitionCandidate.screen_next_retry_at <= _now),
             )
-            .order_by(AcquisitionCandidate.icp_score.desc(),
+            .order_by(AcquisitionCandidate.screen_attempts.asc(),
+                      AcquisitionCandidate.icp_score.desc(),
                       AcquisitionCandidate.discovered_at.desc())
-            .limit(screen_cap)
+            .limit(screen_cap * 3)
             .all()
         )
         if backlog:

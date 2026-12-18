@@ -179,6 +179,21 @@ class AcquisitionCandidate(Base):
     # JSON blob: sources, Hunter score/status, public LinkedIn
     # links found by search, errors.
     enrich_notes: Mapped[str] = mapped_column(Text, default="")
+    # Screening retry state (2026-12-18): a candidate whose site
+    # fetch keeps failing (anti-bot block, dead host) must not
+    # stall the queue head. screen_attempts counts fetch failures;
+    # screen_next_retry_at defers the next attempt (backoff);
+    # screen_blocked_reason is set once attempts are exhausted —
+    # the candidate stays reviewable by hand but leaves the
+    # automatic screening rotation until a human rescreens it.
+    screen_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    screen_next_retry_at: Mapped[datetime | None] = mapped_column(DateTime)
+    screen_blocked_reason: Mapped[str] = mapped_column(String(255), default="")
+    # Per-company tailored first outreach email (2026-12-18),
+    # drafted during research before approval. Carried onto the
+    # lead at approval time; empty means "use the step-1 template".
+    custom_subject: Mapped[str] = mapped_column(String(500), default="")
+    custom_body: Mapped[str] = mapped_column(Text, default="")
 
     @property
     def ai_analysis_parsed(self) -> dict:
@@ -237,6 +252,16 @@ class AcquisitionLead(Base):
     )
     contact_name: Mapped[str] = mapped_column(String(255), default="")
     contact_email: Mapped[str] = mapped_column(String(255), default="")
+    # Set when a sequence send to contact_email bounced
+    # (2026-12-18): the address is treated as dead — sequences
+    # pause and never send to it again until a human fixes the
+    # address and clears the flag.
+    email_invalid: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Per-lead tailored first outreach email (2026-12-18): when
+    # both are set, step 1 sends this instead of the shared
+    # template. Empty = use the template.
+    custom_subject: Mapped[str] = mapped_column(String(500), default="")
+    custom_body: Mapped[str] = mapped_column(Text, default="")
     notes: Mapped[str] = mapped_column(Text, default="")
     # Import batch id, e.g. "2026-11-29-01" — every import run gets one.
     batch: Mapped[str] = mapped_column(String(100), default="")
@@ -304,6 +329,10 @@ class OutreachSequence(Base):
     status: Mapped[str] = mapped_column(
         String(20), default=SequenceStatus.ACTIVE, nullable=False
     )
+    # Why the sequence is paused when the pause was automatic
+    # (2026-12-18): "bounce" after a delivery failure. Empty for
+    # human pauses and for sequences that never paused.
+    pause_reason: Mapped[str] = mapped_column(String(100), default="")
     current_step: Mapped[int] = mapped_column(Integer, default=1)
     next_send_at: Mapped[datetime | None] = mapped_column(DateTime)
     started_at: Mapped[datetime | None] = mapped_column(DateTime)
@@ -344,6 +373,10 @@ class OutreachSend(Base):
     sent_at: Mapped[datetime | None] = mapped_column(DateTime)
     message_id: Mapped[int | None] = mapped_column(ForeignKey("messages.id"))
     status: Mapped[str] = mapped_column(String(20), default="pending")
+    # Set when a delivery-status notification for this send was
+    # matched in synced mail (2026-12-18); status becomes
+    # "bounced" and the sequence pauses. Null = no bounce seen.
+    bounced_at: Mapped[datetime | None] = mapped_column(DateTime)
     error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 

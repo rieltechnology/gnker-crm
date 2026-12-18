@@ -190,6 +190,12 @@ def sync_all_once() -> None:
             replied = acquisition.detect_replies(db)
             if replied:
                 print(f"[worker] acquisition replies: {replied}", flush=True)
+            # Bounce detection runs on the same cadence: a bounced
+            # step pauses its sequence before the next step can go
+            # to the dead address.
+            bounced = acquisition.detect_bounces(db)
+            if bounced:
+                print(f"[worker] acquisition bounces: {bounced}", flush=True)
             if _outreach_due():
                 stats = acquisition.run_outreach(db)
                 global _last_outreach_at
