@@ -91,6 +91,7 @@
     'font-weight:700}',
     '.gc-foot button:disabled{opacity:.55;cursor:default}',
     '.gc-faqs{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px 2px;',
+    'max-height:132px;overflow-y:auto;',
     'background:#f4f7fa}',
     '.gc-faq{border:1px solid #c9d6e4;background:#fff;color:' + NAVY + ';',
     'border-radius:999px;padding:6px 11px;font-size:12px;cursor:pointer;',
@@ -171,7 +172,15 @@
   var proactiveClose = proactiveEl.querySelector('button');
   var humanBtn = panel.querySelector('#gc-human');
 
-  function scrollDown() { msgsEl.scrollTop = msgsEl.scrollHeight; }
+  function scrollDown() {
+    window.requestAnimationFrame(function () {
+      msgsEl.scrollTop = msgsEl.scrollHeight;
+    });
+  }
+
+  /* FAQ chips + email box can crush the message area; once the
+     visitor interacts, collapse the chips so replies are visible. */
+  function collapseFaqs() { faqsEl.style.display = 'none'; }
 
   function renderMessage(m) {
     if (seenIds[m.id]) return;
@@ -225,6 +234,7 @@
   function sendFaq(faq, chip) {
     if (chip.disabled) return;
     chip.disabled = true;
+    collapseFaqs();
     ensureConversation().then(function () {
       return api('/api/web-chat/conversations/' +
                  encodeURIComponent(token) + '/faq', {
@@ -319,6 +329,7 @@
     var body = inputEl.value.trim();
     if (!body || sendEl.disabled) return;
     sendEl.disabled = true;
+    collapseFaqs();
     inputEl.value = '';
     var typing = document.createElement('div');
     typing.className = 'gc-typing';
@@ -391,6 +402,7 @@
   humanBtn.addEventListener('click', function () {
     if (humanBtn.disabled) return;
     humanBtn.disabled = true;
+    collapseFaqs();
     ensureConversation().then(function () {
       return api('/api/web-chat/conversations/' +
                  encodeURIComponent(token) + '/human', {
