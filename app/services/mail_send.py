@@ -17,6 +17,7 @@ from app.services import gmail as gmail_api
 from app.services import imap_client
 from app.services.crypto import decrypt_str
 from app.services.mail_sync import _gmail_access_token, get_credentials
+from app.services import mail_tracking
 from app.services.signature import signature_html, signature_text
 
 
@@ -32,6 +33,7 @@ def build_mime(
     quote_pdf: tuple[str, bytes] | None = None,
     quoted_original: str = "",
     attachments: list[tuple[str, bytes, str]] | None = None,
+    tracking_token: str = "",
 ) -> EmailMessage:
     """Build the outgoing message. Signature is always appended; in a
     reply it goes before the quoted original."""
@@ -50,8 +52,14 @@ def build_mime(
     text = body_text.rstrip() + "\n\n" + signature_text()
     if quoted_original:
         text += "\n\n---- 原邮件 ----\n" + quoted_original
+    if body_html is None and tracking_token:
+        # Plain-text mail gets a minimal HTML alternative solely to
+        # carry the open-tracking pixel; the text part is unchanged.
+        body_html = mail_tracking.text_to_html(body_text)
     if body_html is not None:
         html = body_html + signature_html()
+        if tracking_token:
+            html += mail_tracking.pixel_img_html(tracking_token)
         if quoted_original:
             html += "<hr><pre>" + quoted_original + "</pre>"
         msg.set_content(text)
@@ -88,6 +96,7 @@ def send_mail(
     in_reply_to_msg: Message | None = None,
     quote_pdf: tuple[str, bytes] | None = None,
     attachments: list[tuple[str, bytes, str]] | None = None,
+    track: bool = True,
 ) -> Message:
     """Send and store the outgoing copy. Raises on provider failure."""
     in_reply_to = ""
@@ -103,6 +112,13 @@ def send_mail(
         )
         quoted_original = in_reply_to_msg.body_text or ""
         thread_id = in_reply_to_msg.thread_id or ""
+    tracking_token = ""
+    if (
+        track
+        and mail_tracking.tracking_enabled(db)
+        and mail_tracking.public_base_url()
+    ):
+        tracking_token = mail_tracking.new_token()
     mime = build_mime(
         from_addr=account.email,
         to_addrs=to_addrs,
@@ -115,6 +131,7 @@ def send_mail(
         quote_pdf=quote_pdf,
         quoted_original=quoted_original,
         attachments=attachments,
+        tracking_token=tracking_token,
     )
     attachment_meta = (
         [{"filename": quote_pdf[0], "size": len(quote_pdf[1]),
@@ -170,6 +187,8 @@ def send_mail(
             existing.is_deleted = False
             existing.thread_id = thread_id
             existing.attachments_json = json.dumps(attachment_meta)
+            if tracking_token:
+                existing.tracking_token = tracking_token
             db.add(existing)
             db.commit()
             db.refresh(existing)
@@ -192,6 +211,7 @@ def send_mail(
         in_reply_to=in_reply_to[:255],
         references_header=references[:2000],
         attachments_json=json.dumps(attachment_meta),
+        tracking_token=tracking_token,
     )
     db.add(outgoing)
     db.commit()

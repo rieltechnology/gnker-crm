@@ -12,6 +12,12 @@
     时间：{{ message.received_at | shanghai('%Y-%m-%d %H:%M') if message.received_at else "—" }} · 账号：{{ account.email if account else "—" }} · 来信语言：<span class="badge badge-accent">{{ lang_name }}</span>
     {% if message.company_id %} · 已关联公司 <a href="/companies/{{ message.company_id }}">查看</a>{% endif %}
   </p>
+  {% if message.tracking_token %}
+  <p>打开记录（含客户端自动预取可能，不代表客户本人已读）：
+    {% if message.open_count %}已打开 {{ message.open_count }} 次{% if message.first_opened_at %} · 首次 {{ message.first_opened_at | shanghai('%Y-%m-%d %H:%M') }}{% endif %}{% if message.last_opened_at %} · 最近 {{ message.last_opened_at | shanghai('%Y-%m-%d %H:%M') }}{% endif %}
+    {% else %}未打开{% endif %}
+  </p>
+  {% endif %}
   {% if attachments %}
   <p>附件：
     {% for a in attachments %}

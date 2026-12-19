@@ -659,7 +659,7 @@ def test_alert_mail_includes_language(client, monkeypatch):
     monkeypatch.setattr(
         mail_send,
         "send_mail",
-        lambda db, account, to, cc, subject, body: sent.update(
+        lambda db, account, to, cc, subject, body, **kw: sent.update(
             to=to, subject=subject, body=body
         ),
     )

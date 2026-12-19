@@ -11,7 +11,7 @@ import json
 import secrets
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -33,6 +33,7 @@ from app.services import imap_client
 from app.services.auth import current_user_from_request, get_current_user
 from app.services.crypto import decrypt_str, encrypt_str
 from app.services import product_assets as asset_service
+from app.services import mail_tracking
 from app.services.mail_send import default_from_account, send_mail
 from app.services.sequence_replies import (
     count_unread_sequence_replies,
@@ -223,8 +224,43 @@ def inbox_page(
             warmup_unread=warmup_unread,
             warmup_ids=page_warmup_ids,
             lang_names=lang_names,
+            tracking_enabled=mail_tracking.tracking_enabled(db),
         ),
     )
+
+
+# ---- Open tracking pixel (public, no login) ----
+
+@router.get("/track/open/{token}.gif")
+def track_open(token: str, request: Request, db: Session = Depends(get_db)):
+    """1x1 pixel. Always serves the image — unknown tokens included —
+    and never leaks message content."""
+    try:
+        client_ip = request.client.host if request.client else ""
+        mail_tracking.record_open(
+            db, token, request.headers.get("user-agent", ""), client_ip
+        )
+    except Exception:
+        db.rollback()
+    return Response(
+        content=mail_tracking.PIXEL_GIF,
+        media_type="image/gif",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "Pragma": "no-cache",
+        },
+    )
+
+
+@router.post("/mail/tracking-toggle")
+def tracking_toggle(
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    mail_tracking.set_tracking_enabled(
+        db, not mail_tracking.tracking_enabled(db)
+    )
+    return RedirectResponse(url="/mail", status_code=303)
 
 
 # ---- Sequence replies (cold-outreach reply monitor) ----

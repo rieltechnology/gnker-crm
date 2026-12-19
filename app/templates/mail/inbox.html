@@ -20,6 +20,9 @@
     <input type="text" name="q" value="{{ q }}" placeholder="搜索主题 / 发件人…">
     <button class="btn" type="submit">搜索</button>
     <span class="spacer"></span>
+    <form method="post" action="/mail/tracking-toggle" style="display:inline">
+      <button class="btn" type="submit" title="打开记录（含客户端自动预取可能）">邮件打开追踪：{{ "开" if tracking_enabled else "关" }}</button>
+    </form>
     <a class="btn" href="/mail/accounts">邮箱设置</a>
     <a class="btn btn-primary" href="/mail/compose{% if account %}?account_id={{ account.id }}{% endif %}">+ 写邮件</a>
   </form>
@@ -64,7 +67,7 @@
       <tr class="{% if not m.is_read %}row-unread{% endif %}">
         <td>{% if not m.is_read %}<span class="badge badge-unread">未读</span>{% endif %}{% if m.id in warmup_ids %} <span class="badge" title="预热邮件（e-warmup 池）">预热</span>{% endif %}</td>
         <td>{{ m.sender if m.direction.value == 'incoming' else m.recipients }}</td>
-        <td><a href="/mail/{{ m.id }}">{{ m.subject or "(无主题)" }}</a>{% if lang_names.get(m.id) %} <span class="badge badge-accent">{{ lang_names[m.id] }}</span>{% endif %}</td>
+        <td><a href="/mail/{{ m.id }}">{{ m.subject or "(无主题)" }}</a>{% if lang_names.get(m.id) %} <span class="badge badge-accent">{{ lang_names[m.id] }}</span>{% endif %}{% if m.tracking_token %} {% if m.open_count %}<span class="badge badge-accent" title="打开记录（含客户端自动预取可能）{% if m.last_opened_at %}，最近 {{ m.last_opened_at | shanghai('%m-%d %H:%M') }}{% endif %}">已打开 {{ m.open_count }} 次</span>{% else %}<span class="badge" title="打开记录（含客户端自动预取可能）">未打开</span>{% endif %}{% endif %}</td>
         <td>{{ m.received_at | shanghai if m.received_at else "—" }}</td>
       </tr>
       {% endfor %}

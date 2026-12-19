@@ -83,7 +83,7 @@ PUBLIC_PATHS = {"/login", "/setup", "/health", "/robots.txt",
                  "/api/sourcing/collect", "/api/collect/ping",
                  "/api/inquiries", "/api/whatsapp/webhook",
                  "/acquisition/unsubscribe"}
-PUBLIC_PREFIXES = ("/static", "/api/web-chat")
+PUBLIC_PREFIXES = ("/static", "/api/web-chat", "/track/open/")
 
 
 class AuthMiddleware(BaseHTTPMiddleware):

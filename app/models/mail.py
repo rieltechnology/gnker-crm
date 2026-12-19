@@ -115,4 +115,15 @@ class Message(Base):
     detected_language: Mapped[str] = mapped_column(
         String(20), default=""
     )
+    # Open tracking for outgoing mail (app/services/mail_tracking.py).
+    # Empty token = not tracked. Opens may be client prefetch (Apple
+    # MPP / Gmail proxy), not the person reading. IP stored hashed.
+    tracking_token: Mapped[str] = mapped_column(
+        String(64), default="", index=True
+    )
+    open_count: Mapped[int] = mapped_column(default=0)
+    first_opened_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_opened_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_open_ua: Mapped[str] = mapped_column(String(255), default="")
+    last_open_ip_hash: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

@@ -250,6 +250,7 @@ def send_alert(
             [],
             f"[GNKER 网站聊天] {subject}",
             "\n".join(lines),
+            track=False,  # internal alert, not customer mail
         )
         return True
     except Exception as exc:  # noqa: BLE001 — alert must never break chat
