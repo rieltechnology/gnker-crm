@@ -90,9 +90,7 @@
     'border-radius:12px;padding:0 18px;cursor:pointer;font-size:14px;',
     'font-weight:700}',
     '.gc-foot button:disabled{opacity:.55;cursor:default}',
-    '.gc-faqs{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px 2px;',
-    'max-height:132px;overflow-y:auto;',
-    'background:#f4f7fa}',
+    '.gc-faqs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}',
     '.gc-faq{border:1px solid #c9d6e4;background:#fff;color:' + NAVY + ';',
     'border-radius:999px;padding:6px 11px;font-size:12px;cursor:pointer;',
     'text-align:left}',
@@ -135,7 +133,6 @@
     '<div class="gc-head"><b>GNKER</b>' +
     '<span>Presentation remotes &amp; all-in-one PCs · OEM/ODM</span></div>' +
     '<div class="gc-msgs" id="gc-msgs"></div>' +
-    '<div class="gc-faqs" id="gc-faqs" style="display:none"></div>' +
     '<div class="gc-email" id="gc-email">' +
     '<p>Leave your email and we will follow up within 1 business day.</p>' +
     '<div class="gc-email-row">' +
@@ -167,7 +164,8 @@
   var emailBox = panel.querySelector('#gc-email');
   var emailInput = panel.querySelector('#gc-email-input');
   var emailBtn = panel.querySelector('#gc-email-btn');
-  var faqsEl = panel.querySelector('#gc-faqs');
+  var faqsEl = document.createElement('div');
+  faqsEl.className = 'gc-faqs';
   var proactiveText = proactiveEl.querySelector('#gc-proactive-text');
   var proactiveClose = proactiveEl.querySelector('button');
   var humanBtn = panel.querySelector('#gc-human');
@@ -178,9 +176,8 @@
     });
   }
 
-  /* FAQ chips + email box can crush the message area; once the
-     visitor interacts, collapse the chips so replies are visible. */
-  function collapseFaqs() { faqsEl.style.display = 'none'; }
+  /* FAQ chips live inside the message scroll area, after the
+     welcome bubble, so they never block the conversation. */
 
   function renderMessage(m) {
     if (seenIds[m.id]) return;
@@ -219,6 +216,7 @@
 
   function renderFaqs() {
     if (!presets || !presets.faqs || !presets.faqs.length) return;
+    if (!token) showWelcome();
     faqsEl.innerHTML = '';
     presets.faqs.forEach(function (faq) {
       var chip = document.createElement('button');
@@ -228,13 +226,12 @@
       chip.addEventListener('click', function () { sendFaq(faq, chip); });
       faqsEl.appendChild(chip);
     });
-    faqsEl.style.display = 'flex';
+    msgsEl.appendChild(faqsEl);
   }
 
   function sendFaq(faq, chip) {
     if (chip.disabled) return;
     chip.disabled = true;
-    collapseFaqs();
     ensureConversation().then(function () {
       return api('/api/web-chat/conversations/' +
                  encodeURIComponent(token) + '/faq', {
@@ -329,7 +326,6 @@
     var body = inputEl.value.trim();
     if (!body || sendEl.disabled) return;
     sendEl.disabled = true;
-    collapseFaqs();
     inputEl.value = '';
     var typing = document.createElement('div');
     typing.className = 'gc-typing';
@@ -402,7 +398,6 @@
   humanBtn.addEventListener('click', function () {
     if (humanBtn.disabled) return;
     humanBtn.disabled = true;
-    collapseFaqs();
     ensureConversation().then(function () {
       return api('/api/web-chat/conversations/' +
                  encodeURIComponent(token) + '/human', {
