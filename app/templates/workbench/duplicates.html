@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}重复客户检测 · {{ app_name }}{% endblock %}
+{% block page_title %}重复客户检测{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>疑似重复（只提示，不自动合并/删除）</h2><span class="card-hint">确认后请人工处理，避免误删商机与报价</span></div>
+  <h3>同官网域名</h3>
+  <table class="table"><thead><tr><th>域名</th><th>公司</th></tr></thead><tbody>
+  {% for g in dup.same_domain %}<tr><td>{{ g.key }}</td><td>{% for c in g.companies %}<a href="/companies/{{ c.id }}">{{ c.name }}</a>{% if not loop.last %}、{% endif %}{% endfor %}</td></tr>
+  {% else %}<tr><td colspan="2" class="empty">没有同域名公司。</td></tr>{% endfor %}
+  </tbody></table>
+  <h3>同名公司</h3>
+  <table class="table"><thead><tr><th>名称</th><th>公司</th></tr></thead><tbody>
+  {% for g in dup.same_name %}<tr><td>{{ g.key }}</td><td>{% for c in g.companies %}<a href="/companies/{{ c.id }}">{{ c.name }}</a>{% if not loop.last %}、{% endif %}{% endfor %}</td></tr>
+  {% else %}<tr><td colspan="2" class="empty">没有同名公司。</td></tr>{% endfor %}
+  </tbody></table>
+  <h3>联系人同邮箱</h3>
+  <table class="table"><thead><tr><th>邮箱</th><th>联系人</th></tr></thead><tbody>
+  {% for g in dup.same_email %}<tr><td>{{ g.key }}</td><td>{% for p in g.people %}{{ p.name }}（<a href="/companies/{{ p.company_id }}">公司</a>）{% if not loop.last %}、{% endif %}{% endfor %}</td></tr>
+  {% else %}<tr><td colspan="2" class="empty">没有同邮箱联系人。</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endblock %}

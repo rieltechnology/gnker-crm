@@ -47,4 +47,4 @@ def test_sidebar_nav_items_all_have_line_icons(client):
     # it renders only when unread messages exist.)
     resp = client.get("/dashboard")
     assert resp.status_code == 200
-    assert resp.text.count('class="nav-icon"') == 33  # 32 modules + 网站聊天
+    assert resp.text.count('class="nav-icon"') == 37  # 36 modules + 网站聊天

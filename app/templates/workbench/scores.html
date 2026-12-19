@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}客户评分与标签 · {{ app_name }}{% endblock %}
+{% block page_title %}客户评分与标签{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>客户评分排行</h2><span class="card-hint">规则评分 0–100，每分都有原因；标签用逗号分隔，保存即生效</span></div>
+  {% if tag_cloud %}<p>按标签筛选：<a href="/workbench/scores">全部</a>{% for t, n in tag_cloud %} · <a href="/workbench/scores?tag={{ t }}">{{ t }}({{ n }})</a>{% endfor %}</p>{% endif %}
+  <table class="table">
+    <thead><tr><th>评分</th><th>公司</th><th>国家 / 类型 / 来源</th><th>得分原因</th><th>标签</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td><b>{{ r.score }}</b></td>
+        <td><a href="/companies/{{ r.company.id }}">{{ r.company.name }}</a></td>
+        <td>{{ r.company.country or "—" }} / {{ r.company.type or "—" }} / {{ r.company.source or "—" }}</td>
+        <td>{{ r.reasons|join("；") or "资料太少，先补官网、联系人" }}</td>
+        <td>
+          <form method="post" action="/workbench/companies/{{ r.company.id }}/tags" style="display:flex;gap:6px">
+            <input type="text" name="tags" value="{{ r.tags|join(', ') }}" placeholder="如：重点, 德国, OEM" aria-label="标签">
+            <button class="btn btn-sm" type="submit">保存</button>
+          </form>
+        </td>
+      </tr>
+    {% else %}<tr><td colspan="5" class="empty">暂无客户{% if tag %}（标签「{{ tag }}」下没有）{% endif %}。</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}经营洞察 · {{ app_name }}{% endblock %}
+{% block page_title %}经营洞察{% endblock %}
+{% block content %}
+<section class="kpi-row">
+  <div class="card kpi"><div class="kpi-label">赢单率</div><div class="kpi-value">{% if data.win_rate is not none %}{{ data.win_rate }}%{% else %}—{% endif %}</div><div class="kpi-sub">成交 {{ data.won }} / 丢单 {{ data.lost }}</div></div>
+  <div class="card kpi"><div class="kpi-label">平均成交周期</div><div class="kpi-value">{% if data.avg_cycle_days is not none %}{{ data.avg_cycle_days }} 天{% else %}—{% endif %}</div></div>
+  <div class="card kpi"><div class="kpi-label">客户总数</div><div class="kpi-value">{{ data.company_total }}</div></div>
+  <div class="card kpi"><div class="kpi-label">停滞商机</div><div class="kpi-value">{{ data.rotting_total }}</div><div class="kpi-sub"><a href="/today">去今日行动中心处理 →</a></div></div>
+</section>
+<section class="grid-2">
+  <div class="card"><div class="card-head"><h2>近 30 天活动量</h2></div>
+    <table class="table"><tbody>
+    {% for k, v in data.activity_30d.items() %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}
+    </tbody></table></div>
+  <div class="card"><div class="card-head"><h2>商机阶段分布</h2></div>
+    <table class="table"><tbody>
+    {% for stage, n in data.stage_counts %}<tr><td><span class="stage-pill">{{ stage }}</span></td><td>{{ n }}</td></tr>{% endfor %}
+    </tbody></table></div>
+</section>
+<section class="grid-2">
+  <div class="card"><div class="card-head"><h2>客户来源</h2></div>
+    <table class="table"><tbody>
+    {% for k, v in data.by_source %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% else %}<tr><td class="empty">暂无客户。</td></tr>{% endfor %}
+    </tbody></table></div>
+  <div class="card"><div class="card-head"><h2>客户国家 Top 10</h2></div>
+    <table class="table"><tbody>
+    {% for k, v in data.by_country %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% else %}<tr><td class="empty">暂无客户。</td></tr>{% endfor %}
+    </tbody></table></div>
+</section>
+<section class="card"><div class="card-head"><h2>客户类型</h2></div>
+  <table class="table"><tbody>
+  {% for k, v in data.by_type %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% else %}<tr><td class="empty">暂无客户。</td></tr>{% endfor %}
+  </tbody></table></section>
+{% endblock %}

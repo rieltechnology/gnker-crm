@@ -62,6 +62,7 @@ from app.routers import (
     whatsapp,
     workflows,
     visitors,
+    workbench,
 )
 from app.services.auth import current_user_from_request
 from app.services.sequence_replies import count_unread_sequence_replies
@@ -296,6 +297,7 @@ for module in (
     misc,
     workflows,
     visitors,
+    workbench,
 ):
     app.include_router(module.router)
 

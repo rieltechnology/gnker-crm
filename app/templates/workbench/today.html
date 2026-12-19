@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}今日行动中心 · {{ app_name }}{% endblock %}
+{% block page_title %}今日行动中心{% endblock %}
+{% block content %}
+{% if msg %}<section class="card"><p>{{ msg }}</p></section>{% endif %}
+<section class="kpi-row">
+  <div class="card kpi"><div class="kpi-label">逾期任务</div><div class="kpi-value">{{ overview.overdue_tasks|length }}</div></div>
+  <div class="card kpi"><div class="kpi-label">今日到期任务</div><div class="kpi-value">{{ overview.due_today_tasks|length }}</div></div>
+  <div class="card kpi"><div class="kpi-label">停滞商机</div><div class="kpi-value">{{ overview.rotting|length }}</div><div class="kpi-sub">按阶段阈值判定</div></div>
+  <div class="card kpi"><div class="kpi-label">7 天内到期报价</div><div class="kpi-value">{{ overview.expiring_quotes|length }}</div></div>
+  <div class="card kpi"><div class="kpi-label">样品待问反馈</div><div class="kpi-value">{{ overview.sample_followups|length }}</div></div>
+</section>
+<section class="card">
+  <div class="card-head"><h2>一键生成跟进任务</h2><span class="card-hint">为停滞商机、到期报价、已送达样品生成任务（只建任务，不发任何消息）</span></div>
+  <form method="post" action="/today/cadence"><button class="btn btn-primary" type="submit">生成跟进任务</button></form>
+</section>
+<section class="grid-2">
+  <div class="card">
+    <div class="card-head"><h2>逾期 + 今日任务</h2><a href="/tasks">全部任务 →</a></div>
+    <table class="table"><thead><tr><th>任务</th><th>截止日</th></tr></thead><tbody>
+    {% for t in overview.overdue_tasks + overview.due_today_tasks %}
+      <tr><td>{{ t.title }}</td><td>{{ t.due_date }}</td></tr>
+    {% else %}<tr><td colspan="2" class="empty">没有逾期或今日到期任务，节奏很好。</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>停滞商机</h2><a href="/opportunities/board">商机看板 →</a></div>
+    <table class="table"><thead><tr><th>商机</th><th>阶段</th><th>未更新</th></tr></thead><tbody>
+    {% for r in overview.rotting[:15] %}
+      <tr><td><a href="/opportunities/{{ r.opportunity.id }}">{{ r.opportunity.title }}</a></td><td><span class="stage-pill">{{ r.opportunity.stage.value }}</span></td><td>{{ r.days }} 天</td></tr>
+    {% else %}<tr><td colspan="3" class="empty">没有停滞商机。</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</section>
+<section class="grid-2">
+  <div class="card">
+    <div class="card-head"><h2>即将到期报价</h2><a href="/quotes">全部报价 →</a></div>
+    <table class="table"><thead><tr><th>报价编号</th><th>有效期</th></tr></thead><tbody>
+    {% for q in overview.expiring_quotes[:15] %}
+      <tr><td><a href="/quotes/{{ q.id }}">{{ q.quote_number }}</a></td><td>{{ q.valid_until }}</td></tr>
+    {% else %}<tr><td colspan="2" class="empty">7 天内没有到期报价。</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>高分客户 Top 5</h2><a href="/workbench/scores">客户评分 →</a></div>
+    <table class="table"><thead><tr><th>公司</th><th>评分</th></tr></thead><tbody>
+    {% for r in overview.top_companies %}
+      <tr><td><a href="/companies/{{ r.company.id }}">{{ r.company.name }}</a></td><td>{{ r.score }}</td></tr>
+    {% else %}<tr><td colspan="2" class="empty">暂无客户数据。</td></tr>{% endfor %}
+    </tbody></table>
+    {% if overview.tag_cloud %}<p class="card-hint">标签：{% for tag, n in overview.tag_cloud %}<a href="/workbench/scores?tag={{ tag }}">{{ tag }}({{ n }})</a> {% endfor %}</p>{% endif %}
+  </div>
+</section>
+{% endblock %}
