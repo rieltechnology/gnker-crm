@@ -31,9 +31,9 @@ SELECT
     NULL,
     'pending',
     '',
-    MAX(CASE WHEN direction = 'incoming'
+    MAX(CASE WHEN CAST(direction AS VARCHAR) IN ('INCOMING', 'incoming')
              THEN COALESCE(received_at, created_at) END),
-    MAX(CASE WHEN direction = 'outgoing'
+    MAX(CASE WHEN CAST(direction AS VARCHAR) IN ('OUTGOING', 'outgoing')
              THEN COALESCE(received_at, created_at) END),
     MIN(created_at),
     MAX(created_at)
@@ -80,8 +80,10 @@ def upgrade() -> None:
         ),
     )
     # Backfill from messages. No bound parameters, so the Postgres
-    # ambiguous-parameter pitfall does not apply; CASE/MAX/COALESCE
-    # behave the same on Postgres and SQLite.
+    # ambiguous-parameter pitfall does not apply. direction is a
+    # Postgres enum storing member NAMES (INCOMING/OUTGOING) while
+    # SQLite stores values (incoming/outgoing) — CAST + both spellings
+    # covers both (caught on prod deploy 2026-12-21).
     op.execute(BACKFILL_SQL)
 
 
