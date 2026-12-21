@@ -25,10 +25,16 @@ from app.models import (
     Company,
     MessageDirection,
     Person,
+    User,
     WhatsappAccount,
+    WhatsappConversation,
     WhatsappMessage,
     WhatsappTemplate,
     WhatsappWebhookEvent,
+)
+from app.models.whatsapp import (
+    CONVERSATION_STATUS_LABELS,
+    CONVERSATION_STATUSES,
 )
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_list, whatsapp_url
@@ -36,14 +42,17 @@ from app.services import whatsapp_api
 from app.services.auth import get_current_user
 from app.services.image_store import uploads_dir
 from app.services.whatsapp_sync import (
+    WAITING_ALERT_HOURS,
     access_token,
     download_media_for_message,
     get_credentials,
+    get_or_create_conversation,
     list_conversations,
     parse_e164,
     process_webhook_payload,
     refresh_account_status,
     save_credentials,
+    touch_conversation_outbound,
     whatsapp_storage_usage,
     window_status,
 )
@@ -180,11 +189,24 @@ def _detail_context(
         .all()
     )
     people = db.query(Person).order_by(Person.name.asc()).limit(200).all()
+    # Opening (or re-rendering) the detail page materializes the
+    # management row, so assignment/status/note always have a home.
+    conversation = get_or_create_conversation(db, account.id, wa_id)
+    users = (
+        db.query(User)
+        .filter(User.is_active == True)  # noqa: E712
+        .order_by(User.display_name.asc(), User.email.asc())
+        .all()
+    )
     return page_ctx(
         request,
         "whatsapp",
         account=account,
         wa_id=wa_id,
+        conversation=conversation,
+        conversation_statuses=CONVERSATION_STATUSES,
+        conversation_status_labels=CONVERSATION_STATUS_LABELS,
+        users=users,
         messages=messages,
         person=person,
         company=company,
@@ -231,16 +253,40 @@ def _accounts_context(request: Request, db: Session, error: str = "", ok: str = 
 def chat_list_page(
     request: Request,
     account_id: int | None = None,
+    status: str | None = None,
+    mine: int | None = None,
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
     accounts = db.query(WhatsappAccount).order_by(WhatsappAccount.id.asc()).all()
     account = db.get(WhatsappAccount, account_id) if account_id else None
-    # Conversations are grouped in Python (list_conversations), so the
-    # in-memory list is paged, not the message query.
-    pagination = paginate_list(
-        list_conversations(db, account.id if account else None), request
+    # Unknown status values fall back to "all" instead of erroring —
+    # a stale bookmark should still show the inbox.
+    status_filter = status if status in CONVERSATION_STATUSES else None
+    mine_filter = bool(mine)
+    all_conversations = list_conversations(
+        db, account.id if account else None
     )
+    counts = {"all": len(all_conversations), "mine": 0}
+    for entry in all_conversations:
+        counts[entry["status"]] = counts.get(entry["status"], 0) + 1
+        conv = entry["conversation"]
+        if conv is not None and conv.assigned_user_id == user.id:
+            counts["mine"] += 1
+    filtered = all_conversations
+    if status_filter:
+        filtered = [e for e in filtered if e["status"] == status_filter]
+    if mine_filter:
+        filtered = [
+            e
+            for e in filtered
+            if e["conversation"] is not None
+            and e["conversation"].assigned_user_id == user.id
+        ]
+    # Conversations are grouped in Python (list_conversations), so the
+    # in-memory list is paged, not the message query. Pagination
+    # keeps account_id/status/mine in the page links.
+    pagination = paginate_list(filtered, request)
     conversations = pagination.items
     return templates.TemplateResponse(
         request,
@@ -252,6 +298,11 @@ def chat_list_page(
             account=account,
             conversations=conversations,
             pagination=pagination,
+            status_filter=status_filter,
+            mine_filter=mine_filter,
+            counts=counts,
+            conversation_status_labels=CONVERSATION_STATUS_LABELS,
+            waiting_alert_hours=WAITING_ALERT_HOURS,
         ),
     )
 
@@ -463,6 +514,8 @@ def send_message(
         row.company_id, row.person_id = company_id, person_id
         db.add(row)
         db.commit()
+        # Successful reply: pending -> following on the management row.
+        touch_conversation_outbound(db, account.id, wa_id)
         return RedirectResponse(url=url, status_code=303)
 
     # Free-form text: only inside the 24h customer-service window.
@@ -511,6 +564,8 @@ def send_message(
     row.company_id, row.person_id = company_id, person_id
     db.add(row)
     db.commit()
+    # Successful reply: pending -> following on the management row.
+    touch_conversation_outbound(db, account.id, wa_id)
     return RedirectResponse(url=url, status_code=303)
 
 
@@ -609,6 +664,86 @@ def link_conversation(
             row.company_id = person.company_id
             db.add(row)
         db.commit()
+    return RedirectResponse(url=f"/whatsapp/{account_id}/{wa_id}", status_code=303)
+
+
+# ---- Conversation management (assign / status / internal note) ----
+
+def _management_conversation(
+    db: Session, account_id: int, wa_id: str
+) -> WhatsappConversation | None:
+    """Conversation row for a management POST, or None when the
+    account does not exist (the caller answers 404)."""
+    account = db.get(WhatsappAccount, account_id)
+    if account is None:
+        return None
+    return get_or_create_conversation(db, account.id, wa_id)
+
+
+@router.post("/whatsapp/{account_id}/{wa_id}/assign")
+def assign_conversation(
+    account_id: int,
+    wa_id: str,
+    assigned_user_id: str = Form(""),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    conversation = _management_conversation(db, account_id, wa_id)
+    if conversation is None:
+        return PlainTextResponse("号码不存在", status_code=404)
+    raw = (assigned_user_id or "").strip()
+    if raw in ("", "0"):
+        conversation.assigned_user_id = None
+    else:
+        try:
+            target_id = int(raw)
+        except ValueError:
+            return PlainTextResponse("指派人无效", status_code=400)
+        target = db.get(User, target_id)
+        if target is None or not target.is_active:
+            return PlainTextResponse("指派人无效", status_code=400)
+        conversation.assigned_user_id = target.id
+    conversation.updated_at = datetime.utcnow()
+    db.add(conversation)
+    db.commit()
+    return RedirectResponse(url=f"/whatsapp/{account_id}/{wa_id}", status_code=303)
+
+
+@router.post("/whatsapp/{account_id}/{wa_id}/status")
+def set_conversation_status(
+    account_id: int,
+    wa_id: str,
+    status: str = Form(""),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    conversation = _management_conversation(db, account_id, wa_id)
+    if conversation is None:
+        return PlainTextResponse("号码不存在", status_code=404)
+    if status not in CONVERSATION_STATUSES:
+        return PlainTextResponse("状态无效", status_code=400)
+    conversation.status = status
+    conversation.updated_at = datetime.utcnow()
+    db.add(conversation)
+    db.commit()
+    return RedirectResponse(url=f"/whatsapp/{account_id}/{wa_id}", status_code=303)
+
+
+@router.post("/whatsapp/{account_id}/{wa_id}/note")
+def save_conversation_note(
+    account_id: int,
+    wa_id: str,
+    internal_note: str = Form(""),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    conversation = _management_conversation(db, account_id, wa_id)
+    if conversation is None:
+        return PlainTextResponse("号码不存在", status_code=404)
+    conversation.internal_note = internal_note or ""
+    conversation.updated_at = datetime.utcnow()
+    db.add(conversation)
+    db.commit()
     return RedirectResponse(url=f"/whatsapp/{account_id}/{wa_id}", status_code=303)
 
 

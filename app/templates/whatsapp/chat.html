@@ -18,27 +18,47 @@
       <option value="{{ a.id }}" {% if account and a.id == account.id %}selected{% endif %}>{{ a.name }} ({{ a.phone_number }})</option>
       {% endfor %}
     </select>
+    {% if status_filter %}<input type="hidden" name="status" value="{{ status_filter }}">{% endif %}
+    {% if mine_filter %}<input type="hidden" name="mine" value="1">{% endif %}
     <span class="spacer"></span>
     <a class="btn btn-primary" href="/whatsapp/new">＋ 新对话</a>
     <a class="btn" href="/whatsapp/accounts">号码设置</a>
     <a class="btn" href="/whatsapp/templates">模板管理</a>
   </form>
+  <div class="toolbar" style="margin-top: 10px">
+    {% set acct_q = ('account_id=' ~ account.id ~ '&') if account else '' %}
+    <a class="btn{% if not status_filter and not mine_filter %} btn-primary{% endif %}" href="/whatsapp?{{ acct_q }}">全部 ({{ counts.all }})</a>
+    <a class="btn{% if status_filter == 'pending' %} btn-primary{% endif %}" href="/whatsapp?{{ acct_q }}status=pending">待回复 ({{ counts.get('pending', 0) }})</a>
+    <a class="btn{% if status_filter == 'following' %} btn-primary{% endif %}" href="/whatsapp?{{ acct_q }}status=following">跟进中 ({{ counts.get('following', 0) }})</a>
+    <a class="btn{% if status_filter == 'done' %} btn-primary{% endif %}" href="/whatsapp?{{ acct_q }}status=done">已完结 ({{ counts.get('done', 0) }})</a>
+    <a class="btn{% if mine_filter %} btn-primary{% endif %}" href="/whatsapp?{{ acct_q }}mine=1">只看我的 ({{ counts.mine }})</a>
+    <span class="text-muted">待回复超过 {{ waiting_alert_hours }} 小时标红</span>
+  </div>
 </section>
 
 <section class="card">
   {% if conversations %}
   <table class="table">
-    <thead><tr><th></th><th>客户</th><th>号码</th><th>最新消息</th><th>时间</th><th>窗口</th></tr></thead>
+    <thead><tr><th></th><th>客户</th><th>号码</th><th>状态</th><th>指派</th><th>最新消息</th><th>时间</th><th>窗口</th></tr></thead>
     <tbody>
       {% for c in conversations %}
       <tr class="{% if c.unread %}row-unread{% endif %}">
         <td>{% if c.unread %}<span class="badge badge-unread">{{ c.unread }} 未读</span>{% endif %}</td>
         <td>
           <a href="/whatsapp/{{ c.account_id }}/{{ c.wa_id }}">{{ c.person.name if c.person else (c.last_message.customer_name or c.wa_id) }}</a>
+          {% if c.has_note %}<span title="有内部备注">📝</span>{% endif %}
           {% if not c.person %}<div class="sub">未关联</div>{% endif %}
           {% if c.company %}<div class="sub">{{ c.company.name }}</div>{% endif %}
         </td>
         <td>{{ c.wa_id }}</td>
+        <td>
+          {% if c.status == 'pending' %}<span class="badge badge-warn">待回复</span>
+          {% elif c.status == 'following' %}<span class="badge badge-accent">跟进中</span>
+          {% elif c.status == 'done' %}<span class="badge badge-ok">已完结</span>
+          {% else %}<span class="badge">{{ conversation_status_labels.get(c.status, c.status) }}</span>{% endif %}
+          {% if c.waiting_label %}<div class="sub"{% if c.waiting_overdue %} style="color:#b91c1c;font-weight:600"{% endif %}>{{ c.waiting_label }}</div>{% endif %}
+        </td>
+        <td>{{ (c.assigned_user.display_name or c.assigned_user.email) if c.assigned_user else '未指派' }}</td>
         <td>
           {% if c.last_message.msg_type == 'template' %}模板：{{ c.last_message.template_name }}{% elif c.last_message.msg_type in ('image', 'document', 'audio', 'video', 'sticker') %}[{{ c.last_message.msg_type }}] {{ c.last_message.body_text }}{% else %}{{ c.last_message.body_text }}{% endif %}
         </td>
@@ -49,7 +69,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="empty">还没有对话。客户在 WhatsApp 上发消息后，对话会出现在这里。</p>
+  <p class="empty">{% if status_filter or mine_filter %}这个筛选下还没有对话。{% else %}还没有对话。客户在 WhatsApp 上发消息后，对话会出现在这里。{% endif %}</p>
   {% endif %}
   {% include "_pagination.html" %}
 </section>

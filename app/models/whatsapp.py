@@ -1,9 +1,11 @@
 """WhatsApp Business Platform (Cloud API) models.
 
-Four tables, deliberately NOT reusing the mail tables: WhatsApp
-messages have their own shape (wa_id, wamid, status machine,
-templates, media) and mixing them into `messages` would pollute the
-mail badge, folder counts and dedup constraints.
+Deliberately NOT reusing the mail tables: WhatsApp messages have
+their own shape (wa_id, wamid, status machine, templates, media)
+and mixing them into `messages` would pollute the mail badge,
+folder counts and dedup constraints. `whatsapp_conversations` is
+the management layer on top of the messages (assignment, status,
+internal note) — one row per (account, customer wa_id).
 
 Credentials: the per-number System User token is stored Fernet
 encrypted in `credentials_encrypted` — same mechanism as mail
@@ -158,3 +160,61 @@ class WhatsappWebhookEvent(Base):
     error: Mapped[str] = mapped_column(Text, default="")
     received_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+# Conversation management status (plain varchar, never a Postgres
+# enum — Alembic does not create enum types for new columns and
+# SQLite tests would not catch it).
+CONVERSATION_STATUS_PENDING = "pending"
+CONVERSATION_STATUS_FOLLOWING = "following"
+CONVERSATION_STATUS_DONE = "done"
+CONVERSATION_STATUSES = (
+    CONVERSATION_STATUS_PENDING,
+    CONVERSATION_STATUS_FOLLOWING,
+    CONVERSATION_STATUS_DONE,
+)
+CONVERSATION_STATUS_LABELS = {
+    CONVERSATION_STATUS_PENDING: "待回复",
+    CONVERSATION_STATUS_FOLLOWING: "跟进中",
+    CONVERSATION_STATUS_DONE: "已完结",
+}
+
+
+class WhatsappConversation(Base):
+    """One management row per (account, customer wa_id).
+
+    Created lazily (first inbound message, first outbound send, or
+    first opening of the detail page) and backfilled from existing
+    messages by the migration. Status auto-transitions: inbound ->
+    pending (a done conversation reopens), outbound reply -> a
+    pending conversation becomes following. Manual changes are
+    allowed any time; the next inbound message still reopens.
+    """
+
+    __tablename__ = "whatsapp_conversations"
+    __table_args__ = (
+        UniqueConstraint(
+            "account_id", "wa_id", name="uq_whatsapp_conversation_account_wa"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("whatsapp_accounts.id"), nullable=False
+    )
+    # Customer wa_id (bare digits, same shape as on messages).
+    wa_id: Mapped[str] = mapped_column(String(30), nullable=False)
+    # Who owns this conversation in the team; NULL = unassigned.
+    assigned_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # pending / following / done (see constants above).
+    status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default=CONVERSATION_STATUS_PENDING
+    )
+    # Team-only note, never sent to the customer.
+    internal_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    last_inbound_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_outbound_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )

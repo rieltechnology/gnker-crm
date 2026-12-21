@@ -19,16 +19,26 @@ from app.models import (
     Company,
     MessageDirection,
     Person,
+    User,
     WhatsappAccount,
+    WhatsappConversation,
     WhatsappMessage,
     WhatsappTemplate,
     WhatsappWebhookEvent,
+)
+from app.models.whatsapp import (
+    CONVERSATION_STATUS_DONE,
+    CONVERSATION_STATUS_FOLLOWING,
+    CONVERSATION_STATUS_PENDING,
 )
 from app.services import whatsapp_api
 from app.services.crypto import decrypt_str, encrypt_str
 from app.services.image_store import uploads_dir
 
 WINDOW_HOURS = 24
+# A pending conversation waiting longer than this since the
+# customer's last inbound message is flagged red in the list.
+WAITING_ALERT_HOURS = 4
 MAX_MEDIA_BYTES = 10 * 1024 * 1024
 EVENT_RETENTION_DAYS = 30
 
@@ -164,11 +174,103 @@ def window_status(db: Session, account_id: int, wa_id: str) -> tuple[bool, datet
 
 # ---- Conversations ----
 
-def list_conversations(db: Session, account_id: int | None = None) -> list[dict]:
+def get_or_create_conversation(
+    db: Session, account_id: int, wa_id: str
+) -> WhatsappConversation:
+    """The management row for (account, wa_id), created on first use.
+
+    Idempotent: the unique constraint is the backstop, the lookup
+    first is the normal path. Commits when it creates the row so
+    callers (webhook intake, detail page) never lose it.
+    """
+    row = (
+        db.query(WhatsappConversation)
+        .filter(
+            WhatsappConversation.account_id == account_id,
+            WhatsappConversation.wa_id == wa_id,
+        )
+        .first()
+    )
+    if row is None:
+        row = WhatsappConversation(account_id=account_id, wa_id=wa_id)
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+    return row
+
+
+def touch_conversation_inbound(
+    db: Session, account_id: int, wa_id: str, at: datetime | None = None
+) -> WhatsappConversation:
+    """A customer message arrived: (re)open as pending.
+
+    A done conversation reopens too — the customer writing again
+    always means someone owes a reply. last_inbound_at only moves
+    forward (webhook redelivery of an older message must not
+    rewind the waiting clock).
+    """
+    row = get_or_create_conversation(db, account_id, wa_id)
+    when = at or datetime.utcnow()
+    row.status = CONVERSATION_STATUS_PENDING
+    if row.last_inbound_at is None or when > row.last_inbound_at:
+        row.last_inbound_at = when
+    row.updated_at = datetime.utcnow()
+    db.add(row)
+    db.commit()
+    return row
+
+
+def touch_conversation_outbound(
+    db: Session, account_id: int, wa_id: str, at: datetime | None = None
+) -> WhatsappConversation:
+    """We replied: a pending conversation becomes following.
+
+    Following/done are left alone — replying inside a done
+    conversation (e.g. a template nudge) does not silently reopen
+    the management state; only the customer writing does.
+    """
+    row = get_or_create_conversation(db, account_id, wa_id)
+    when = at or datetime.utcnow()
+    if row.status == CONVERSATION_STATUS_PENDING:
+        row.status = CONVERSATION_STATUS_FOLLOWING
+    if row.last_outbound_at is None or when > row.last_outbound_at:
+        row.last_outbound_at = when
+    row.updated_at = datetime.utcnow()
+    db.add(row)
+    db.commit()
+    return row
+
+
+def waiting_label(since: datetime | None, now: datetime | None = None) -> str:
+    """'已等 25 分钟' / '已等 3 小时' / '已等 2 天' for pending rows."""
+    if since is None:
+        return ""
+    delta = (now or datetime.utcnow()) - since
+    minutes = int(delta.total_seconds() // 60)
+    if minutes < 1:
+        return "刚刚"
+    if minutes < 60:
+        return f"已等 {minutes} 分钟"
+    hours = minutes // 60
+    if hours < 24:
+        return f"已等 {hours} 小时"
+    return f"已等 {hours // 24} 天"
+
+
+def list_conversations(
+    db: Session,
+    account_id: int | None = None,
+    status: str | None = None,
+    assigned_user_id: int | None = None,
+) -> list[dict]:
     """Conversations grouped by (account, wa_id), newest first.
 
     Each entry carries the latest message, the unread count, the
-    window state and the matched CRM contact/company.
+    window state, the matched CRM contact/company and the
+    management state (status / assignee / note flag / waiting time).
+    Conversations that only exist as messages (no management row
+    yet — e.g. created before the backfill) read as pending and
+    unassigned. `status` / `assigned_user_id` filter on that state.
     """
     query = db.query(WhatsappMessage).order_by(
         WhatsappMessage.received_at.desc().nulls_last(),
@@ -176,6 +278,16 @@ def list_conversations(db: Session, account_id: int | None = None) -> list[dict]
     )
     if account_id:
         query = query.filter(WhatsappMessage.account_id == account_id)
+    conv_query = db.query(WhatsappConversation)
+    if account_id:
+        conv_query = conv_query.filter(
+            WhatsappConversation.account_id == account_id
+        )
+    conversations = {
+        (row.account_id, row.wa_id): row for row in conv_query.all()
+    }
+    users = {u.id: u for u in db.query(User).all()}
+    now = datetime.utcnow()
     grouped: dict[tuple[int, str], dict] = {}
     for msg in query.limit(2000).all():
         key = (msg.account_id, msg.wa_id)
@@ -184,6 +296,7 @@ def list_conversations(db: Session, account_id: int | None = None) -> list[dict]
             person = db.get(Person, msg.person_id) if msg.person_id else None
             company = db.get(Company, msg.company_id) if msg.company_id else None
             open_, until = window_status(db, msg.account_id, msg.wa_id)
+            conv = conversations.get(key)
             entry = {
                 "account_id": msg.account_id,
                 "wa_id": msg.wa_id,
@@ -193,12 +306,49 @@ def list_conversations(db: Session, account_id: int | None = None) -> list[dict]
                 "company": company,
                 "window_open": open_,
                 "window_until": until,
+                "conversation": conv,
+                "status": conv.status if conv else CONVERSATION_STATUS_PENDING,
+                "assigned_user": (
+                    users.get(conv.assigned_user_id)
+                    if conv and conv.assigned_user_id
+                    else None
+                ),
+                "has_note": bool(conv and (conv.internal_note or "").strip()),
+                "last_inbound_at": conv.last_inbound_at if conv else None,
             }
             grouped[key] = entry
-        if msg.direction == MessageDirection.INCOMING and not msg.is_read:
-            entry["unread"] += 1
+        if msg.direction == MessageDirection.INCOMING:
+            if not msg.is_read:
+                entry["unread"] += 1
+            # Fallback waiting clock for rows without a management
+            # record: newest inbound message time (query is newest
+            # first, so the first inbound seen wins).
+            if entry["last_inbound_at"] is None:
+                entry["last_inbound_at"] = msg.received_at or msg.created_at
+    entries = list(grouped.values())
+    for entry in entries:
+        since = entry["last_inbound_at"]
+        entry["waiting_label"] = (
+            waiting_label(since, now)
+            if entry["status"] == CONVERSATION_STATUS_PENDING
+            else ""
+        )
+        entry["waiting_overdue"] = bool(
+            entry["status"] == CONVERSATION_STATUS_PENDING
+            and since is not None
+            and now - since > timedelta(hours=WAITING_ALERT_HOURS)
+        )
+    if status:
+        entries = [e for e in entries if e["status"] == status]
+    if assigned_user_id is not None:
+        entries = [
+            e
+            for e in entries
+            if e["conversation"] is not None
+            and e["conversation"].assigned_user_id == assigned_user_id
+        ]
     return sorted(
-        grouped.values(),
+        entries,
         key=lambda e: (e["last_message"].received_at or e["last_message"].created_at),
         reverse=True,
     )
@@ -373,6 +523,10 @@ def _ingest_message(db: Session, account: WhatsappAccount, value: dict, msg: dic
     )
     db.add(row)
     db.commit()
+    # Management layer: a stored inbound message (re)opens the
+    # conversation as pending. Duplicates return earlier and never
+    # reopen — a redelivered old message is not a new customer ask.
+    touch_conversation_inbound(db, account.id, wa_id, received_at)
     if media_id:
         download_media_for_message(db, row, account)
     return "stored"
