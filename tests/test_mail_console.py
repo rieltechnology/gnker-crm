@@ -185,7 +185,7 @@ def test_topbar_cleanup_structure(client):
     assert "/account/password" in resp.text
     assert "/logout" in resp.text
     # Sidebar icon count unchanged.
-    assert resp.text.count('class="nav-icon"') == 37
+    assert resp.text.count('class="nav-icon"') == 38  # +Messenger entry (2026-12-22)
 
 
 def test_mail_console_and_topbar_css():

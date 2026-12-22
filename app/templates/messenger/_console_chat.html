@@ -1,0 +1,55 @@
+{# Center pane: chat header + thread + composer. #}
+<div class="console-chat-head">
+  <a class="btn btn-sm console-back" href="/messenger{% if status_filter or mine_filter or search_q or filter_account %}?{% if filter_account %}account_id={{ filter_account.id }}&{% endif %}{% if search_q %}q={{ search_q }}&{% endif %}{% if status_filter %}status={{ status_filter }}{% elif mine_filter %}mine=1{% endif %}{% endif %}">← 返回</a>
+  <div class="console-chat-title">
+    <strong>{{ customer_name or ('Messenger 客户 ' ~ psid[-4:]) }}</strong>
+    <span class="sub">{{ account.page_name or account.page_id }}{% if company %} · {{ company.name }}{% endif %}</span>
+  </div>
+  {% if window_open %}
+  <span class="badge badge-ok">窗口开启至 {{ window_until | shanghai('%m-%d %H:%M') }}</span>
+  {% else %}
+  <span class="badge">窗口已关闭</span>
+  <span class="text-muted">客户再发消息后才能回复</span>
+  {% endif %}
+  <button class="btn btn-sm console-profile-btn" type="button" id="console-profile-toggle">档案</button>
+</div>
+
+<div class="console-thread wa-thread-wrap" id="console-thread">
+  {% if messages %}
+  <div class="wa-thread">
+    {% set ns = namespace(day='') %}
+    {% for m in messages %}
+    {% set d = (m.sent_at or m.created_at) | shanghai('%Y-%m-%d') %}
+    {% if d != ns.day %}
+    {% set ns.day = d %}
+    <div class="wa-day">{{ (m.sent_at or m.created_at) | shanghai('%Y年%m月%d日') }}</div>
+    {% endif %}
+    <div class="wa-msg {% if m.direction == 'incoming' %}wa-in{% else %}wa-out{% if m.status == 'failed' %} wa-failed{% endif %}{% endif %}">
+      <span class="wa-body">{{ m.body_text }}</span>
+      <span class="wa-time">{{ (m.sent_at or m.created_at) | shanghai('%H:%M') }}{% if m.direction == 'outgoing' %} {% if m.is_echo %}<span title="从 Facebook 主页后台/App 发出">主页发出</span> {% endif %}{% if m.status == 'sent' %}<span class="wa-tick" title="已发送">✓</span>{% elif m.status == 'delivered' %}<span class="wa-tick" title="已送达">✓✓</span>{% elif m.status == 'read' %}<span class="wa-tick read" title="已读">✓✓</span>{% elif m.status == 'failed' %}<span style="color:#b91c1c" title="发送失败">发送失败</span>{% endif %}{% endif %}</span>
+      {% if m.status_error %}<br><span style="color:#b91c1c; font-size:12px">{{ m.status_error }}</span>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty">这个对话还没有消息。客户先发消息后，24 小时内可以自由回复。</p>
+  {% endif %}
+</div>
+
+<div class="console-composer">
+  <form method="post" action="/messenger/{{ account.id }}/{{ psid }}/send">
+    <div class="field">
+      <label>回复{% if not window_open %}（窗口已关闭，不可用）{% endif %}</label>
+      <textarea name="body" id="msg-body" rows="3" style="width:100%" {% if not window_open %}disabled{% endif %} placeholder="{% if window_open %}在 24 小时窗口内回复客户…{% else %}窗口已关闭：客户超过 24 小时没发消息，等客户再发消息后才能回复{% endif %}"></textarea>
+    </div>
+    <p>
+      {% if agnes_enabled %}
+      <button class="btn" type="button" id="ai-reply-btn" {% if not window_open %}disabled{% endif %}>✨ AI 起草回复</button>
+      {% else %}
+      <button class="btn" type="button" disabled title="未配置 AI Key">✨ AI 起草回复</button>
+      <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
+      {% endif %}
+      <button class="btn btn-primary" type="submit" {% if not window_open %}disabled{% endif %}>发送</button>
+    </p>
+  </form>
+</div>

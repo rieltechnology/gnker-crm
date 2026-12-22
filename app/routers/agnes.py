@@ -21,7 +21,15 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Message, Person, Product, WhatsappAccount, WhatsappMessage
+from app.models import (
+    Message,
+    MessengerAccount,
+    MessengerMessage,
+    Person,
+    Product,
+    WhatsappAccount,
+    WhatsappMessage,
+)
 from app.services import ai_chain
 from app.services.auth import get_current_user
 
@@ -188,6 +196,44 @@ def ai_whatsapp_reply(payload: dict, db: Session = Depends(get_db), user=Depends
         raise HTTPException(status_code=404, detail="account not found")
     try:
         draft = ai_chain.draft_whatsapp_reply(_wa_blocks(messages), person_name=person_name)
+    except ai_chain.AIChainError as e:
+        return _ai_error(e)
+    return JSONResponse({"ok": True, "draft": draft, "ai": True})
+
+
+@router.post("/api/ai/messenger-reply")
+def ai_messenger_reply(payload: dict, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """AI draft for a Messenger conversation — draft only, the
+    human reviews and sends from the console."""
+    if not ai_chain.is_configured():
+        return _not_configured()
+    try:
+        account_id = int(payload.get("account_id") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=404, detail="account not found")
+    account = db.get(MessengerAccount, account_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail="account not found")
+    psid = (payload.get("psid") or "").strip()
+    messages = (
+        db.query(MessengerMessage)
+        .filter(
+            MessengerMessage.account_id == account.id,
+            MessengerMessage.psid == psid,
+        )
+        .order_by(
+            func.coalesce(MessengerMessage.sent_at, MessengerMessage.created_at),
+            MessengerMessage.id,
+        )
+        .limit(100)
+        .all()
+    )[-20:]
+    blocks = [
+        {"direction": m.direction, "body": (m.body_text or "").strip()}
+        for m in messages
+    ]
+    try:
+        draft = ai_chain.draft_messenger_reply(blocks)
     except ai_chain.AIChainError as e:
         return _ai_error(e)
     return JSONResponse({"ok": True, "draft": draft, "ai": True})

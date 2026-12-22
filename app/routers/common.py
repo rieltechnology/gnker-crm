@@ -44,6 +44,9 @@ def page_ctx(request: Request, active: str, **extra):
         "web_chat_unread_total": getattr(
             request.state, "web_chat_unread_total", 0
         ),
+        "messenger_unread_total": getattr(
+            request.state, "messenger_unread_total", 0
+        ),
         # AI availability: any leg of the AI chain configured (a
         # custom slot key in the settings store, the Agnes key, or
         # the DeepSeek key). Templates show the AI buttons only when

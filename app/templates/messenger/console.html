@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+
+{% block title %}Messenger · {{ app_name }}{% endblock %}
+{% block page_title %}Messenger{% endblock %}
+
+{% block content %}
+{% if not accounts %}
+<section class="card">
+  <p>还没有接入 Facebook 主页。先去<a href="/messenger/accounts">主页设置</a>填主页 ID 和 Page 访问令牌，再在 Meta 后台把 Messenger webhook 指向本工作台，客户从主页发来的消息就会出现在这里。</p>
+  <p><a class="btn btn-primary" href="/messenger/accounts">去接入主页</a></p>
+</section>
+{% else %}
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+{% if ok %}<p class="text-muted">{{ ok }}</p>{% endif %}
+<div class="console{% if selected %} console--selected{% endif %}" id="msgr-console">
+  {% include "messenger/_console_list.html" %}
+  <section class="console-chat card">
+    {% if selected %}
+    {% include "messenger/_console_chat.html" %}
+    {% else %}
+    <div class="console-empty">
+      <p class="console-empty-title">选择左侧对话开始回复</p>
+      <p class="text-muted">客户在 Facebook 主页 Messenger 里发消息后，对话会出现在这里。待回复超过 {{ waiting_alert_hours }} 小时标红。客户先发消息后 24 小时内可自由回复。</p>
+    </div>
+    {% endif %}
+  </section>
+  {% if selected %}
+  {% include "messenger/_console_profile.html" %}
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if selected %}
+{% if agnes_enabled %}<script src="{{ static_url('js/agnes.js') }}"></script>{% endif %}
+<script>
+(function () {
+  // Mobile profile sheet toggle (档案 button in the chat header).
+  var toggle = document.getElementById("console-profile-toggle");
+  var root = document.getElementById("msgr-console");
+  if (toggle && root) {
+    toggle.addEventListener("click", function () {
+      root.classList.toggle("console--profile-open");
+    });
+  }
+  // Keep the newest message in view.
+  var thread = document.getElementById("console-thread");
+  if (thread) thread.scrollTop = thread.scrollHeight;
+  {% if agnes_enabled %}
+  var aiPayload = { account_id: {{ account.id }}, psid: "{{ psid }}" };
+  var replyBtn = document.getElementById("ai-reply-btn");
+  var msgBody = document.getElementById("msg-body");
+  if (replyBtn && msgBody) {
+    replyBtn.addEventListener("click", function () {
+      window.Agnes.setBusy(replyBtn, true);
+      window.Agnes.draft("/api/ai/messenger-reply", aiPayload)
+        .then(function (draft) {
+          msgBody.value = draft;
+          window.Agnes.markAi(msgBody);
+          msgBody.focus();
+        })
+        .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
+        .finally(function () { window.Agnes.setBusy(replyBtn, false, "✨ AI 起草回复"); });
+    });
+  }
+  {% endif %}
+})();
+</script>
+{% endif %}
+{% endblock %}

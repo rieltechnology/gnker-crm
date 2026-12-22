@@ -1,0 +1,56 @@
+{# Left pane: filters + conversation rows (reusable console pattern). #}
+<aside class="console-list card">
+  <form class="console-list-tools" method="get" action="/messenger">
+    <input type="search" name="q" value="{{ search_q }}" placeholder="搜索客户、公司…" aria-label="搜索对话">
+    <select name="account_id" onchange="this.form.submit()" aria-label="主页">
+      <option value="">全部主页</option>
+      {% for a in accounts %}
+      <option value="{{ a.id }}" {% if filter_account and a.id == filter_account.id %}selected{% endif %}>{{ a.page_name or a.page_id }}</option>
+      {% endfor %}
+    </select>
+    {% if status_filter %}<input type="hidden" name="status" value="{{ status_filter }}">{% endif %}
+    {% if mine_filter %}<input type="hidden" name="mine" value="1">{% endif %}
+  </form>
+  {% set acct_q = ('account_id=' ~ filter_account.id ~ '&') if filter_account else '' %}
+  {% set q_q = ('q=' ~ search_q ~ '&') if search_q else '' %}
+  <div class="console-tabs">
+    <a class="console-tab{% if not status_filter and not mine_filter %} active{% endif %}" href="/messenger?{{ acct_q }}{{ q_q }}">全部 ({{ counts.all }})</a>
+    <a class="console-tab{% if status_filter == 'pending' %} active{% endif %}" href="/messenger?{{ acct_q }}{{ q_q }}status=pending">待回复 ({{ counts.get('pending', 0) }})</a>
+    <a class="console-tab{% if status_filter == 'following' %} active{% endif %}" href="/messenger?{{ acct_q }}{{ q_q }}status=following">跟进中 ({{ counts.get('following', 0) }})</a>
+    <a class="console-tab{% if status_filter == 'done' %} active{% endif %}" href="/messenger?{{ acct_q }}{{ q_q }}status=done">已完结 ({{ counts.get('done', 0) }})</a>
+    <a class="console-tab{% if mine_filter %} active{% endif %}" href="/messenger?{{ acct_q }}{{ q_q }}mine=1">只看我的 ({{ counts.mine }})</a>
+  </div>
+  <div class="console-list-links">
+    <a class="btn btn-sm" href="/messenger/accounts">主页设置</a>
+  </div>
+  <div class="console-rows">
+    {% if conversations %}
+    {% for c in conversations %}
+    {% set cname = c.customer_name or ('Messenger 客户 ' ~ c.psid[-4:]) %}
+    <a class="console-row{% if selected and selected[0] == c.account_id and selected[1] == c.psid %} active{% endif %}{% if c.unread %} unread{% endif %}"
+       href="/messenger/{{ c.account_id }}/{{ c.psid }}{% if status_filter or mine_filter or search_q or filter_account %}?{{ acct_q }}{{ q_q }}{% if status_filter %}status={{ status_filter }}{% elif mine_filter %}mine=1{% endif %}{% endif %}">
+      <span class="console-avatar" aria-hidden="true">{{ cname[:1] | upper }}</span>
+      <span class="console-row-main">
+        <span class="console-row-top">
+          <span class="console-row-name">{{ cname }}{% if c.has_note %} <span title="有内部备注">📝</span>{% endif %}</span>
+          <span class="console-row-time">{{ c.last_message.sent_at | shanghai('%m-%d %H:%M') if c.last_message.sent_at else (c.last_message.created_at | shanghai('%m-%d %H:%M')) }}</span>
+        </span>
+        <span class="console-row-snippet">{{ c.last_message.body_text }}</span>
+        <span class="console-row-meta">
+          <span class="console-dot console-dot-{{ c.status }}" title="{{ conversation_status_labels.get(c.status, c.status) }}"></span>
+          <span>{{ conversation_status_labels.get(c.status, c.status) }}</span>
+          {% if c.company %}<span>· {{ c.company.name }}</span>{% elif not c.person %}<span>· 未关联</span>{% endif %}
+          <span>· {{ (c.assigned_user.display_name or c.assigned_user.email) if c.assigned_user else '未指派' }}</span>
+          {% if c.waiting_label %}<span{% if c.waiting_overdue %} class="console-overdue"{% endif %}>· {{ c.waiting_label }}</span>{% endif %}
+          {% if not c.window_open %}<span>· 窗口已关</span>{% endif %}
+        </span>
+      </span>
+      {% if c.unread %}<span class="console-unread">{{ c.unread }}</span>{% endif %}
+    </a>
+    {% endfor %}
+    {% else %}
+    <p class="empty">{% if status_filter or mine_filter or search_q %}这个筛选下还没有对话。{% else %}还没有对话。客户在 Facebook 主页 Messenger 里发消息后，对话会出现在这里。{% endif %}</p>
+    {% endif %}
+  </div>
+  {% include "_pagination.html" %}
+</aside>

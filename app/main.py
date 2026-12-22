@@ -29,7 +29,12 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.api import dashboard as dashboard_api
 from app.config import settings as app_settings
 from app.database import SessionLocal
-from app.models import Message, WebChatMessage, WhatsappMessage
+from app.models import (
+    Message,
+    MessengerConversation,
+    WebChatMessage,
+    WhatsappMessage,
+)
 from app.models.mail import MessageDirection
 from app.rendering import templates
 from app.routers import (
@@ -44,6 +49,7 @@ from app.routers import (
     library,
     links,
     mail,
+    messenger,
     misc,
     opportunities,
     people,
@@ -82,6 +88,7 @@ PUBLIC_PATHS = {"/login", "/setup", "/health", "/robots.txt",
                  "/auth/google/ga4/callback", "/auth/google/gsc/callback",
                  "/api/sourcing/collect", "/api/collect/ping",
                  "/api/inquiries", "/api/whatsapp/webhook",
+                 "/api/messenger/webhook",
                  "/acquisition/unsubscribe"}
 PUBLIC_PREFIXES = ("/static", "/api/web-chat", "/track/open/")
 
@@ -156,6 +163,22 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 )
             except Exception:
                 request.state.web_chat_unread_total = 0
+            # Unread Messenger messages (sum of conversation unread
+            # counters), for the sidebar badge. Same best-effort
+            # pattern as the badges above.
+            try:
+                from sqlalchemy import func as _func
+
+                request.state.messenger_unread_total = (
+                    db.query(
+                        _func.coalesce(
+                            _func.sum(MessengerConversation.unread_count), 0
+                        )
+                    ).scalar()
+                    or 0
+                )
+            except Exception:
+                request.state.messenger_unread_total = 0
         finally:
             db.close()
         request.state.user = user
@@ -293,6 +316,7 @@ for module in (
     mail,
     web_chat,
     whatsapp,
+    messenger,
     acquisition,
     misc,
     workflows,

@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block title %}Messenger 主页设置 · {{ app_name }}{% endblock %}
+{% block page_title %}Messenger 主页设置{% endblock %}
+
+{% block content %}
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+{% if ok %}<p class="text-muted">{{ ok }}</p>{% endif %}
+
+<section class="card">
+  <div class="card-head"><h2>Webhook 接入信息</h2></div>
+  <p class="text-muted">在 Meta App Dashboard（应用 GNKER Messaging → Messenger → 设置）填回调地址和 Verify Token，并订阅主页的 <code>messages</code>、<code>messaging_postbacks</code>、<code>message_deliveries</code>、<code>message_reads</code>、<code>message_echoes</code> 字段：</p>
+  <table class="table">
+    <tbody>
+      <tr><td>回调 URL</td><td><code>{{ webhook_callback_url }}</code></td></tr>
+      <tr>
+        <td>Verify Token</td>
+        <td>
+          <code>{{ verify_token }}</code>
+          <form method="post" action="/messenger/accounts/verify-token/regenerate" style="display:inline">
+            <button class="btn btn-sm" type="submit" onclick="return confirm('换新后必须同步更新 Meta 后台的 Verify Token，否则 webhook 验证会失败。确定更换？')">换一个</button>
+          </form>
+          <div class="sub">把这个值原样填到 Meta 后台的 Verify Token 框里。</div>
+        </td>
+      </tr>
+      <tr><td>App Secret</td><td>{% if app_secret_configured %}已配置（与 WhatsApp 共用同一个应用密钥，验签用）{% else %}<span style="color:#b91c1c">未配置——未配置时 webhook 拒绝一切 POST，请先在 WhatsApp 号码设置页的「应用密钥」里填写</span>{% endif %}</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>已接入的主页</h2></div>
+  {% if accounts %}
+  <table class="table">
+    <thead><tr><th>主页</th><th>Page ID</th><th>访问令牌</th><th>上次测试</th><th></th></tr></thead>
+    <tbody>
+      {% for a in accounts %}
+      <tr>
+        <td>{{ a.page_name or "—" }}{% if not a.is_active %} <span class="badge">已停用</span>{% endif %}</td>
+        <td>{{ a.page_id }}</td>
+        <td>{% if a.token_masked %}已设置（尾号 {{ a.token_masked[-4:] }}）{% else %}<span style="color:#b91c1c">未设置</span>{% endif %}
+          {% if a.last_sync_error %}<div style="color:#b91c1c">{{ a.last_sync_error }}</div>{% endif %}
+        </td>
+        <td>{{ a.last_sync_at | shanghai('%Y-%m-%d %H:%M') if a.last_sync_at else "尚未测试" }}</td>
+        <td>
+          <form method="post" action="/messenger/accounts/{{ a.id }}/test" style="display:inline">
+            <button class="btn btn-sm" type="submit">测试连接</button>
+          </form>
+          <form method="post" action="/messenger/accounts/{{ a.id }}/token" style="margin-top: 6px">
+            <input type="text" name="page_name" placeholder="主页名称" value="{{ a.page_name }}" style="width: 140px">
+            <input type="password" name="access_token_value" placeholder="新 Page 令牌（留空保持不变）" autocomplete="off" style="width: 200px">
+            <button class="btn btn-sm" type="submit">保存</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有接入主页。在下面添加 Gnker 主页（ID 795310507175090）和它的 Page 访问令牌。</p>
+  {% endif %}
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>添加主页</h2></div>
+  <p class="text-muted">Page 访问令牌在 Meta App Dashboard（Messenger → 设置 → 访问令牌）里选主页后生成。令牌加密存储，页面只显示尾号。注意：正式对外收发还需要应用通过 <code>pages_messaging</code> 权限审核；审核前只有应用管理员/测试账号发的消息能进来。</p>
+  <form method="post" action="/messenger/accounts">
+    <div class="form-grid">
+      <div class="field">
+        <label>主页 ID（Page ID）</label>
+        <input type="text" name="page_id" placeholder="795310507175090" autocomplete="off" required>
+      </div>
+      <div class="field">
+        <label>主页名称</label>
+        <input type="text" name="page_name" placeholder="Gnker" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>Page 访问令牌</label>
+        <input type="password" name="access_token_value" placeholder="粘贴 Page 访问令牌" autocomplete="off" required>
+      </div>
+    </div>
+    <p><button class="btn btn-primary" type="submit">保存主页</button></p>
+  </form>
+</section>
+{% endblock %}

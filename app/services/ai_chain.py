@@ -349,6 +349,44 @@ def draft_whatsapp_reply(messages: list[dict], person_name: str = "") -> str:
     )
 
 
+def draft_messenger_reply(messages: list[dict], person_name: str = "") -> str:
+    """Draft a short English Messenger reply from the conversation.
+
+    Draft only — a human reviews and sends. Guardrails: never quote
+    prices and never claim certifications (CE/FCC/RoHS are per
+    customer request, no certificates on hand); partner factories,
+    not our own factory."""
+    convo = _conversation_text(messages)
+    if not convo.strip():
+        raise AIChainError("这个对话还没有消息，无法起草回复。")
+    company = _company_line()
+    who = f" (customer: {person_name.strip()})" if (person_name or "").strip() else ""
+    system = (
+        f"You are William from {company}, chatting with a customer on "
+        "Facebook Messenger. Write short, warm, professional replies "
+        "in English, suitable for Messenger — conversational, a few "
+        "sentences, not a formal email. Never quote prices or "
+        "discounts — offer to send a quotation by email instead. "
+        "Never claim CE/FCC/RoHS or other certifications. We work "
+        "with partner factories in Shenzhen; do not claim an own "
+        "factory. Do not invent specifications or commitments not "
+        "in the conversation."
+    )
+    user = (
+        f"Draft a reply to the customer{who} based on this Messenger "
+        "conversation. Reply in English, keep it short (a few "
+        "sentences), and write only the message text — no greeting "
+        f"header, no signature.\n\n{convo}"
+    )
+    return complete(
+        [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        max_tokens=250,
+    )
+
+
 def draft_template_wording(messages: list[dict], person_name: str = "") -> str:
     """Draft a WhatsApp template body from the conversation.
 

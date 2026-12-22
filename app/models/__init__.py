@@ -30,6 +30,12 @@ from app.models.whatsapp import (  # noqa: F401
     WhatsappTemplate,
     WhatsappWebhookEvent,
 )
+from app.models.messenger import (  # noqa: F401
+    MessengerAccount,
+    MessengerConversation,
+    MessengerMessage,
+    MessengerWebhookEvent,
+)
 from app.models.note import Note, NoteType  # noqa: F401
 from app.models.opportunity import Opportunity  # noqa: F401
 from app.models.person import Person  # noqa: F401
@@ -110,6 +116,10 @@ __all__ = [
     "WhatsappMessage",
     "WhatsappTemplate",
     "WhatsappWebhookEvent",
+    "MessengerAccount",
+    "MessengerConversation",
+    "MessengerMessage",
+    "MessengerWebhookEvent",
     "Document",
     "DocumentCategory",
     "DocumentFolder",
