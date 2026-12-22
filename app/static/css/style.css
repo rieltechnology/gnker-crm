@@ -990,3 +990,43 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
   .wa-conv-link { font-size: 16px; font-weight: 600; }
   .wa-conv-link::after { content: ""; position: absolute; inset: 0; }
 }
+
+/* ---- App shell (phones, owner redesign 2026-12-22) ----
+   Slim top bar (menu + title + voice toggle only), bottom tab bar,
+   pull-to-refresh indicator. Desktop untouched. */
+.tabbar, #pull-refresh { display: none; }
+@media (max-width: 900px) {
+  body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: contain; }
+  .topbar-right .sku-search, .topbar-right .text-muted { display: none; }
+  .topbar-right { flex: none; }
+  #voice-alerts-toggle { white-space: nowrap; font-size: 12px; padding: 6px 10px; min-height: 36px; }
+  .content { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .tabbar {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+    background: var(--surface); border-top: 1px solid var(--border);
+    padding-bottom: env(safe-area-inset-bottom);
+    box-shadow: 0 -4px 16px rgba(16, 24, 40, 0.08);
+  }
+  .tab-item {
+    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px;
+    padding: 8px 0 6px; font-size: 11px; color: var(--muted);
+    background: none; border: none; cursor: pointer; position: relative;
+    text-decoration: none; min-height: 52px; justify-content: center;
+  }
+  .tab-item.active { color: var(--accent); font-weight: 700; }
+  .tab-icon { font-size: 20px; line-height: 1; }
+  .tab-badge {
+    position: absolute; top: 4px; right: calc(50% - 22px);
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+    background: var(--danger); color: #fff; font-size: 11px; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  #pull-refresh {
+    display: block; position: fixed; top: -40px; left: 50%; margin-left: -52px;
+    width: 104px; text-align: center; z-index: 70;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 999px;
+    padding: 6px 0; font-size: 12px; color: var(--muted);
+    box-shadow: var(--shadow); transition: transform 0.15s ease;
+    pointer-events: none;
+  }
+}
