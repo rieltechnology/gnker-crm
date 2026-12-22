@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}WhatsApp 数据 · {{ app_name }}{% endblock %}
+{% block page_title %}WhatsApp 数据{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>今日（上海时区）</h2><a href="/whatsapp">会话列表 →</a></div>
+  <section class="kpi-row">
+    <div class="card kpi"><div class="kpi-label">入站消息</div><div class="kpi-value">{{ stats.today.inbound }}</div></div>
+    <div class="card kpi"><div class="kpi-label">出站消息</div><div class="kpi-value">{{ stats.today.outbound }}</div><div class="kpi-sub">人工 {{ stats.today.outbound_human }} · 自动 {{ stats.today.outbound_auto }}</div></div>
+    <div class="card kpi"><div class="kpi-label">新会话</div><div class="kpi-value">{{ stats.today.new_conversations }}</div></div>
+    <div class="card kpi"><div class="kpi-label">待回复</div><div class="kpi-value">{{ stats.conversations.pending }}</div><div class="kpi-sub">超 {{ stats.conversations.waiting_alert_hours }} 小时 {{ stats.conversations.pending_overdue }} · 未读 {{ stats.conversations.unread_total }}</div></div>
+  </section>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>会话状态</h2></div>
+  <p>待回复 {{ stats.conversations.pending }} · 跟进中 {{ stats.conversations.following }} · 已完结 {{ stats.conversations.done }} · 未读消息 {{ stats.conversations.unread_total }}</p>
+  <p>近 7 天首次响应（首条入站 → 首条回复，样本 {{ stats.first_response.sample_count }}）：中位 {{ stats.first_response.median_label }}，平均 {{ stats.first_response.average_label }}</p>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>近 7 天</h2><span class="card-hint">入站 {{ stats.last7.inbound }} · 出站 {{ stats.last7.outbound }}（人工 {{ stats.last7.outbound_human }} · 自动 {{ stats.last7.outbound_auto }}）· 新会话 {{ stats.last7.new_conversations }}</span></div>
+  <table class="table">
+    <thead><tr><th>日期</th><th>入站</th><th>出站</th><th>新会话</th></tr></thead>
+    <tbody>
+      {% for d in stats.daily %}
+      <tr><td>{{ d.date }}</td><td>{{ d.inbound }}</td><td>{{ d.outbound }}</td><td>{{ d.new_conversations }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>模板群发（本月，估算）</h2><a href="/whatsapp/broadcasts">模板群发 →</a></div>
+  <p>开关{% if stats.broadcast.enabled %}开{% else %}关{% endif %} · 月上限 ${{ "%.2f"|format(stats.broadcast.monthly_cap_usd) }} · 本月估算花费 ${{ "%.2f"|format(stats.broadcast.month_spend_usd) }} · 剩余额度 ${{ "%.2f"|format(stats.broadcast.cap_remaining_usd) }}</p>
+  <p>本月模板：已发送 {{ stats.broadcast.template_sent }} · 已送达 {{ stats.broadcast.template_delivered }} · 已读 {{ stats.broadcast.template_read }}</p>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>自动化（今日）</h2><a href="/whatsapp/automation">自动化 →</a></div>
+  <p>欢迎语 {{ stats.automation_today.welcome }} · 关键词 {{ stats.automation_today.keyword }} · AI {{ stats.automation_today.ai }} · 转人工 {{ stats.automation_today.handoff }}</p>
+</section>
+{% endblock %}

@@ -11,6 +11,17 @@
   <div class="card kpi"><div class="kpi-label">样品待问反馈</div><div class="kpi-value">{{ overview.sample_followups|length }}</div></div>
 </section>
 <section class="card">
+  <div class="card-head"><h2>WhatsApp</h2><a href="/whatsapp">会话列表 →</a></div>
+  <section class="kpi-row">
+    <div class="card kpi"><div class="kpi-label">今日入站</div><div class="kpi-value">{{ whatsapp.today.inbound }}</div></div>
+    <div class="card kpi"><div class="kpi-label">今日出站</div><div class="kpi-value">{{ whatsapp.today.outbound }}</div><div class="kpi-sub">人工 {{ whatsapp.today.outbound_human }} · 自动 {{ whatsapp.today.outbound_auto }}</div></div>
+    <div class="card kpi"><div class="kpi-label">待回复</div><div class="kpi-value">{{ whatsapp.conversations.pending }}</div><div class="kpi-sub">超 {{ whatsapp.conversations.waiting_alert_hours }} 小时 {{ whatsapp.conversations.pending_overdue }} · 未读 {{ whatsapp.conversations.unread_total }}</div></div>
+    <div class="card kpi"><div class="kpi-label">首次响应中位（7 天）</div><div class="kpi-value">{{ whatsapp.first_response.median_label }}</div><div class="kpi-sub">样本 {{ whatsapp.first_response.sample_count }}</div></div>
+    <div class="card kpi"><div class="kpi-label">本月群发估算花费</div><div class="kpi-value">${{ "%.2f"|format(whatsapp.broadcast.month_spend_usd) }}</div><div class="kpi-sub">月上限 ${{ "%.2f"|format(whatsapp.broadcast.monthly_cap_usd) }}</div></div>
+  </section>
+  <p class="card-hint">今日新会话 {{ whatsapp.today.new_conversations }} · 自动化今日：欢迎语 {{ whatsapp.automation_today.welcome }} / 关键词 {{ whatsapp.automation_today.keyword }} / AI {{ whatsapp.automation_today.ai }} / 转人工 {{ whatsapp.automation_today.handoff }} · <a href="/whatsapp/stats">全部数据 →</a></p>
+</section>
+<section class="card">
   <div class="card-head"><h2>一键生成跟进任务</h2><span class="card-hint">为停滞商机、到期报价、已送达样品生成任务（只建任务，不发任何消息）</span></div>
   <form method="post" action="/today/cadence"><button class="btn btn-primary" type="submit">生成跟进任务</button></form>
 </section>

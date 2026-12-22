@@ -9,7 +9,7 @@ from app.database import get_db
 from app.models import Company
 from app.rendering import templates
 from app.routers.common import page_ctx
-from app.services import workbench
+from app.services import whatsapp_stats, workbench
 
 router = APIRouter(tags=["workbench"])
 
@@ -22,6 +22,7 @@ def today_page(request: Request, db: Session = Depends(get_db), msg: str = ""):
         page_ctx(
             request, "today",
             overview=workbench.today_overview(db),
+            whatsapp=whatsapp_stats.whatsapp_stats(db),
             msg=msg,
         ),
     )

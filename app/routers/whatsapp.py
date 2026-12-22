@@ -43,7 +43,12 @@ from app.models.whatsapp import (
 )
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_list, whatsapp_url
-from app.services import whatsapp_api, whatsapp_automation, whatsapp_broadcast
+from app.services import (
+    whatsapp_api,
+    whatsapp_automation,
+    whatsapp_broadcast,
+    whatsapp_stats,
+)
 from app.services.whatsapp_pricing import RATE_CARD_DATE
 from app.services.auth import get_admin_user, get_current_user
 from app.services.image_store import uploads_dir
@@ -293,6 +298,22 @@ def _broadcast_settings_ctx(db: Session) -> dict:
         ),
         "rate_card_date": RATE_CARD_DATE,
     }
+
+
+@router.get("/whatsapp/stats")
+def stats_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    return templates.TemplateResponse(
+        request,
+        "whatsapp/stats.html",
+        page_ctx(
+            request, "whatsapp",
+            stats=whatsapp_stats.whatsapp_stats(db),
+        ),
+    )
 
 
 @router.get("/whatsapp/broadcasts")
