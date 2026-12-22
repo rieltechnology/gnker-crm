@@ -1,0 +1,57 @@
+{# Right pane: linked company/person, opportunities, recent mail, actions. #}
+<aside class="console-profile card">
+  <div class="console-profile-head">
+    <span class="console-avatar console-avatar-lg" aria-hidden="true">{{ ((profile_person.name if profile_person else contact_email) or '?')[:1] | upper }}</span>
+    <div class="console-chat-title">
+      <strong>{{ profile_person.name if profile_person else (contact_email or "未关联客户") }}</strong>
+      <span class="sub text-muted">{{ contact_email or "—" }}</span>
+    </div>
+  </div>
+  <dl class="console-kv">
+    {% if profile_company %}
+    <dt>公司</dt>
+    <dd><a href="/companies/{{ profile_company.id }}">{{ profile_company.name }}</a>{% if profile_company.country %} · {{ profile_company.country }}{% endif %}{% if profile_company.type %} · {{ profile_company.type }}{% endif %}{% if profile_company.source %} · 来源 {{ profile_company.source }}{% endif %}</dd>
+    {% else %}
+    <dt>公司</dt><dd>未关联</dd>
+    {% endif %}
+    {% if profile_person %}
+    <dt>联系人</dt>
+    <dd><a href="/people/{{ profile_person.id }}/edit">{{ profile_person.name }}</a>{% if profile_person.title %} · {{ profile_person.title }}{% endif %}{% if profile_person.email %}<br>{{ profile_person.email }}{% endif %}{% if profile_person.phone %}<br>{{ profile_person.phone }}{% endif %}</dd>
+    {% else %}
+    <dt>联系人</dt><dd>未关联</dd>
+    {% endif %}
+    <dt>邮箱账号</dt><dd>{{ account.email if account else "—" }}</dd>
+  </dl>
+  <div class="console-list-links">
+    <a class="btn btn-sm" href="/opportunities/new">＋ 新建商机</a>
+    <a class="btn btn-sm" href="/quotes/new">＋ 新建报价</a>
+    {% if profile_company %}<a class="btn btn-sm" href="/companies/{{ profile_company.id }}">打开公司档案</a>{% endif %}
+  </div>
+  <h3 class="console-profile-h">商机</h3>
+  {% if profile_opps %}
+  <ul class="console-opp-list">
+    {% for o in profile_opps %}
+    <li>
+      <a href="/opportunities/{{ o.id }}">{{ o.title }}</a>
+      <span class="badge badge-accent">{{ o.stage.value }}</span>
+      <span class="text-muted">{{ o.created_at | shanghai('%Y-%m-%d') if o.created_at else "" }}{% if o.source %} · {{ o.source }}{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="text-muted">{% if profile_company %}这家公司还没有商机。{% else %}关联公司后，这里显示商机阶段。{% endif %}</p>
+  {% endif %}
+  <h3 class="console-profile-h">最近往来邮件</h3>
+  {% if recent_mail %}
+  <ul class="console-recent">
+    {% for r in recent_mail %}
+    <li>
+      <a href="/mail/{{ r.id }}">{{ r.subject or "(无主题)" }}</a>
+      <span class="text-muted">· {{ "我方发出" if r.direction.value == 'outgoing' else r.sender }} · {{ r.received_at | shanghai if r.received_at else "—" }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="text-muted">和这个联系人还没有其他邮件。</p>
+  {% endif %}
+</aside>

@@ -1,0 +1,92 @@
+{# Center pane: selected message, headers/body/attachments, reply actions.
+   Reply/AI-draft keep the existing /mail/compose flow (send logic and
+   reply-from rule unchanged). #}
+{% set message = selected %}
+{% set acct_q = ('account_id=' ~ account.id ~ '&') if account else '' %}
+{% set q_q = ('q=' ~ q ~ '&') if q else '' %}
+{% set hw_q = 'hide_warmup=1&' if hide_warmup else '' %}
+<div class="console-chat-head">
+  <a class="btn btn-sm console-back" href="/mail?{{ acct_q }}{{ q_q }}{{ hw_q }}folder={{ folder }}">← 返回</a>
+  <div class="console-chat-title">
+    <strong id="mail-subject">{{ message.subject or "(无主题)" }}</strong>
+    <span class="sub text-muted">{{ message.sender }} → {{ message.recipients }}</span>
+  </div>
+  <button class="btn btn-sm console-profile-btn" id="console-profile-toggle" type="button">档案</button>
+</div>
+<p class="text-muted mail-head-meta">
+  发件人：{{ message.sender }}<br>
+  收件人：{{ message.recipients }}{% if message.cc %}<br>抄送：{{ message.cc }}{% endif %}<br>
+  时间：{{ message.received_at | shanghai('%Y-%m-%d %H:%M') if message.received_at else "—" }} · 账号：{{ account.email if account else "—" }} · 来信语言：<span class="badge badge-accent">{{ lang_name }}</span>
+  {% if message.company_id %} · 已关联公司 <a href="/companies/{{ message.company_id }}">查看</a>{% endif %}
+</p>
+{% if message.tracking_token %}
+<p class="mail-head-meta">打开记录（含客户端自动预取可能，不代表客户本人已读）：
+  {% if message.open_count %}已打开 {{ message.open_count }} 次{% if message.first_opened_at %} · 首次 {{ message.first_opened_at | shanghai('%Y-%m-%d %H:%M') }}{% endif %}{% if message.last_opened_at %} · 最近 {{ message.last_opened_at | shanghai('%Y-%m-%d %H:%M') }}{% endif %}
+  {% else %}未打开{% endif %}
+</p>
+{% endif %}
+{% if attachments %}
+<p class="mail-head-meta">附件：
+  {% for a in attachments %}
+  <span class="badge badge-accent">{{ a.filename }} ({{ a.size }} B)</span>
+  {% endfor %}
+  <span class="text-muted">（附件内容暂不下载，只记录了文件名和大小）</span>
+</p>
+{% endif %}
+<div class="console-thread mail-body-scroll" id="mail-original">
+  {% if message.body_html %}
+  <div class="mail-body-html">{{ message.body_html | safe }}</div>
+  {% elif message.body_text %}
+  <pre class="mail-body-text">{{ message.body_text }}</pre>
+  {% else %}
+  <p class="empty">这封邮件没有正文。</p>
+  {% endif %}
+  <section id="mail-translation" style="display:none">
+    <h3 class="console-profile-h">中文译文</h3>
+    <pre id="mail-translation-body" class="mail-body-text"></pre>
+    <p class="text-muted">AI 翻译，仅供阅读参考；型号、数量、链接以原文为准。</p>
+  </section>
+  {% if thread and thread | length > 1 %}
+  <h3 class="console-profile-h">同主题往来（{{ thread | length }} 封）</h3>
+  <ul class="console-recent">
+    {% for t in thread %}
+    <li{% if t.id == message.id %} class="mail-thread-current"{% endif %}>
+      <a href="/mail/{{ t.id }}?{{ acct_q }}{{ q_q }}{{ hw_q }}folder={{ folder }}">{{ t.subject or "(无主题)" }}</a>
+      <span class="text-muted">· {{ t.sender }} · {{ t.received_at | shanghai if t.received_at else "—" }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div>
+<div class="console-composer">
+  <div class="form-actions mail-actions">
+    <a class="btn btn-primary" href="/mail/compose?reply_to={{ message.id }}">回复</a>
+    {% if agnes_enabled %}
+    <a class="btn" href="/mail/compose?reply_to={{ message.id }}&ai=1">✨ AI 起草回复</a>
+    {% else %}
+    <button class="btn" type="button" disabled title="未配置 Agnes API Key">✨ AI 起草回复</button>
+    <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
+    {% endif %}
+    {% if agnes_enabled %}
+    <button class="btn" type="button" id="mail-translate-btn">{% if message.translated_body or message.translated_subject %}🌐 显示中文译文{% else %}🌐 翻译成中文{% endif %}</button>
+    {% else %}
+    <button class="btn" type="button" disabled title="未配置 AI Key">🌐 翻译成中文</button>
+    {% endif %}
+    {% if message.is_read %}
+    <form method="post" action="/mail/{{ message.id }}/read" style="display:inline">
+      <input type="hidden" name="read" value="0">
+      <button class="btn" type="submit">标为未读</button>
+    </form>
+    {% endif %}
+    {% if message.is_deleted %}
+    <form method="post" action="/mail/{{ message.id }}/restore" style="display:inline">
+      <button class="btn" type="submit">恢复到收件箱</button>
+    </form>
+    {% else %}
+    <form method="post" action="/mail/{{ message.id }}/delete" style="display:inline">
+      <button class="btn" type="submit" onclick="return confirm('移到垃圾箱？')">删除</button>
+    </form>
+    {% endif %}
+    <a class="btn" href="/mail?{{ acct_q }}{{ q_q }}{{ hw_q }}folder={{ folder }}">回邮件列表</a>
+  </div>
+</div>

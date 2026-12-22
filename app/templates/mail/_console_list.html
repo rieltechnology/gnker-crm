@@ -1,0 +1,82 @@
+{# Left pane: account filter, search, folder tabs, message rows. #}
+<aside class="console-list card">
+  <form class="console-list-tools" method="get" action="/mail">
+    <select name="account_id" onchange="this.form.submit()" aria-label="邮箱账号">
+      {% for a in accounts %}
+      <option value="{{ a.id }}" {% if account and a.id == account.id %}selected{% endif %}>{{ a.email }}</option>
+      {% endfor %}
+    </select>
+    <input type="search" name="q" value="{{ q }}" placeholder="搜索主题 / 发件人…" aria-label="搜索邮件">
+    <input type="hidden" name="folder" value="{{ folder }}">
+    {% if hide_warmup %}<input type="hidden" name="hide_warmup" value="1">{% endif %}
+  </form>
+  {% set acct_q = ('account_id=' ~ account.id ~ '&') if account else '' %}
+  {% set q_q = ('q=' ~ q ~ '&') if q else '' %}
+  {% set hw_q = 'hide_warmup=1&' if hide_warmup else '' %}
+  <div class="console-tabs">
+    {% for f, label in folders %}
+    <a class="console-tab{% if folder == f %} active{% endif %}" href="/mail?{{ acct_q }}{{ q_q }}{{ hw_q }}folder={{ f }}">{{ label }}{% if counts.get(f) %} ({{ counts[f].total }}){% endif %}{% if counts.get(f) and counts[f].unread %} <span class="unread-pill">{{ counts[f].unread }} 封未读</span>{% endif %}</a>
+    {% endfor %}
+  </div>
+  <div class="console-list-links">
+    <a class="btn btn-primary btn-sm" href="/mail/compose{% if account %}?account_id={{ account.id }}{% endif %}">＋ 写邮件</a>
+    {% if account %}
+    <form method="post" action="/mail/accounts/{{ account.id }}/sync" style="display:inline">
+      <button class="btn btn-sm" type="submit">立即同步</button>
+    </form>
+    {% if total_unread %}
+    <form method="post" action="/mail/accounts/{{ account.id }}/read-all" style="display:inline">
+      <input type="hidden" name="folder" value="{{ folder }}">
+      <button class="btn btn-sm" type="submit">全部标为已读 ({{ total_unread }})</button>
+    </form>
+    {% endif %}
+    {% endif %}
+    <form method="post" action="/mail/tracking-toggle" style="display:inline">
+      <button class="btn btn-sm" type="submit" title="打开记录（含客户端自动预取可能）">邮件打开追踪：{{ "开" if tracking_enabled else "关" }}</button>
+    </form>
+    <a class="btn btn-sm" href="/mail/accounts">邮箱设置</a>
+    {% if warmup_total %}
+    {% if hide_warmup %}
+    <a class="btn btn-sm" href="/mail?{{ acct_q }}{{ q_q }}folder={{ folder }}">显示预热邮件 ({{ warmup_total }})</a>
+    {% else %}
+    <a class="btn btn-sm" href="/mail?{{ acct_q }}{{ q_q }}folder={{ folder }}&hide_warmup=1">隐藏预热邮件 ({{ warmup_total }}{% if warmup_unread %}，未读 {{ warmup_unread }}{% endif %})</a>
+    {% endif %}
+    {% endif %}
+  </div>
+  {% if account %}
+  <p class="text-muted mail-sync-line">
+    {% if account.last_sync_at %}上次同步 {{ account.last_sync_at | shanghai }}{% else %}尚未同步{% endif %}
+    {% if account.last_sync_error %} · <span style="color:#b91c1c">同步出错：{{ account.last_sync_error }}</span>{% endif %}
+  </p>
+  {% endif %}
+  <div class="console-rows">
+    {% if messages %}
+    {% for m in messages %}
+    {% set who = m.sender if m.direction.value == 'incoming' else m.recipients %}
+    <a class="console-row{% if selected and selected.id == m.id %} active{% endif %}{% if not m.is_read %} unread row-unread{% endif %}"
+       href="/mail/{{ m.id }}?{{ acct_q }}{{ q_q }}{{ hw_q }}folder={{ folder }}">
+      <span class="console-avatar" aria-hidden="true">{{ (who or '?')[:1] | upper }}</span>
+      <span class="console-row-main">
+        <span class="console-row-top">
+          <span class="console-row-name">{{ who or "—" }}</span>
+          <span class="console-row-time">{{ m.received_at | shanghai if m.received_at else "—" }}</span>
+        </span>
+        <span class="console-row-snippet mail-row-subject">{{ m.subject or "(无主题)" }}{% if thread_counts.get(m.thread_id, 0) > 1 %} <span class="badge" title="同主题往来">同主题 {{ thread_counts[m.thread_id] }} 封</span>{% endif %}</span>
+        {% if snippets.get(m.id) %}<span class="console-row-snippet">{{ snippets[m.id] }}</span>{% endif %}
+        <span class="console-row-meta">
+          {% if not m.is_read %}<span class="badge badge-unread">未读</span>{% endif %}
+          {% if m.id in warmup_ids %}<span class="badge" title="预热邮件（e-warmup 池）">预热</span>{% endif %}
+          {% if lang_names.get(m.id) %}<span class="badge badge-accent">{{ lang_names[m.id] }}</span>{% endif %}
+          {% if account %}<span class="badge" title="邮箱账号">{{ account.email }}</span>{% endif %}
+          {% if m.tracking_token %}{% if m.open_count %}<span class="badge badge-accent" title="打开记录（含客户端自动预取可能）{% if m.last_opened_at %}，最近 {{ m.last_opened_at | shanghai('%m-%d %H:%M') }}{% endif %}">已打开 {{ m.open_count }} 次</span>{% else %}<span class="badge" title="打开记录（含客户端自动预取可能）">未打开</span>{% endif %}{% endif %}
+        </span>
+      </span>
+      {% if not m.is_read %}<span class="console-unread">1</span>{% endif %}
+    </a>
+    {% endfor %}
+    {% else %}
+    <p class="empty">{% if hide_warmup and warmup_total %}这个文件夹里只有预热邮件（{{ warmup_total }} 封，已隐藏）。{% else %}这个文件夹是空的。{% if folder == 'INBOX' %}同步后新邮件会出现在这里。{% endif %}{% endif %}</p>
+    {% endif %}
+  </div>
+  {% include "_pagination.html" %}
+</aside>

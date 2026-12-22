@@ -86,20 +86,30 @@
         <button class="nav-toggle" id="nav-toggle" type="button" aria-label="打开菜单">☰</button>
         <div class="topbar-title">{% block page_title %}流水线总览{% endblock %}</div>
         <div class="topbar-right">
-          <form class="sku-search" action="/search" method="get" title="全局搜索：客户、联系人、商机、报价、样品、邮件">
+          <form class="sku-search topbar-search" action="/search" method="get" title="全局搜索：客户、联系人、商机、报价、样品、邮件">
             <input type="text" name="q" placeholder="全局搜索…" aria-label="全局搜索">
             <button type="submit">搜索</button>
           </form>
-          <form class="sku-search" action="/sourcing/quick" method="get" title="输入 SKU，直接找到采购链接">
-            <input type="text" name="sku" placeholder="SKU 快查…" aria-label="SKU 快查">
-            <button type="submit">查采购链接</button>
-          </form>
-          <a class="btn btn-sm topbar-site-btn" href="https://www.gnker.com/" target="_blank" rel="noopener">打开 gnker.com 官网</a>
-          <button class="btn btn-sm" id="voice-alerts-toggle" type="button" aria-pressed="true" title="新聊天/新邮件语音播报；浏览器限制，首次点击页面后才有声">语音提醒：开</button>
-          <span class="text-muted" style="font-size:12px">点击页面后生效</span>
-          <span class="topbar-company">{{ company_name }}</span>
+          <details class="topbar-menu topbar-tools">
+            <summary class="btn btn-sm" title="SKU 快查、官网">工具 ▾</summary>
+            <div class="topbar-menu-panel">
+              <form class="sku-search" action="/sourcing/quick" method="get" title="输入 SKU，直接找到采购链接">
+                <input type="text" name="sku" placeholder="SKU 快查…" aria-label="SKU 快查">
+                <button type="submit">查采购链接</button>
+              </form>
+              <a class="topbar-menu-link topbar-site-btn" href="https://www.gnker.com/" target="_blank" rel="noopener">打开 gnker.com 官网</a>
+            </div>
+          </details>
+          <button class="btn btn-sm" id="voice-alerts-toggle" type="button" aria-pressed="true" title="新聊天/新邮件语音播报；浏览器限制，点击页面后生效">语音提醒：开</button>
           {% if current_user %}
-          <span class="topbar-user">{{ current_user.display_name or current_user.email }} · <a href="/account/password">修改密码</a> · <a href="/logout">退出</a></span>
+          <details class="topbar-menu topbar-user-group">
+            <summary class="btn btn-sm" title="{{ company_name }}"><span class="topbar-company">{{ company_name }}</span> · {{ current_user.display_name or current_user.email }} ▾</summary>
+            <div class="topbar-menu-panel">
+              <span class="topbar-user">{{ current_user.display_name or current_user.email }}</span>
+              <a class="topbar-menu-link" href="/account/password">修改密码</a>
+              <a class="topbar-menu-link" href="/logout">退出</a>
+            </div>
+          </details>
           {% endif %}
         </div>
       </header>

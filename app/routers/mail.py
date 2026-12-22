@@ -8,10 +8,12 @@ database (see app/services/crypto.py) and never leave the server.
 import hashlib
 import hmac
 import json
+import re
 import secrets
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -22,6 +24,7 @@ from app.models import (
     Message,
     MessageDirection,
     Opportunity,
+    Person,
     Quote,
     Company,
 )
@@ -130,21 +133,47 @@ def _ensure_language(db: Session, message: Message) -> str:
     return message.detected_language
 
 
-# ---- Inbox ----
+# ---- Inbox (three-pane console, mail batch 2026-12-22) ----
+# /mail and /mail/{id} render the same console: left list, center
+# selected message, right customer profile (mirrors the WhatsApp
+# console). Send logic and the reply-from rule are untouched — reply
+# still goes through /mail/compose exactly as before.
 
-@router.get("/mail")
-def inbox_page(
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+
+
+def _contact_email(message: Message) -> str:
+    raw = (
+        message.sender
+        if message.direction == MessageDirection.INCOMING
+        else message.recipients
+    ) or ""
+    m = _EMAIL_RE.search(raw)
+    return m.group(0).lower() if m else ""
+
+
+def _snippet(message: Message) -> str:
+    text = message.body_text or ""
+    if not text and message.body_html:
+        text = re.sub(r"<[^>]+>", " ", message.body_html)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:90]
+
+
+def _mail_console_ctx(
+    db: Session,
     request: Request,
     account_id: int | None = None,
     folder: str = "INBOX",
     q: str = "",
     hide_warmup: int = 0,
-    db: Session = Depends(get_db),
-    user=Depends(get_current_user),
-):
+    selected: Message | None = None,
+) -> dict:
     accounts = db.query(MailAccount).order_by(MailAccount.id.asc()).all()
     account = None
-    if account_id:
+    if selected is not None:
+        account = db.get(MailAccount, selected.account_id)
+    if account is None and account_id:
         account = db.get(MailAccount, account_id)
     if account is None and accounts:
         # Default to the account named by MAIL_DEFAULT_FROM, else sales@
@@ -204,27 +233,142 @@ def inbox_page(
         for m in messages
         if m.direction == MessageDirection.INCOMING
     }
+    # Thread sizes for the rows on this page (same account, not deleted).
+    thread_counts = {}
+    thread_ids = {m.thread_id for m in messages if m.thread_id}
+    if account is not None and thread_ids:
+        rows = (
+            db.query(Message.thread_id, func.count(Message.id))
+            .filter(
+                Message.account_id == account.id,
+                Message.thread_id.in_(thread_ids),
+                Message.is_deleted == False,  # noqa: E712
+            )
+            .group_by(Message.thread_id)
+            .all()
+        )
+        thread_counts = {tid: n for tid, n in rows}
+    ctx = dict(
+        accounts=accounts,
+        account=account,
+        folder=folder,
+        folders=FOLDERS,
+        counts=counts,
+        total_unread=total_unread,
+        messages=messages,
+        pagination=pagination,
+        q=q or "",
+        hide_warmup=bool(hide_warmup),
+        warmup_total=warmup_total,
+        warmup_unread=warmup_unread,
+        warmup_ids=page_warmup_ids,
+        lang_names=lang_names,
+        snippets={m.id: _snippet(m) for m in messages},
+        thread_counts=thread_counts,
+        tracking_enabled=mail_tracking.tracking_enabled(db),
+        selected=selected,
+        message=selected,
+        thread=[],
+        attachments=[],
+        lang_name="",
+        contact_email="",
+        profile_company=None,
+        profile_person=None,
+        profile_opps=[],
+        recent_mail=[],
+    )
+    if selected is not None:
+        if selected.thread_id:
+            ctx["thread"] = (
+                db.query(Message)
+                .filter(
+                    Message.account_id == selected.account_id,
+                    Message.thread_id == selected.thread_id,
+                    Message.is_deleted == False,  # noqa: E712
+                )
+                .order_by(
+                    Message.received_at.asc().nulls_last(), Message.id.asc()
+                )
+                .all()
+            )
+        lang_code = _ensure_language(db, selected)
+        ctx["lang_name"] = language_name(
+            "" if lang_code == "unknown" else lang_code
+        )
+        try:
+            ctx["attachments"] = json.loads(selected.attachments_json or "[]")
+        except ValueError:
+            ctx["attachments"] = []
+        contact_email = _contact_email(selected)
+        ctx["contact_email"] = contact_email
+        person = (
+            db.get(Person, selected.person_id) if selected.person_id else None
+        )
+        if person is None and contact_email:
+            person = (
+                db.query(Person)
+                .filter(func.lower(Person.email) == contact_email)
+                .first()
+            )
+        company = (
+            db.get(Company, selected.company_id)
+            if selected.company_id
+            else None
+        )
+        if company is None and person is not None:
+            company = db.get(Company, person.company_id)
+        ctx["profile_person"] = person
+        ctx["profile_company"] = company
+        if company is not None:
+            ctx["profile_opps"] = (
+                db.query(Opportunity)
+                .filter(Opportunity.company_id == company.id)
+                .order_by(Opportunity.id.desc())
+                .limit(5)
+                .all()
+            )
+        # Recent mail with this contact (any account), newest first.
+        conds = []
+        if contact_email:
+            like = f"%{contact_email}%"
+            conds.append(Message.sender.ilike(like))
+            conds.append(Message.recipients.ilike(like))
+        if person is not None:
+            conds.append(Message.person_id == person.id)
+        if conds:
+            ctx["recent_mail"] = (
+                db.query(Message)
+                .filter(
+                    or_(*conds),
+                    Message.id != selected.id,
+                    Message.is_deleted == False,  # noqa: E712
+                )
+                .order_by(
+                    Message.received_at.desc().nulls_last(), Message.id.desc()
+                )
+                .limit(5)
+                .all()
+            )
+    return ctx
+
+
+@router.get("/mail")
+def inbox_page(
+    request: Request,
+    account_id: int | None = None,
+    folder: str = "INBOX",
+    q: str = "",
+    hide_warmup: int = 0,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
     return templates.TemplateResponse(
         request,
-        "mail/inbox.html",
+        "mail/console.html",
         page_ctx(
             request,
             "mail",
-            accounts=accounts,
-            account=account,
-            folder=folder,
-            folders=FOLDERS,
-            counts=counts,
-            total_unread=total_unread,
-            messages=messages,
-            pagination=pagination,
-            q=q or "",
-            hide_warmup=bool(hide_warmup),
-            warmup_total=warmup_total,
-            warmup_unread=warmup_unread,
-            warmup_ids=page_warmup_ids,
-            lang_names=lang_names,
-            tracking_enabled=mail_tracking.tracking_enabled(db),
+            **_mail_console_ctx(db, request, account_id, folder, q, hide_warmup),
         ),
     )
 
@@ -699,6 +843,10 @@ def send_page(
 def detail_page(
     request: Request,
     message_id: int,
+    account_id: int | None = None,
+    folder: str = "",
+    q: str = "",
+    hide_warmup: int = 0,
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -711,38 +859,17 @@ def detail_page(
     if not message.is_read and message.direction == MessageDirection.INCOMING:
         mark_message_read(db, account, message, True)
         db.refresh(message)
-    thread = []
-    if message.thread_id:
-        thread = (
-            db.query(Message)
-            .filter(
-                Message.account_id == message.account_id,
-                Message.thread_id == message.thread_id,
-                Message.is_deleted == False,  # noqa: E712
-            )
-            .order_by(Message.received_at.asc().nulls_last(), Message.id.asc())
-            .all()
-        )
-    from app.services.language import language_name
-
-    lang_code = _ensure_language(db, message)
-    attachments = []
-    try:
-        attachments = json.loads(message.attachments_json or "[]")
-    except ValueError:
-        attachments = []
+    if folder not in [f for f, _ in FOLDERS]:
+        folder = "Trash" if message.is_deleted else (message.folder or "INBOX")
     return templates.TemplateResponse(
         request,
-        "mail/detail.html",
+        "mail/console.html",
         page_ctx(
             request,
             "mail",
-            message=message,
-            account=account,
-            thread=thread,
-            attachments=attachments,
-            lang_name=language_name(
-                "" if lang_code == "unknown" else lang_code
+            **_mail_console_ctx(
+                db, request, account_id, folder, q, hide_warmup,
+                selected=message,
             ),
         ),
     )

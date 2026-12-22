@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+
+{% block title %}{% if selected %}{{ selected.subject or "(无主题)" }} · {% endif %}邮件 · {{ app_name }}{% endblock %}
+{% block page_title %}邮件{% endblock %}
+
+{% block content %}
+{% if not accounts %}
+<section class="card">
+  <p>还没有连接任何邮箱。先去<a href="/mail/accounts">邮箱设置</a>连接 Gmail 或 IMAP 账号，同步后邮件会出现在这里。</p>
+  <p><a class="btn btn-primary" href="/mail/accounts">去连接邮箱</a></p>
+</section>
+{% else %}
+<div class="console{% if selected %} console--selected{% endif %}" id="mail-console">
+  {% include "mail/_console_list.html" %}
+  <section class="console-chat card">
+    {% if selected %}
+    {% include "mail/_console_message.html" %}
+    {% else %}
+    <div class="console-empty">
+      <p class="console-empty-title">选择左侧邮件查看</p>
+      <p class="text-muted">点开一封邮件，右边会显示客户档案、商机阶段和最近往来，回复不用切页面找人。</p>
+      <p><a class="btn btn-primary" href="/mail/compose{% if account %}?account_id={{ account.id }}{% endif %}">＋ 写邮件</a></p>
+    </div>
+    {% endif %}
+  </section>
+  {% if selected %}
+  {% include "mail/_console_profile.html" %}
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if selected %}
+<script src="{{ static_url('js/agnes.js') }}"></script>
+<script>
+(function () {
+  // Mobile profile sheet toggle (档案 button in the message header).
+  var toggle = document.getElementById("console-profile-toggle");
+  var root = document.getElementById("mail-console");
+  if (toggle && root) {
+    toggle.addEventListener("click", function () {
+      root.classList.toggle("console--profile-open");
+    });
+  }
+  var btn = document.getElementById("mail-translate-btn");
+  if (!btn) return;
+  var subjectEl = document.getElementById("mail-subject");
+  var originalSubject = subjectEl.textContent;
+  var box = document.getElementById("mail-translation");
+  var bodyEl = document.getElementById("mail-translation-body");
+  var loaded = false;
+  var showing = false;
+  function show(data) {
+    if (data.subject) subjectEl.textContent = data.subject;
+    bodyEl.textContent = data.draft || "";
+    box.style.display = "";
+    showing = true;
+    btn.textContent = "🌐 显示原文";
+  }
+  btn.addEventListener("click", function () {
+    if (loaded) {
+      if (showing) {
+        subjectEl.textContent = originalSubject;
+        box.style.display = "none";
+        showing = false;
+        btn.textContent = "🌐 显示中文译文";
+      } else {
+        box.style.display = "";
+        showing = true;
+        btn.textContent = "🌐 显示原文";
+      }
+      return;
+    }
+    window.Agnes.setBusy(btn, true);
+    btn.textContent = "翻译中…";
+    window.Agnes.post("/api/ai/mail-translate", { message_id: {{ selected.id }} })
+      .then(function (data) {
+        loaded = true;
+        show(data);
+      })
+      .catch(function (err) {
+        alert(err.message || "翻译失败，请稍后重试。原文不受影响。");
+        btn.textContent = "🌐 翻译成中文";
+      })
+      .finally(function () { btn.disabled = false; });
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}
