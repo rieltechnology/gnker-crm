@@ -1339,3 +1339,47 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
   .topbar-tools, .topbar-user-group { display: none; }
   .mail-actions .btn { flex: 1 1 auto; text-align: center; justify-content: center; }
 }
+
+/* Shared profile rail (WhatsApp / mail / Messenger right pane). */
+.rail-stepper { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rail-step {
+  padding: 5px 12px; border-radius: 999px; font-size: 13px;
+  background: var(--surface-muted); color: var(--muted); white-space: nowrap;
+}
+.rail-step-done { background: var(--accent); color: #fff; font-weight: 600; }
+.rail-step-arrow { color: var(--muted); font-size: 12px; }
+.rail-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rail-tag {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 6px 4px 10px; border-radius: 999px; font-size: 13px;
+  background: var(--accent-soft); color: var(--text);
+}
+.rail-tag-del { display: inline-flex; margin: 0; }
+.rail-tag-del button {
+  border: none; background: none; cursor: pointer; color: var(--muted);
+  font-size: 15px; line-height: 1; padding: 2px 4px; min-height: 24px;
+}
+.rail-inline-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rail-inline-form input[type="text"] {
+  flex: 1; min-width: 120px; padding: 8px 10px; font-size: 14px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-muted); min-height: 40px;
+}
+.rail-inline-form input[type="date"] {
+  padding: 8px; font-size: 14px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--surface-muted); min-height: 40px;
+}
+.rail-details { border-top: 1px solid var(--border); padding-top: 8px; }
+.rail-details summary {
+  cursor: pointer; font-weight: 700; font-size: 14px; padding: 4px 0;
+  min-height: 32px;
+}
+.rail-details > *:not(summary) { margin-top: 8px; }
+.rail-sub-h { font-weight: 600; margin-top: 10px; }
+.rail-timeline li { border-left: 2px solid var(--border); padding-left: 10px; }
+@media (max-width: 900px) {
+  .rail-inline-form input[type="text"],
+  .rail-inline-form input[type="date"] { font-size: 16px; min-height: 44px; }
+  .rail-tag-del button { min-height: 32px; min-width: 32px; }
+  .rail-details summary { min-height: 44px; display: flex; align-items: center; }
+}

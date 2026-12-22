@@ -1,0 +1,147 @@
+{# Shared rich profile rail: stage / tags / value / history / timeline /
+   similar customers / next actions. Data from
+   app/services/profile_rail.py (profile_rail dict + rail_next path).
+   Channel identity head + management card stay in each console. #}
+{% if profile_rail %}
+{% set rail = profile_rail %}
+
+<dl class="console-kv">
+  <dt>公司</dt>
+  <dd>{% if rail.company %}<a href="/companies/{{ rail.company.id }}">{{ rail.company.name }}</a>{% if rail.company.country %} · {{ rail.company.country }}{% endif %}{% if rail.company.type %} · {{ rail.company.type }}{% endif %}{% if rail.company.source %} · 来源 {{ rail.company.source }}{% endif %}{% else %}未关联{% endif %}</dd>
+  <dt>联系人</dt>
+  <dd>{% if rail.person %}<a href="/people/{{ rail.person.id }}/edit">{{ rail.person.name }}</a>{% if rail.person.title %} · {{ rail.person.title }}{% endif %}{% if rail.person.email %}<div class="sub">{{ rail.person.email }}</div>{% endif %}{% if rail.person.phone %}<div class="sub">{{ rail.person.phone }}</div>{% endif %}{% else %}未关联{% endif %}</dd>
+  {% if rail.local_time %}
+  <dt>客户当地时间</dt>
+  <dd>{{ rail.local_time.time }} <span class="sub">（{{ rail.local_time.basis }}）</span></dd>
+  {% endif %}
+</dl>
+
+<h3 class="console-profile-h">客户阶段</h3>
+{% if rail.stage %}
+<div class="rail-stepper" aria-label="客户阶段">
+  {% for s in rail.stage.steps %}
+  <span class="rail-step{% if s.done %} rail-step-done{% endif %}">{{ s.label }}</span>{% if not loop.last %}<span class="rail-step-arrow">→</span>{% endif %}
+  {% endfor %}
+</div>
+<div class="sub">当前：<span class="badge badge-accent">{{ rail.stage.stage_label }}</span>{% if rail.stage.days_in_stage is not none %} · 已停留约 {{ rail.stage.days_in_stage }} 天（估算）{% endif %}</div>
+{% else %}
+<p class="text-muted">暂无商机，阶段待定。</p>
+{% endif %}
+{% if rail.opportunities %}
+<ul class="console-opp-list">
+  {% for o in rail.opportunities %}
+  <li>
+    <a href="/opportunities/{{ o.id }}">{{ o.title }}</a>
+    <span class="badge badge-accent">{{ o.stage.value }}</span>
+    <div class="sub">{{ o.updated_at | shanghai('%Y-%m-%d') }}{% if o.source %} · {{ o.source }}{% endif %}{% if o.amount is not none %} · {{ money(o.amount, o.currency) }}{% endif %}</div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+<h3 class="console-profile-h">标签</h3>
+<div class="rail-tags">
+  {% for t in rail.tags %}
+  <span class="rail-tag">{{ t.name }}
+    <form method="post" action="/profile-rail/tags/{{ t.id }}/delete" class="rail-tag-del">
+      <input type="hidden" name="next" value="{{ rail_next }}">
+      <button type="submit" aria-label="删除标签 {{ t.name }}" title="删除标签">×</button>
+    </form>
+  </span>
+  {% else %}
+  <span class="text-muted">暂无标签</span>
+  {% endfor %}
+</div>
+<form method="post" action="/profile-rail/tags" class="rail-inline-form">
+  <input type="hidden" name="company_id" value="{{ rail.company.id if rail.company else '' }}">
+  <input type="hidden" name="person_id" value="{{ rail.person.id if rail.person else '' }}">
+  <input type="hidden" name="next" value="{{ rail_next }}">
+  <input type="text" name="name" maxlength="50" placeholder="加标签，如：德国 / K400 / 高意向" required>
+  <button class="btn btn-sm" type="submit">添加</button>
+</form>
+
+<h3 class="console-profile-h">客户价值与时机</h3>
+<dl class="console-kv">
+  <dt>累计成交</dt>
+  <dd>{% if rail.won_by_currency %}{% for cur, amt in rail.won_by_currency.items() %}{{ money(amt, cur) }}{% if not loop.last %} · {% endif %}{% endfor %}{% else %}暂无成交{% endif %}</dd>
+  <dt>最近联系</dt>
+  <dd>{% if rail.last_contact %}{{ rail.last_contact | shanghai('%Y-%m-%d %H:%M') }}{% else %}暂无记录{% endif %}</dd>
+  <dt>上次报价</dt>
+  <dd>{% if rail.last_quote %}{{ rail.last_quote.created_at | shanghai('%Y-%m-%d') }}{% if rail.last_quote_days is not none %} · {{ rail.last_quote_days }} 天前{% endif %}{% else %}暂无报价{% endif %}</dd>
+  <dt>平均响应</dt>
+  <dd>{% if rail.avg_response_minutes is not none %}约 {{ rail.avg_response_minutes }} 分钟（估算）{% else %}暂无数据{% endif %}</dd>
+</dl>
+
+<details class="rail-details" open>
+  <summary>报价 / PI / 样品历史</summary>
+  <div class="sub rail-sub-h">报价</div>
+  {% if rail.quotes %}
+  <ul class="console-recent">
+    {% for q in rail.quotes %}
+    <li><a href="/quotes/{{ q.id }}">{{ q.quote_number }}</a>{% if q.amount is not none %} · {{ money(q.amount, q.currency) }}{% endif %} <span class="sub">{{ q.created_at | shanghai('%Y-%m-%d') }}{% if q.valid_until %} · 有效至 {{ q.valid_until }}{% endif %}</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="text-muted">暂无报价</p>{% endif %}
+  <div class="sub rail-sub-h">PI</div>
+  {% if rail.pis %}
+  <ul class="console-recent">
+    {% for pi in rail.pis %}
+    <li>{{ pi.pi_number }} <span class="sub">{{ pi.created_at | shanghai('%Y-%m-%d') }}</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="text-muted">暂无 PI</p>{% endif %}
+  <div class="sub rail-sub-h">样品</div>
+  {% if rail.samples %}
+  <ul class="console-recent">
+    {% for s in rail.samples %}
+    <li>{{ s.product_name }} × {{ s.quantity }} <span class="sub">{% if s.shipped_date %}已寄 {{ s.shipped_date }}{% elif s.delivered_date %}已达 {{ s.delivered_date }}{% else %}{{ s.created_at | shanghai('%Y-%m-%d') }}{% endif %}{% if s.tracking_number %} · {{ s.tracking_number }}{% endif %}</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="text-muted">暂无样品</p>{% endif %}
+</details>
+
+<details class="rail-details" open>
+  <summary>跨渠道时间线</summary>
+  {% if rail.timeline %}
+  <ul class="console-recent rail-timeline">
+    {% for e in rail.timeline %}
+    <li>
+      <span class="sub">{{ e.icon }} {{ e.channel }}{% if e.who %} · {{ e.who }}{% endif %} · {{ e.at | shanghai('%m-%d %H:%M') }}</span>
+      <div>{% if e.url %}<a href="{{ e.url }}">{{ e.text or "（无内容）" }}</a>{% else %}{{ e.text }}{% endif %}</div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="text-muted">暂无沟通记录</p>{% endif %}
+</details>
+
+<details class="rail-details" open>
+  <summary>类似客户</summary>
+  {% if rail.similar %}
+  <ul class="console-recent">
+    {% for s in rail.similar %}
+    <li><a href="/companies/{{ s.company.id }}">{{ s.company.name }}</a>
+      <span class="badge">{{ s.stage_label }}</span>
+      <div class="sub">{{ s.trait }}{% if s.company.country %} · {{ s.company.country }}{% endif %}</div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="text-muted">暂无类似客户</p>{% endif %}
+</details>
+
+<h3 class="console-profile-h">下一步动作</h3>
+{% if rail.tasks %}
+<ul class="console-recent">
+  {% for row in rail.tasks %}
+  <li>{% if row.overdue %}<span class="badge badge-danger">超期</span> {% endif %}{{ row.task.title }}{% if row.task.due_date %} <span class="sub">{{ row.task.due_date }}</span>{% endif %}</li>
+  {% endfor %}
+</ul>
+{% else %}<p class="text-muted">暂无待跟进事项</p>{% endif %}
+<form method="post" action="/profile-rail/tasks" class="rail-inline-form">
+  <input type="hidden" name="company_id" value="{{ rail.company.id if rail.company else '' }}">
+  <input type="hidden" name="person_id" value="{{ rail.person.id if rail.person else '' }}">
+  <input type="hidden" name="next" value="{{ rail_next }}">
+  <input type="text" name="title" maxlength="255" placeholder="加跟进，如：周二问数量确认" required>
+  <input type="date" name="due_date" aria-label="截止日期">
+  <button class="btn btn-sm" type="submit">添加</button>
+</form>
+{% endif %}

@@ -152,7 +152,7 @@ def test_console_selected_chat_and_profile(client):
     assert "K400 OEM 500pcs" in resp.text
     assert "报价已发" in resp.text
     assert "+49" in resp.text
-    assert "最近沟通" in resp.text
+    assert "跨渠道时间线" in resp.text  # profile rail replaces 最近沟通
     # Management card moved into profile: status/assign/note forms.
     assert f"/whatsapp/{account.id}/{WA_ID}/status" in resp.text
     assert f"/whatsapp/{account.id}/{WA_ID}/assign" in resp.text

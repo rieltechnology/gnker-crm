@@ -30,6 +30,7 @@ from app.models.messenger import (
     MessengerMessage,
 )
 from app.rendering import templates
+from app.services.profile_rail import build_profile_rail
 from app.routers.common import page_ctx, paginate_list
 from app.services import messenger_api
 from app.services.auth import get_admin_user, get_current_user
@@ -251,6 +252,12 @@ def _detail_context(
         company=company,
         customer_name=customer_name,
         profile_opportunities=profile_opportunities,
+        profile_rail=build_profile_rail(
+            db,
+            company.id if company else None,
+            person.id if person else None,
+        ),
+        rail_next=f"/messenger/{account.id}/{psid}",
         recent_messages=list(reversed(messages[-5:])),
         window_open=open_,
         window_until=until,

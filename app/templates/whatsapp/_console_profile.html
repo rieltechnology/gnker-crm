@@ -11,10 +11,6 @@
   <dl class="console-kv">
     <dt>窗口</dt>
     <dd>{% if window_open %}<span class="badge badge-ok">开启至 {{ window_until | shanghai('%m-%d %H:%M') }}</span>{% else %}<span class="badge">已关闭，只能发模板</span>{% endif %}</dd>
-    <dt>公司</dt>
-    <dd>{% if company %}<a href="/companies/{{ company.id }}">{{ company.name }}</a>{% if company.country %} · {{ company.country }}{% endif %}{% if company.type %} · {{ company.type }}{% endif %}{% if company.source %} · 来源 {{ company.source }}{% endif %}{% else %}未关联{% endif %}</dd>
-    <dt>联系人</dt>
-    <dd>{% if person %}<a href="/people/{{ person.id }}/edit">{{ person.name }}</a>{% if person.title %} · {{ person.title }}{% endif %}{% if person.email %}<div class="sub">{{ person.email }}</div>{% endif %}{% else %}未关联{% endif %}</dd>
     <dt>今日自动发送</dt>
     <dd>{{ auto_today }} 条（<a href="/whatsapp/automation">自动化设置</a>）</dd>
   </dl>
@@ -41,18 +37,7 @@
   </form>
   {% endif %}
 
-  {% if profile_opportunities %}
-  <h3 class="console-profile-h">商机</h3>
-  <ul class="console-opp-list">
-    {% for o in profile_opportunities %}
-    <li>
-      <a href="/opportunities/{{ o.id }}">{{ o.title }}</a>
-      <span class="badge badge-accent">{{ o.stage.value }}</span>
-      <div class="sub">{{ o.updated_at | shanghai('%Y-%m-%d') }}{% if o.source %} · {{ o.source }}{% endif %}</div>
-    </li>
-    {% endfor %}
-  </ul>
-  {% endif %}
+  {% include "_profile_rail.html" %}
 
   <h3 class="console-profile-h">会话管理</h3>
   <p class="sub">指派、状态和内部备注只在团队内可见，不会发给客户。客户新消息自动变回「待回复」，我们回复后自动变「跟进中」。</p>
@@ -82,15 +67,4 @@
     <p><button class="btn btn-sm" type="submit">保存备注</button></p>
   </form>
 
-  {% if recent_messages %}
-  <h3 class="console-profile-h">最近沟通</h3>
-  <ul class="console-recent">
-    {% for m in recent_messages %}
-    <li>
-      <span class="sub">{{ (m.received_at or m.created_at) | shanghai('%m-%d %H:%M') }} · {{ '客户' if m.direction.value == 'incoming' else '我方' }}</span>
-      <div>{{ m.body_text[:80] }}{% if m.body_text | length > 80 %}…{% endif %}</div>
-    </li>
-    {% endfor %}
-  </ul>
-  {% endif %}
 </aside>

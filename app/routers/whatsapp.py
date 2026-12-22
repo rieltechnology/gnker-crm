@@ -43,6 +43,7 @@ from app.models.whatsapp import (
     CONVERSATION_STATUSES,
 )
 from app.rendering import templates
+from app.services.profile_rail import build_profile_rail
 from app.routers.common import page_ctx, paginate_list, whatsapp_url
 from app.services import (
     whatsapp_api,
@@ -254,6 +255,13 @@ def _detail_context(
         person=person,
         company=company,
         profile_opportunities=profile_opportunities,
+        profile_rail=build_profile_rail(
+            db,
+            company.id if company else None,
+            person.id if person else None,
+            phone_hint=wa_id,
+        ),
+        rail_next=f"/whatsapp/{account.id}/{wa_id}",
         profile_market_label=market_label,
         profile_calling_code=calling_code,
         recent_messages=list(reversed(messages[-5:])),

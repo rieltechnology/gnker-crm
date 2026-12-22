@@ -30,6 +30,7 @@ from app.models import (
 )
 from app.models.product_asset import ProductAsset, ProductAssetType
 from app.rendering import templates
+from app.services.profile_rail import build_profile_rail
 from app.routers.common import page_ctx, paginate_list, paginate_query
 from app.services import gmail as gmail_api
 from app.services import imap_client
@@ -276,6 +277,8 @@ def _mail_console_ctx(
         profile_person=None,
         profile_opps=[],
         recent_mail=[],
+        profile_rail=None,
+        rail_next="/mail",
     )
     if selected is not None:
         if selected.thread_id:
@@ -319,6 +322,12 @@ def _mail_console_ctx(
             company = db.get(Company, person.company_id)
         ctx["profile_person"] = person
         ctx["profile_company"] = company
+        ctx["profile_rail"] = build_profile_rail(
+            db,
+            company.id if company else None,
+            person.id if person else None,
+        )
+        ctx["rail_next"] = f"/mail/{selected.id}"
         if company is not None:
             ctx["profile_opps"] = (
                 db.query(Opportunity)

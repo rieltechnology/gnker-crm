@@ -158,7 +158,7 @@ def test_mail_console_selected_message_and_profile(client):
     assert f"/people/{person_id}/edit" in resp.text
     assert "K400 OEM 500pcs" in resp.text
     assert "报价已发" in resp.text
-    assert "最近往来邮件" in resp.text
+    assert "跨渠道时间线" in resp.text  # profile rail replaces 最近往来邮件
     assert "Re: MOQ for K400?" in resp.text
     assert "/opportunities/new" in resp.text
     assert "/quotes/new" in resp.text
