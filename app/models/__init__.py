@@ -23,6 +23,8 @@ from app.models.external_link import ExternalLinkPlatform  # noqa: F401
 from app.models.mail import MailAccount, MailProvider, Message, MessageDirection  # noqa: F401
 from app.models.whatsapp import (  # noqa: F401
     WhatsappAccount,
+    WhatsappBroadcast,
+    WhatsappBroadcastRecipient,
     WhatsappConversation,
     WhatsappMessage,
     WhatsappTemplate,
@@ -102,6 +104,8 @@ __all__ = [
     "Message",
     "MessageDirection",
     "WhatsappAccount",
+    "WhatsappBroadcast",
+    "WhatsappBroadcastRecipient",
     "WhatsappConversation",
     "WhatsappMessage",
     "WhatsappTemplate",

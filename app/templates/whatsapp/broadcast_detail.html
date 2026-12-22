@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block title %}群发 #{{ broadcast.id }} · {{ app_name }}{% endblock %}
+{% block page_title %}群发 #{{ broadcast.id }}{% endblock %}
+
+{% block content %}
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+{% if ok %}<p class="text-muted">{{ ok }}</p>{% endif %}
+
+<section class="card">
+  <table class="table">
+    <tbody>
+      <tr><td>模板</td><td>{{ broadcast.template_name }}（{{ broadcast.template_language }} · {{ broadcast.template_category }}）{% if broadcast.template_category == 'AUTHENTICATION' %}，按 utility 价估算{% endif %}</td></tr>
+      <tr><td>变量</td><td>{{ variables | join(' / ') if variables else '无' }}</td></tr>
+      <tr><td>发送号码</td><td>{{ account.name if account else broadcast.account_id }}{% if account %} ({{ account.phone_number }}){% endif %}</td></tr>
+      <tr><td>状态</td><td>{{ status_labels.get(broadcast.status, broadcast.status) }}{% if broadcast.blocked_reason %}<div class="sub" style="color:#b91c1c">{{ broadcast.blocked_reason }}</div>{% endif %}</td></tr>
+      <tr><td>收件人</td><td>共 {{ broadcast.recipient_count }} 人
+        {% for status, count in counts.items() %}· {{ recipient_status_labels.get(status, status) }} {{ count }}{% endfor %}</td></tr>
+      <tr><td>预计费用</td><td>${{ '%.2f'|format(broadcast.estimated_cost_usd) }}（估算）</td></tr>
+      <tr><td>本月额度</td><td>上限 ${{ '%.2f'|format(broadcast_settings.monthly_cap_usd) }}，已估算花费 ${{ '%.2f'|format(month_spend_usd) }}，剩余 ${{ '%.2f'|format(month_remaining_usd) }}；开关{% if broadcast_settings.enabled %}已开启{% else %}关闭{% endif %}</td></tr>
+      <tr><td>创建时间</td><td>{{ broadcast.created_at | shanghai('%Y-%m-%d %H:%M') }}</td></tr>
+    </tbody>
+  </table>
+
+  {% if block_reason %}
+  <p class="form-error">现在不能发送：{{ block_reason }}</p>
+  {% endif %}
+  <p>
+    {% if block_reason %}
+    <button class="btn btn-primary" type="button" disabled title="{{ block_reason }}">发送（已拦截）</button>
+    {% elif current_user and current_user.is_admin %}
+    <form method="post" action="/whatsapp/broadcasts/{{ broadcast.id }}/send" style="display:inline">
+      <button class="btn btn-primary" type="submit"
+        onclick="return confirm('确认发送这次群发？预计费用 ${{ '%.2f'|format(broadcast.estimated_cost_usd) }}（估算）。')">发送</button>
+    </form>
+    {% else %}
+    <button class="btn btn-primary" type="button" disabled title="只有管理员可以发送群发">发送（仅管理员）</button>
+    {% endif %}
+    <a class="btn" href="/whatsapp/broadcasts">返回群发列表</a>
+  </p>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>收件人明细</h2></div>
+  <table class="table">
+    <thead><tr><th>号码</th><th>市场</th><th>单价（估算）</th><th>状态</th><th>发送时间</th><th>备注</th></tr></thead>
+    <tbody>
+      {% for r in recipients %}
+      <tr>
+        <td><a href="/whatsapp/{{ broadcast.account_id }}/{{ r.wa_id }}">{{ r.wa_id }}</a></td>
+        <td>{{ r.market_label }}{% if r.country_code %} (+{{ r.country_code }}){% endif %}</td>
+        <td>${{ '%.4f'|format(r.unit_price_usd) }}</td>
+        <td>{{ recipient_status_labels.get(r.status, r.status) }}</td>
+        <td>{{ r.sent_at | shanghai('%Y-%m-%d %H:%M') if r.sent_at else '—' }}</td>
+        <td>{{ r.error }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

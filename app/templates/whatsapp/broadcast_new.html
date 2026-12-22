@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+
+{% block title %}新建 WhatsApp 群发 · {{ app_name }}{% endblock %}
+{% block page_title %}新建 WhatsApp 群发{% endblock %}
+
+{% block content %}
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+{% if ok %}<p class="text-muted">{{ ok }}</p>{% endif %}
+
+<section class="card">
+  <p class="text-muted">当前护栏：开关{% if broadcast_settings.enabled %}已开启{% else %}关闭{% endif %}，月上限 ${{ '%.2f'|format(broadcast_settings.monthly_cap_usd) }}，本月已估算花费 ${{ '%.2f'|format(month_spend_usd) }}，单次上限 {{ broadcast_settings.per_send_limit }} 人。下一步是费用预览，预览不会发送任何消息。</p>
+  {% if not accounts %}
+  <p>还没有接入任何 WhatsApp 号码，先去<a href="/whatsapp/accounts">号码设置</a>加号码。</p>
+  {% elif not templates %}
+  <p>号码 {{ account.name }} 还没有已批准（APPROVED）的模板，先去<a href="/whatsapp/templates">模板管理</a>创建并等 Meta 审核通过。</p>
+  {% else %}
+  <form method="get" action="/whatsapp/broadcasts/new" class="toolbar">
+    <label>发送号码
+      <select name="account_id" onchange="this.form.submit()">
+        {% for a in accounts %}
+        <option value="{{ a.id }}" {% if account and a.id == account.id %}selected{% endif %}>{{ a.name }} ({{ a.phone_number }})</option>
+        {% endfor %}
+      </select>
+    </label>
+  </form>
+  <form method="post" action="/whatsapp/broadcasts/preview" id="broadcast-form">
+    <input type="hidden" name="account_id" value="{{ account.id }}">
+    <input type="hidden" name="variables_json" id="variables-json" value="[]">
+    <div class="form-grid">
+      <div class="field">
+        <label>模板（仅已批准）</label>
+        <select name="template_id" id="template-select" onchange="syncVariables()">
+          {% for t in templates %}
+          <option value="{{ t.id }}" data-vars="{{ template_var_counts[t.id] }}" data-category="{{ t.category }}">{{ t.name }}（{{ t.language }} · {{ t.category }}）</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    {% for t in templates %}
+    <p class="text-muted template-body" data-template-id="{{ t.id }}" {% if not loop.first %}style="display:none"{% endif %}>模板内容：{{ template_bodies[t.id] }}</p>
+    {% endfor %}
+    <div id="variable-fields"></div>
+    <p id="marketing-consent-row" style="display:none"><label><input type="checkbox" name="marketing_consent" value="on"> 我确认这些收件人已事先同意接收营销消息（marketing 模板必需）</label></p>
+
+    <h3>收件人</h3>
+    {% if conversations %}
+    <p class="text-muted">从已有对话勾选（只发给有业务往来/已同意的联系人）：</p>
+    <div style="max-height: 240px; overflow-y: auto">
+      {% for c in conversations %}
+      <p><label><input type="checkbox" name="conv_wa_id" value="{{ c.wa_id }}"> {{ c.wa_id }}{% if c.internal_note %}（有备注）{% endif %}</label></p>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-muted">这个号码还没有已有对话，可以在下面粘贴号码。</p>
+    {% endif %}
+    <div class="field">
+      <label>粘贴号码（一行一个，带国家区号，如 +49 170 1234567）</label>
+      <textarea name="pasted_numbers" rows="6" placeholder="+49...&#10;+44..."></textarea>
+    </div>
+    <p>
+      <button class="btn btn-primary" type="submit">预览费用</button>
+      <a class="btn" href="/whatsapp/broadcasts">返回群发列表</a>
+    </p>
+  </form>
+  <script>
+    function syncVariables() {
+      var select = document.getElementById('template-select');
+      var option = select.options[select.selectedIndex];
+      var count = parseInt(option.getAttribute('data-vars') || '0', 10);
+      var box = document.getElementById('variable-fields');
+      box.innerHTML = '';
+      for (var i = 1; i <= count; i++) {
+        var div = document.createElement('div');
+        div.className = 'field';
+        div.innerHTML = '<label>变量 {{' + i + '}}</label>' +
+          '<input type="text" class="variable-input" autocomplete="off">';
+        box.appendChild(div);
+      }
+      document.querySelectorAll('.template-body').forEach(function (el) {
+        el.style.display = el.getAttribute('data-template-id') === select.value ? '' : 'none';
+      });
+      document.getElementById('marketing-consent-row').style.display =
+        option.getAttribute('data-category') === 'MARKETING' ? '' : 'none';
+    }
+    document.getElementById('broadcast-form').addEventListener('submit', function () {
+      var values = [];
+      document.querySelectorAll('.variable-input').forEach(function (el) {
+        values.push(el.value);
+      });
+      document.getElementById('variables-json').value = JSON.stringify(values);
+    });
+    syncVariables();
+  </script>
+  {% endif %}
+</section>
+{% endblock %}

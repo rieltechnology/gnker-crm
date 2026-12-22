@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+
+{% block title %}WhatsApp 模板群发 · {{ app_name }}{% endblock %}
+{% block page_title %}WhatsApp 模板群发{% endblock %}
+
+{% block content %}
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+{% if ok %}<p class="text-muted">{{ ok }}</p>{% endif %}
+
+<section class="card">
+  <div class="card-head"><h2>费用护栏</h2></div>
+  <p class="text-muted">Meta 按<strong>送达</strong>条数收费，价格看模板类别 + 收件人国家（价卡 {{ rate_card_date }}，发送前请在 Meta 后台再核一次）。开关默认关、月上限默认 $0：不调高上限，一分钱都花不出去。Authentication 类模板按 utility 价估算。美国号码（+1）marketing 模板 Meta 不投递，群发时自动跳过。</p>
+  <table class="table">
+    <tbody>
+      <tr><td>群发开关</td><td>{% if broadcast_settings.enabled %}<span class="badge badge-warn">已开启</span>{% else %}<span class="badge badge-ok">关闭（默认）</span>{% endif %}</td></tr>
+      <tr><td>月度费用上限</td><td>${{ '%.2f'|format(broadcast_settings.monthly_cap_usd) }}{% if broadcast_settings.monthly_cap_usd <= 0 %}（$0 = 禁止发送）{% endif %}</td></tr>
+      <tr><td>本月已估算花费</td><td>${{ '%.2f'|format(month_spend_usd) }}（估算，按已发送/送达/已读条数 × 单价）</td></tr>
+      <tr><td>本月剩余额度</td><td>${{ '%.2f'|format(month_remaining_usd) }}</td></tr>
+      <tr><td>单次发送人数上限</td><td>{{ broadcast_settings.per_send_limit }} 人</td></tr>
+    </tbody>
+  </table>
+  {% if current_user and current_user.is_admin %}
+  <form method="post" action="/whatsapp/broadcasts/settings" style="margin-top: 12px">
+    <div class="form-grid">
+      <div class="field">
+        <label>月度费用上限（USD，0 = 禁止发送）</label>
+        <input type="number" name="monthly_cap_usd" min="0" step="0.01" value="{{ '%.2f'|format(broadcast_settings.monthly_cap_usd) }}">
+      </div>
+      <div class="field">
+        <label>单次发送人数上限</label>
+        <input type="number" name="per_send_limit" min="1" max="2000" step="1" value="{{ broadcast_settings.per_send_limit }}">
+      </div>
+    </div>
+    <p><label><input type="checkbox" name="enabled" value="on" {% if broadcast_settings.enabled %}checked{% endif %}> 开启群发（关闭时任何群发都发不出去）</label></p>
+    <p><button class="btn btn-primary" type="submit">保存护栏设置</button></p>
+  </form>
+  {% else %}
+  <p class="text-muted">护栏设置只有管理员可以修改。</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>群发记录</h2></div>
+  <p><a class="btn btn-primary" href="/whatsapp/broadcasts/new">＋ 新建群发</a>
+     <a class="btn" href="/whatsapp">返回对话</a>
+     <a class="btn" href="/whatsapp/templates">模板管理</a></p>
+  {% if broadcasts %}
+  <table class="table">
+    <thead><tr><th>#</th><th>模板</th><th>号码</th><th>收件人</th><th>预计费用</th><th>状态</th><th>创建时间</th></tr></thead>
+    <tbody>
+      {% for b in broadcasts %}
+      <tr>
+        <td><a href="/whatsapp/broadcasts/{{ b.id }}">{{ b.id }}</a></td>
+        <td>{{ b.template_name }}<div class="sub">{{ b.template_language }} · {{ b.template_category }}</div></td>
+        <td>{{ account_by_id[b.account_id].name if b.account_id in account_by_id else b.account_id }}</td>
+        <td>{{ b.recipient_count }} 人</td>
+        <td>${{ '%.2f'|format(b.estimated_cost_usd) }}（估算）</td>
+        <td>{{ status_labels.get(b.status, b.status) }}{% if b.blocked_reason %}<div class="sub" style="color:#b91c1c">{{ b.blocked_reason }}</div>{% endif %}</td>
+        <td>{{ b.created_at | shanghai('%Y-%m-%d %H:%M') }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="text-muted">还没有群发记录。新建群发只会生成草稿和费用预览，发送要过护栏并由管理员确认。</p>
+  {% endif %}
+</section>
+{% endblock %}

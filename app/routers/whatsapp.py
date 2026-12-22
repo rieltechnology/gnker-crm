@@ -11,6 +11,7 @@ everything.
 import hashlib
 import hmac
 import json
+import re
 import shutil
 from datetime import datetime
 
@@ -27,18 +28,23 @@ from app.models import (
     Person,
     User,
     WhatsappAccount,
+    WhatsappBroadcast,
+    WhatsappBroadcastRecipient,
     WhatsappConversation,
     WhatsappMessage,
     WhatsappTemplate,
     WhatsappWebhookEvent,
 )
 from app.models.whatsapp import (
+    BROADCAST_RECIPIENT_STATUS_LABELS,
+    BROADCAST_STATUS_LABELS,
     CONVERSATION_STATUS_LABELS,
     CONVERSATION_STATUSES,
 )
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_list, whatsapp_url
-from app.services import whatsapp_api
+from app.services import whatsapp_api, whatsapp_broadcast
+from app.services.whatsapp_pricing import RATE_CARD_DATE
 from app.services.auth import get_admin_user, get_current_user
 from app.services.image_store import uploads_dir
 from app.services.whatsapp_sync import (
@@ -262,6 +268,380 @@ def _accounts_context(request: Request, db: Session, error: str = "", ok: str = 
         storage=whatsapp_storage_usage(db),
         error=error,
         ok=ok,
+    )
+
+
+# ---- Template broadcasts (batch 2, cost guardrails) ----
+#
+# Owner decision 2026-12-22: switch default OFF, monthly cap
+# default $0. Settings + sending are admin-only; drafting and
+# previewing are open to any logged-in user. The send button is
+# disabled with an explicit reason whenever a guardrail blocks,
+# and run_broadcast re-checks everything server-side regardless.
+
+def _broadcast_settings_ctx(db: Session) -> dict:
+    settings_ = whatsapp_broadcast.get_broadcast_settings(db)
+    spent = whatsapp_broadcast.month_to_date_spend(db)
+    return {
+        "broadcast_settings": settings_,
+        "month_spend_usd": spent,
+        "month_remaining_usd": round(
+            settings_["monthly_cap_usd"] - spent, 4
+        ),
+        "rate_card_date": RATE_CARD_DATE,
+    }
+
+
+@router.get("/whatsapp/broadcasts")
+def broadcasts_page(
+    request: Request,
+    saved: str = "",
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    rows = (
+        db.query(WhatsappBroadcast)
+        .order_by(WhatsappBroadcast.id.desc())
+        .limit(100)
+        .all()
+    )
+    accounts = db.query(WhatsappAccount).order_by(WhatsappAccount.id.asc()).all()
+    return templates.TemplateResponse(
+        request,
+        "whatsapp/broadcasts.html",
+        page_ctx(
+            request,
+            "whatsapp",
+            broadcasts=rows,
+            account_by_id={a.id: a for a in accounts},
+            status_labels=BROADCAST_STATUS_LABELS,
+            ok="群发护栏设置已保存。" if saved else "",
+            error="",
+            **_broadcast_settings_ctx(db),
+        ),
+    )
+
+
+@router.post("/whatsapp/broadcasts/settings")
+def save_broadcast_settings_endpoint(
+    enabled: str = Form(""),
+    monthly_cap_usd: str = Form("0"),
+    per_send_limit: str = Form("200"),
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    try:
+        cap = float(monthly_cap_usd or 0)
+    except ValueError:
+        cap = 0.0
+    try:
+        limit = int(per_send_limit or 200)
+    except ValueError:
+        limit = whatsapp_broadcast.DEFAULT_PER_SEND_LIMIT
+    whatsapp_broadcast.save_broadcast_settings(
+        db, enabled in ("on", "true", "1", "yes"), cap, limit
+    )
+    return RedirectResponse(url="/whatsapp/broadcasts?saved=1", status_code=303)
+
+
+def _approved_templates(db: Session, account_id: int) -> list[WhatsappTemplate]:
+    return (
+        db.query(WhatsappTemplate)
+        .filter(
+            WhatsappTemplate.account_id == account_id,
+            WhatsappTemplate.status == "APPROVED",
+        )
+        .order_by(WhatsappTemplate.name.asc())
+        .all()
+    )
+
+
+def _template_variable_count(row: WhatsappTemplate) -> int:
+    numbers = [int(n) for n in re.findall(r"\{\{(\d+)\}\}", _template_body_text(row))]
+    return max(numbers) if numbers else 0
+
+
+def _broadcast_new_context(
+    request: Request,
+    db: Session,
+    account_id: int | None = None,
+    error: str = "",
+) -> dict:
+    accounts = db.query(WhatsappAccount).order_by(WhatsappAccount.id.asc()).all()
+    account = None
+    if account_id:
+        account = db.get(WhatsappAccount, account_id)
+    if account is None and accounts:
+        account = accounts[0]
+    approved = _approved_templates(db, account.id) if account else []
+    conversations = []
+    if account:
+        conversations = (
+            db.query(WhatsappConversation)
+            .filter(WhatsappConversation.account_id == account.id)
+            .order_by(WhatsappConversation.updated_at.desc())
+            .limit(200)
+            .all()
+        )
+    return page_ctx(
+        request,
+        "whatsapp",
+        accounts=accounts,
+        account=account,
+        templates=approved,
+        template_bodies={t.id: _template_body_text(t) for t in approved},
+        template_var_counts={t.id: _template_variable_count(t) for t in approved},
+        conversations=conversations,
+        error=error,
+        ok="",
+        **_broadcast_settings_ctx(db),
+    )
+
+
+@router.get("/whatsapp/broadcasts/new")
+def broadcast_new_page(
+    request: Request,
+    account_id: int | None = None,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    return templates.TemplateResponse(
+        request,
+        "whatsapp/broadcast_new.html",
+        _broadcast_new_context(request, db, account_id),
+    )
+
+
+def _parse_broadcast_form(
+    db: Session,
+    account_id: int,
+    template_id: int,
+    variables_raw: str,
+    conv_wa_ids: list[str],
+    pasted_numbers: str,
+    marketing_consent: str,
+) -> tuple[WhatsappAccount, WhatsappTemplate, list[str], list[str]]:
+    """Validate the shared new/preview/create form fields.
+
+    Raises ValueError with a user-facing message. Recipients are
+    normalized to E.164 digits; unparseable pasted lines are
+    reported, never silently dropped."""
+    account = db.get(WhatsappAccount, account_id)
+    if account is None:
+        raise ValueError("请先选择发送号码。")
+    template = db.get(WhatsappTemplate, template_id)
+    if (
+        template is None
+        or template.account_id != account.id
+        or template.status != "APPROVED"
+    ):
+        raise ValueError("请选择一个已批准（APPROVED）的模板。")
+    if (template.category or "").upper() == "MARKETING" and marketing_consent not in (
+        "on", "true", "1", "yes",
+    ):
+        raise ValueError("营销类模板需要客户事先同意接收营销消息，请确认已获得同意后再继续。")
+    try:
+        variables = json.loads(variables_raw or "[]")
+        if not isinstance(variables, list):
+            raise ValueError
+        variables = [str(v) for v in variables]
+    except ValueError:
+        variables = []
+    needed = _template_variable_count(template)
+    variables = (variables + [""] * needed)[:needed] if needed else []
+    if any(not v.strip() for v in variables):
+        raise ValueError(f"这个模板有 {needed} 个变量，请全部填写。")
+    wa_ids: list[str] = []
+    for raw in conv_wa_ids or []:
+        parsed = parse_e164(raw)
+        if parsed:
+            wa_ids.append(parsed)
+    bad_lines = []
+    for line in (pasted_numbers or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parsed = parse_e164(line)
+        if parsed:
+            wa_ids.append(parsed)
+        else:
+            bad_lines.append(line)
+    if bad_lines:
+        raise ValueError(
+            "这些号码无法识别（需要带国家区号，如 +49…）："
+            + "、".join(bad_lines[:5])
+        )
+    if not wa_ids:
+        raise ValueError("没有收件人，请从已有对话勾选或粘贴号码。")
+    return account, template, variables, wa_ids
+
+
+@router.post("/whatsapp/broadcasts/preview")
+def broadcast_preview_page(
+    request: Request,
+    account_id: int = Form(...),
+    template_id: int = Form(...),
+    variables_json: str = Form("[]"),
+    conv_wa_id: list[str] = Form([]),
+    pasted_numbers: str = Form(""),
+    marketing_consent: str = Form(""),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    try:
+        account, template, variables, wa_ids = _parse_broadcast_form(
+            db, account_id, template_id, variables_json,
+            conv_wa_id, pasted_numbers, marketing_consent,
+        )
+    except ValueError as e:
+        return templates.TemplateResponse(
+            request,
+            "whatsapp/broadcast_new.html",
+            _broadcast_new_context(request, db, account_id, error=str(e)),
+            status_code=400,
+        )
+    priced = whatsapp_broadcast.price_recipients(db, template.category, wa_ids)
+    sendable = [p for p in priced if not p["skip_reason"]]
+    settings_ = whatsapp_broadcast.get_broadcast_settings(db)
+    block_reason = whatsapp_broadcast.preview_block_reason(db, priced)
+    if len(sendable) > settings_["per_send_limit"]:
+        block_reason = (
+            f"可发送人数 {len(sendable)} 超过单次上限 "
+            f"{settings_['per_send_limit']}，请拆分或调高上限。"
+        )
+    return templates.TemplateResponse(
+        request,
+        "whatsapp/broadcast_preview.html",
+        page_ctx(
+            request,
+            "whatsapp",
+            account=account,
+            template=template,
+            template_body=_render_template_text(template, variables),
+            variables=variables,
+            variables_json=json.dumps(variables, ensure_ascii=False),
+            wa_ids=[p["wa_id"] for p in priced],
+            priced=priced,
+            sendable_count=len(sendable),
+            skipped_count=len(priced) - len(sendable),
+            breakdown=whatsapp_broadcast.market_breakdown(priced),
+            estimated_cost_usd=whatsapp_broadcast.estimate_total(priced),
+            block_reason=block_reason,
+            marketing_consent=marketing_consent,
+            error="",
+            ok="",
+            **_broadcast_settings_ctx(db),
+        ),
+    )
+
+
+@router.post("/whatsapp/broadcasts")
+def create_broadcast_endpoint(
+    request: Request,
+    account_id: int = Form(...),
+    template_id: int = Form(...),
+    variables_json: str = Form("[]"),
+    wa_ids_json: str = Form("[]"),
+    marketing_consent: str = Form(""),
+    send_now: str = Form(""),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    # Sending is admin-only even when bundled with creation; a
+    # member asking to send now just gets the draft saved.
+    wants_send = send_now in ("on", "true", "1", "yes")
+    if wants_send and not user.is_admin:
+        return templates.TemplateResponse(
+            request,
+            "whatsapp/broadcast_new.html",
+            _broadcast_new_context(
+                request, db, account_id,
+                error="只有管理员可以发送群发。你可以先保存草稿，请管理员发送。",
+            ),
+            status_code=403,
+        )
+    try:
+        wa_ids = json.loads(wa_ids_json or "[]")
+        if not isinstance(wa_ids, list):
+            raise ValueError
+    except ValueError:
+        wa_ids = []
+    try:
+        account, template, variables, parsed_ids = _parse_broadcast_form(
+            db, account_id, template_id, variables_json,
+            [str(w) for w in wa_ids], "", marketing_consent,
+        )
+        broadcast = whatsapp_broadcast.create_broadcast(
+            db, account.id, template, variables, parsed_ids, user.id
+        )
+    except ValueError as e:
+        return templates.TemplateResponse(
+            request,
+            "whatsapp/broadcast_new.html",
+            _broadcast_new_context(request, db, account_id, error=str(e)),
+            status_code=400,
+        )
+    if wants_send:
+        whatsapp_broadcast.run_broadcast(db, broadcast.id)
+    return RedirectResponse(
+        url=f"/whatsapp/broadcasts/{broadcast.id}", status_code=303
+    )
+
+
+@router.get("/whatsapp/broadcasts/{broadcast_id}")
+def broadcast_detail_page(
+    request: Request,
+    broadcast_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    broadcast = db.get(WhatsappBroadcast, broadcast_id)
+    if broadcast is None:
+        return RedirectResponse(url="/whatsapp/broadcasts", status_code=303)
+    account = db.get(WhatsappAccount, broadcast.account_id)
+    recipients = (
+        db.query(WhatsappBroadcastRecipient)
+        .filter(WhatsappBroadcastRecipient.broadcast_id == broadcast.id)
+        .order_by(WhatsappBroadcastRecipient.id.asc())
+        .all()
+    )
+    counts: dict[str, int] = {}
+    for r in recipients:
+        counts[r.status] = counts.get(r.status, 0) + 1
+    try:
+        variables = json.loads(broadcast.variables_json or "[]")
+    except ValueError:
+        variables = []
+    return templates.TemplateResponse(
+        request,
+        "whatsapp/broadcast_detail.html",
+        page_ctx(
+            request,
+            "whatsapp",
+            broadcast=broadcast,
+            account=account,
+            recipients=recipients,
+            counts=counts,
+            variables=variables,
+            status_labels=BROADCAST_STATUS_LABELS,
+            recipient_status_labels=BROADCAST_RECIPIENT_STATUS_LABELS,
+            block_reason=whatsapp_broadcast.send_block_reason(db, broadcast),
+            error="",
+            ok="",
+            **_broadcast_settings_ctx(db),
+        ),
+    )
+
+
+@router.post("/whatsapp/broadcasts/{broadcast_id}/send")
+def send_broadcast_endpoint(
+    broadcast_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    whatsapp_broadcast.run_broadcast(db, broadcast_id)
+    return RedirectResponse(
+        url=f"/whatsapp/broadcasts/{broadcast_id}", status_code=303
     )
 
 
@@ -1165,3 +1545,4 @@ def create_template_page(
     db.add(row)
     db.commit()
     return _render(ok="模板已提交 Meta 审核（最长约 24 小时），审核结果会通过 webhook 更新到这里。")
+

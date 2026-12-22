@@ -19,6 +19,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     Enum,
+    Float,
     ForeignKey,
     String,
     Text,
@@ -218,3 +219,101 @@ class WhatsappConversation(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
+
+
+# Broadcast statuses (plain varchar, never Postgres enums).
+BROADCAST_STATUS_DRAFT = "draft"
+BROADCAST_STATUS_QUEUED = "queued"
+BROADCAST_STATUS_SENDING = "sending"
+BROADCAST_STATUS_DONE = "done"
+BROADCAST_STATUS_BLOCKED = "blocked"
+BROADCAST_STATUS_LABELS = {
+    BROADCAST_STATUS_DRAFT: "草稿",
+    BROADCAST_STATUS_QUEUED: "排队中",
+    BROADCAST_STATUS_SENDING: "发送中",
+    BROADCAST_STATUS_DONE: "已完成",
+    BROADCAST_STATUS_BLOCKED: "已拦截（护栏）",
+}
+
+BROADCAST_RECIPIENT_STATUS_LABELS = {
+    "pending": "待发送",
+    "sent": "已发送",
+    "delivered": "已送达",
+    "read": "已读",
+    "failed": "失败",
+    "skipped": "已跳过",
+}
+
+
+class WhatsappBroadcast(Base):
+    """One template broadcast (batch 2) with cost guardrails.
+
+    The template name/language/category are snapshotted at creation
+    so later template edits never rewrite what a past broadcast
+    meant. estimated_cost_usd is the pre-send estimate (sum of
+    per-recipient unit prices, skipped recipients excluded); the
+    monthly cap is enforced against estimated unit prices of
+    recipients actually sent, so the estimate is also the billing
+    basis until Meta's invoice says otherwise.
+    """
+
+    __tablename__ = "whatsapp_broadcasts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("whatsapp_accounts.id"), nullable=False
+    )
+    template_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    template_language: Mapped[str] = mapped_column(String(20), default="en_US")
+    # MARKETING / UTILITY / AUTHENTICATION snapshot.
+    template_category: Mapped[str] = mapped_column(String(30), default="")
+    # JSON list of {{1}}, {{2}}… values, same for every recipient.
+    variables_json: Mapped[str] = mapped_column(Text, default="[]")
+    # draft / queued / sending / done / blocked.
+    status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default=BROADCAST_STATUS_DRAFT
+    )
+    # Why the guardrails stopped (or would stop) this broadcast.
+    blocked_reason: Mapped[str] = mapped_column(Text, default="")
+    recipient_count: Mapped[int] = mapped_column(default=0)
+    estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class WhatsappBroadcastRecipient(Base):
+    """One recipient of a broadcast, priced before sending.
+
+    unit_price_usd is the Meta rate-card estimate for this
+    recipient's market + template category at creation time;
+    skipped recipients (e.g. +1 marketing) carry 0 and the reason
+    in `error`. sent_at drives the month-to-date cap accounting.
+    """
+
+    __tablename__ = "whatsapp_broadcast_recipients"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    broadcast_id: Mapped[int] = mapped_column(
+        ForeignKey("whatsapp_broadcasts.id"), nullable=False
+    )
+    wa_id: Mapped[str] = mapped_column(String(30), nullable=False)
+    company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"))
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"))
+    # Matched calling code, e.g. "49"; "" for the Other bucket.
+    country_code: Mapped[str] = mapped_column(String(10), default="")
+    # Pricing bucket label, e.g. 德国 / 西欧其他 / Other（未单列国家）.
+    market_label: Mapped[str] = mapped_column(String(50), default="")
+    unit_price_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    # pending / sent / delivered / read / failed / skipped.
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending")
+    wa_message_id: Mapped[str] = mapped_column(String(255), default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime)

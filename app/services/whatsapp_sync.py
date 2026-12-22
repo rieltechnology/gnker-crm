@@ -21,6 +21,7 @@ from app.models import (
     Person,
     User,
     WhatsappAccount,
+    WhatsappBroadcastRecipient,
     WhatsappConversation,
     WhatsappMessage,
     WhatsappTemplate,
@@ -603,12 +604,46 @@ def _ingest_message(db: Session, account: WhatsappAccount, value: dict, msg: dic
     return "stored"
 
 
+def _apply_broadcast_recipient_status(
+    db: Session, wamid: str, status: str, st: dict
+) -> None:
+    """Mirror a delivery receipt onto the broadcast recipient row
+    (batch 2), forward-only like the message row. A failed receipt
+    also drops the recipient out of the cap-spend estimate, which
+    is correct: Meta bills per delivered message."""
+    recipient = (
+        db.query(WhatsappBroadcastRecipient)
+        .filter(WhatsappBroadcastRecipient.wa_message_id == wamid)
+        .first()
+    )
+    if recipient is None:
+        return
+    if status == "failed":
+        if recipient.status == "read":
+            return
+        errors = st.get("errors") or []
+        detail = ""
+        if errors:
+            first = errors[0] or {}
+            detail = str(first.get("title") or first.get("message") or "")
+        recipient.status = "failed"
+        recipient.error = f"发送失败：{detail}".strip("：")[:500]
+        db.add(recipient)
+        db.commit()
+        return
+    if _STATUS_RANK[status] > _STATUS_RANK.get(recipient.status, 0):
+        recipient.status = status
+        db.add(recipient)
+        db.commit()
+
+
 def _apply_status(db: Session, account: WhatsappAccount, st: dict) -> str:
     """Apply one delivery receipt. Returns 'updated' / 'skipped'."""
     wamid = str(st.get("id") or "")
     status = str(st.get("status") or "")
     if not wamid or status not in _STATUS_RANK:
         return "skipped"
+    _apply_broadcast_recipient_status(db, wamid, status, st)
     row = (
         db.query(WhatsappMessage)
         .filter(
