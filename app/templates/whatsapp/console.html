@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+
+{% block title %}WhatsApp · {{ app_name }}{% endblock %}
+{% block page_title %}WhatsApp{% endblock %}
+
+{% block content %}
+{% if not accounts %}
+<section class="card">
+  <p>还没有接入任何 WhatsApp 号码。先去<a href="/whatsapp/accounts">号码设置</a>加号码（Phone Number ID、WABA ID、System User token），再在 Meta 后台把 webhook 指向本工作台，客户的消息就会出现在这里。</p>
+  <p><a class="btn btn-primary" href="/whatsapp/accounts">去加号码</a></p>
+</section>
+{% else %}
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+{% if ok %}<p class="text-muted">{{ ok }}</p>{% endif %}
+<div class="console{% if selected %} console--selected{% endif %}" id="wa-console">
+  {% include "whatsapp/_console_list.html" %}
+  <section class="console-chat card">
+    {% if selected %}
+    {% include "whatsapp/_console_chat.html" %}
+    {% else %}
+    <div class="console-empty">
+      <p class="console-empty-title">选择左侧对话开始回复</p>
+      <p class="text-muted">客户在 WhatsApp 上发消息后，对话会出现在这里。待回复超过 {{ waiting_alert_hours }} 小时标红。</p>
+      <p><a class="btn btn-primary" href="/whatsapp/new">＋ 新对话</a></p>
+    </div>
+    {% endif %}
+  </section>
+  {% if selected %}
+  {% include "whatsapp/_console_profile.html" %}
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if selected %}
+{% if agnes_enabled %}<script src="{{ static_url('js/agnes.js') }}"></script>{% endif %}
+<script>
+(function () {
+  // Mobile profile sheet toggle (档案 button in the chat header).
+  var toggle = document.getElementById("console-profile-toggle");
+  var root = document.getElementById("wa-console");
+  if (toggle && root) {
+    toggle.addEventListener("click", function () {
+      root.classList.toggle("console--profile-open");
+    });
+  }
+  // Keep the newest message in view.
+  var thread = document.getElementById("console-thread");
+  if (thread) thread.scrollTop = thread.scrollHeight;
+  {% if agnes_enabled %}
+  var aiPayload = { account_id: {{ account.id }}, wa_id: "{{ wa_id }}" };
+  var replyBtn = document.getElementById("ai-reply-btn");
+  var msgBody = document.getElementById("msg-body");
+  if (replyBtn && msgBody) {
+    replyBtn.addEventListener("click", function () {
+      window.Agnes.setBusy(replyBtn, true);
+      window.Agnes.draft("/api/ai/whatsapp-reply", aiPayload)
+        .then(function (draft) {
+          msgBody.value = draft;
+          window.Agnes.markAi(msgBody);
+          msgBody.focus();
+        })
+        .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
+        .finally(function () { window.Agnes.setBusy(replyBtn, false, "✨ AI 起草回复"); });
+    });
+  }
+  var tplBtn = document.getElementById("ai-template-btn");
+  var tplWrap = document.getElementById("ai-template-wrap");
+  var tplDraft = document.getElementById("ai-template-draft");
+  if (tplBtn && tplWrap && tplDraft) {
+    tplBtn.addEventListener("click", function () {
+      window.Agnes.setBusy(tplBtn, true);
+      window.Agnes.draft("/api/ai/template-wording", aiPayload)
+        .then(function (draft) {
+          tplDraft.value = draft;
+          tplWrap.style.display = "block";
+          window.Agnes.markAi(tplDraft);
+          tplDraft.focus();
+        })
+        .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
+        .finally(function () { window.Agnes.setBusy(tplBtn, false, "✨ AI 起草模板正文"); });
+    });
+  }
+  {% endif %}
+  var bodies = {{ template_bodies | tojson }};
+  var sel = document.getElementById("template-select");
+  var lang = document.getElementById("template-lang");
+  var preview = document.getElementById("template-preview");
+  var consent = document.getElementById("marketing-consent");
+  function refreshTemplate() {
+    if (!sel) return;
+    var opt = sel.options[sel.selectedIndex];
+    lang.value = opt ? (opt.getAttribute("data-lang") || "en_US") : "en_US";
+    var id = null;
+    {% for t in templates %}
+    if (opt && opt.value === "{{ t.name }}") { id = {{ t.id }}; }
+    {% endfor %}
+    preview.textContent = id && bodies[id] ? bodies[id] : "";
+    var cat = opt ? (opt.getAttribute("data-category") || "") : "";
+    if (consent) consent.classList.toggle("show", cat.toUpperCase() === "MARKETING");
+  }
+  if (sel) sel.addEventListener("change", refreshTemplate);
+  var emojiBtn = document.getElementById("emoji-btn");
+  var panel = document.getElementById("emoji-panel");
+  var body = document.getElementById("msg-body");
+  if (emojiBtn && panel && body) {
+    emojiBtn.addEventListener("click", function (e) {
+      e.preventDefault();
+      panel.classList.toggle("open");
+    });
+    panel.addEventListener("click", function (e) {
+      var btn = e.target.closest("button[data-emoji]");
+      if (!btn) return;
+      var emoji = btn.getAttribute("data-emoji");
+      var start = body.selectionStart || 0;
+      var end = body.selectionEnd || 0;
+      body.value = body.value.slice(0, start) + emoji + body.value.slice(end);
+      var pos = start + emoji.length;
+      body.focus();
+      body.setSelectionRange(pos, pos);
+    });
+    document.addEventListener("click", function (e) {
+      if (!panel.classList.contains("open")) return;
+      if (e.target === emojiBtn || panel.contains(e.target)) return;
+      panel.classList.remove("open");
+    });
+  }
+})();
+</script>
+{% endif %}
+{% endblock %}

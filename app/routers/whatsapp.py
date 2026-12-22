@@ -25,6 +25,7 @@ from app.database import get_db
 from app.models import (
     Company,
     MessageDirection,
+    Opportunity,
     Person,
     User,
     WhatsappAccount,
@@ -49,7 +50,7 @@ from app.services import (
     whatsapp_broadcast,
     whatsapp_stats,
 )
-from app.services.whatsapp_pricing import RATE_CARD_DATE
+from app.services.whatsapp_pricing import RATE_CARD_DATE, market_for
 from app.services.auth import get_admin_user, get_current_user
 from app.services.image_store import uploads_dir
 from app.services.whatsapp_sync import (
@@ -223,6 +224,20 @@ def _detail_context(
         .order_by(User.display_name.asc(), User.email.asc())
         .all()
     )
+    # Right-hand profile pane (three-pane console, batch A): linked
+    # company's opportunities (newest first), the number's market
+    # bucket as a country hint, and the last few messages as recent
+    # activity. All read-only; empty when nothing is linked.
+    profile_opportunities = []
+    if company is not None:
+        profile_opportunities = (
+            db.query(Opportunity)
+            .filter(Opportunity.company_id == company.id)
+            .order_by(Opportunity.updated_at.desc(), Opportunity.id.desc())
+            .limit(5)
+            .all()
+        )
+    _bucket, market_label, calling_code = market_for(wa_id)
     return page_ctx(
         request,
         "whatsapp",
@@ -238,6 +253,10 @@ def _detail_context(
         messages=messages,
         person=person,
         company=company,
+        profile_opportunities=profile_opportunities,
+        profile_market_label=market_label,
+        profile_calling_code=calling_code,
+        recent_messages=list(reversed(messages[-5:])),
         window_open=open_,
         window_until=until,
         templates=approved,
@@ -775,23 +794,25 @@ def send_broadcast_endpoint(
 
 # ---- Conversation list ----
 
-@router.get("/whatsapp")
-def chat_list_page(
+def _list_context(
     request: Request,
+    db: Session,
+    user,
     account_id: int | None = None,
     status: str | None = None,
     mine: int | None = None,
-    db: Session = Depends(get_db),
-    user=Depends(get_current_user),
-):
+    q: str | None = None,
+) -> dict:
+    """Left-pane conversation list context (three-pane console)."""
     accounts = db.query(WhatsappAccount).order_by(WhatsappAccount.id.asc()).all()
-    account = db.get(WhatsappAccount, account_id) if account_id else None
+    filter_account = db.get(WhatsappAccount, account_id) if account_id else None
     # Unknown status values fall back to "all" instead of erroring —
     # a stale bookmark should still show the inbox.
     status_filter = status if status in CONVERSATION_STATUSES else None
     mine_filter = bool(mine)
+    search_q = (q or "").strip()
     all_conversations = list_conversations(
-        db, account.id if account else None
+        db, filter_account.id if filter_account else None
     )
     counts = {"all": len(all_conversations), "mine": 0}
     for entry in all_conversations:
@@ -809,27 +830,103 @@ def chat_list_page(
             if e["conversation"] is not None
             and e["conversation"].assigned_user_id == user.id
         ]
+    if search_q:
+        needle = search_q.lower()
+
+        def _matches(entry) -> bool:
+            haystacks = [
+                entry["wa_id"],
+                entry["last_message"].customer_name or "",
+                entry["person"].name if entry["person"] else "",
+                entry["company"].name if entry["company"] else "",
+            ]
+            return any(needle in h.lower() for h in haystacks)
+
+        filtered = [e for e in filtered if _matches(e)]
     # Conversations are grouped in Python (list_conversations), so the
     # in-memory list is paged, not the message query. Pagination
-    # keeps account_id/status/mine in the page links.
+    # keeps account_id/status/mine/q in the page links.
     pagination = paginate_list(filtered, request)
-    conversations = pagination.items
+    return dict(
+        accounts=accounts,
+        filter_account=filter_account,
+        conversations=pagination.items,
+        pagination=pagination,
+        status_filter=status_filter,
+        mine_filter=mine_filter,
+        search_q=search_q,
+        counts=counts,
+        conversation_status_labels=CONVERSATION_STATUS_LABELS,
+        waiting_alert_hours=WAITING_ALERT_HOURS,
+    )
+
+
+def _console_context(
+    request: Request,
+    db: Session,
+    user,
+    selected_account: WhatsappAccount | None = None,
+    selected_wa_id: str = "",
+    error: str = "",
+    ok: str = "",
+) -> dict:
+    """Three-pane console context: list + optional selected chat.
+
+    Plain links + server render (no fetch partials): selecting a
+    conversation is a normal navigation to /whatsapp/{account}/{wa_id},
+    which renders the same console with that conversation in the
+    center/right panes. Reliable with the existing form-post flows
+    (send/status/assign/note all redirect back to the deep link).
+    """
+    params = request.query_params
+
+    def _int_or_none(value):
+        try:
+            return int(value) if value else None
+        except (TypeError, ValueError):
+            return None
+
+    ctx = _list_context(
+        request,
+        db,
+        user,
+        account_id=_int_or_none(params.get("account_id")),
+        status=params.get("status"),
+        mine=_int_or_none(params.get("mine")),
+        q=params.get("q"),
+    )
+    ctx["selected"] = None
+    if selected_account is not None and selected_wa_id:
+        detail = _detail_context(
+            request, db, selected_account, selected_wa_id, error=error, ok=ok
+        )
+        # Detail keys (account, wa_id, messages, person, ...) sit
+        # alongside list keys; drop page_ctx's own keys so the outer
+        # page_ctx call below does not get duplicates.
+        for key in (
+            "request", "app_name", "company_name", "active",
+            "current_user", "mail_unread_total",
+            "sequence_replies_unread_total", "whatsapp_unread_total",
+            "web_chat_unread_total", "agnes_enabled",
+        ):
+            detail.pop(key, None)
+        ctx.update(detail)
+        ctx["selected"] = (selected_account.id, selected_wa_id)
+    else:
+        ctx.update(error=error, ok=ok)
+    return page_ctx(request, "whatsapp", **ctx)
+
+
+@router.get("/whatsapp")
+def chat_list_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
     return templates.TemplateResponse(
         request,
-        "whatsapp/chat.html",
-        page_ctx(
-            request,
-            "whatsapp",
-            accounts=accounts,
-            account=account,
-            conversations=conversations,
-            pagination=pagination,
-            status_filter=status_filter,
-            mine_filter=mine_filter,
-            counts=counts,
-            conversation_status_labels=CONVERSATION_STATUS_LABELS,
-            waiting_alert_hours=WAITING_ALERT_HOURS,
-        ),
+        "whatsapp/console.html",
+        _console_context(request, db, user),
     )
 
 
@@ -936,8 +1033,8 @@ def chat_detail_page(
         ok = "该号码已有对话，已直接打开。"
     return templates.TemplateResponse(
         request,
-        "whatsapp/detail.html",
-        _detail_context(request, db, account, wa_id, ok=ok),
+        "whatsapp/console.html",
+        _console_context(request, db, user, account, wa_id, ok=ok),
     )
 
 
@@ -966,8 +1063,8 @@ def send_message(
     def _error(message: str):
         return templates.TemplateResponse(
             request,
-            "whatsapp/detail.html",
-            _detail_context(request, db, account, wa_id, error=message),
+            "whatsapp/console.html",
+            _console_context(request, db, user, account, wa_id, error=message),
             status_code=400,
         )
 

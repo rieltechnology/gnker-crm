@@ -18,7 +18,11 @@ def _polish():
     css = _css()
     marker = "Mobile polish pass (all modules"
     assert marker in css
-    return css.split(marker, 1)[1]
+    section = css.split(marker, 1)[1]
+    # The three-pane console section (batch A) is appended after the
+    # polish pass and legitimately has desktop min-width rules; the
+    # polish guard applies to the polish section only.
+    return section.split("Three-pane conversation console", 1)[0]
 
 
 def test_polish_is_mobile_only_and_last():

@@ -1,0 +1,115 @@
+{# Center pane: chat header + thread + composer (all send flows kept). #}
+<div class="console-chat-head">
+  <a class="btn btn-sm console-back" href="/whatsapp{% if status_filter or mine_filter or search_q or filter_account %}?{% if filter_account %}account_id={{ filter_account.id }}&{% endif %}{% if search_q %}q={{ search_q }}&{% endif %}{% if status_filter %}status={{ status_filter }}{% elif mine_filter %}mine=1{% endif %}{% endif %}">← 返回</a>
+  <div class="console-chat-title">
+    <strong>{{ person.name if person else (messages and messages[-1].customer_name) or wa_id }}</strong>
+    <span class="sub">{{ wa_id }}{% if company %} · {{ company.name }}{% endif %}</span>
+  </div>
+  {% if window_open %}
+  <span class="badge badge-ok">窗口开启至 {{ window_until | shanghai('%m-%d %H:%M') }}</span>
+  {% else %}
+  <span class="badge">窗口已关闭</span>
+  <span class="text-muted">只能发已批准的模板消息</span>
+  {% endif %}
+  <button class="btn btn-sm console-profile-btn" type="button" id="console-profile-toggle">档案</button>
+</div>
+
+<div class="console-thread wa-thread-wrap" id="console-thread">
+  {% if messages %}
+  <div class="wa-thread">
+    {% set ns = namespace(day='') %}
+    {% for m in messages %}
+    {% set d = (m.received_at or m.created_at) | shanghai('%Y-%m-%d') %}
+    {% if d != ns.day %}
+    {% set ns.day = d %}
+    <div class="wa-day">{{ (m.received_at or m.created_at) | shanghai('%Y年%m月%d日') }}</div>
+    {% endif %}
+    {% if m.msg_type == 'system' %}
+    <div class="wa-sys">📱 {{ m.body_text }} · {{ (m.received_at or m.created_at) | shanghai('%m-%d %H:%M') }}</div>
+    {% else %}
+    <div class="wa-msg {% if m.direction.value == 'incoming' %}wa-in{% else %}wa-out{% if m.status == 'failed' %} wa-failed{% endif %}{% endif %}">
+      {% if m.msg_type == 'image' and m.media_path %}
+      <img src="/uploads/{{ m.media_path }}" alt="图片">
+      {% elif m.media_path %}
+      <a href="/uploads/{{ m.media_path }}" target="_blank" rel="noopener">查看附件 ({{ m.msg_type }})</a>
+      {% elif m.msg_type in ('image', 'document', 'audio', 'video', 'sticker') and not m.media_path %}
+      <div class="text-muted">[{{ m.msg_type }}，媒体下载失败，可点下面重试]</div>
+      <form method="post" action="/whatsapp/messages/{{ m.id }}/retry-media" style="display:inline">
+        <button class="btn btn-sm" type="submit">重试下载</button>
+      </form>
+      {% endif %}
+      {% if m.msg_type == 'template' %}<div class="text-muted">模板：{{ m.template_name }} ({{ m.template_language }})</div>{% endif %}
+      <span class="wa-body">{{ m.body_text }}</span>
+      <span class="wa-time">{{ (m.received_at or m.created_at) | shanghai('%H:%M') }}{% if m.direction.value == 'outgoing' %} {% if m.status == 'sent' %}<span class="wa-tick" title="已发送">✓</span>{% elif m.status == 'delivered' %}<span class="wa-tick" title="已送达">✓✓</span>{% elif m.status == 'read' %}<span class="wa-tick read" title="已读">✓✓</span>{% elif m.status == 'failed' %}<span style="color:#b91c1c" title="发送失败">发送失败</span>{% elif m.status == 'queued' %}<span title="待确认">待确认</span>{% endif %}{% endif %}</span>
+      {% if m.status_error %}<br><span style="color:#b91c1c; font-size:12px">{{ m.status_error }}</span>{% endif %}
+    </div>
+    {% endif %}
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty">这个对话还没有消息。{% if not window_open %}窗口未开启：先发一条已批准的模板消息，客户回复后才能发自由文本。{% endif %}</p>
+  {% endif %}
+</div>
+
+<div class="console-composer">
+  <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/send">
+    <input type="hidden" name="kind" value="text">
+    <div class="field">
+      <label>自由文本{% if not window_open %}（窗口已关闭，不可用）{% endif %}</label>
+      <div class="wa-composer">
+        <button class="wa-emoji-btn" type="button" id="emoji-btn" title="表情" {% if not window_open %}disabled{% endif %}>😊</button>
+        <textarea name="body" id="msg-body" rows="3" style="width:100%" {% if not window_open %}disabled{% endif %} placeholder="{% if window_open %}在 24 小时窗口内回复客户…（可直接输入或粘贴 emoji）{% else %}窗口已关闭：超过 24 小时未收到客户消息，只能发送已批准的模板消息{% endif %}"></textarea>
+      </div>
+      <div class="wa-emoji-panel" id="emoji-panel">{% for e in ['😀','😁','😂','🤣','😊','😍','😘','😎','🤔','😅','😢','😭','😡','👍','👎','🙏','👏','👋','🤝','💪','🎉','🎊','❤️','💛','💚','💙','💜','🧡','🖤','🤍','✨','⭐','🔥','💯','✅','❌','❓','❗','💡','📦','🚚','💰','📅','🕐','👀','🙌','🤗','😉','😌','😴','🤯','🥳','😇','🤠'] %}<button type="button" data-emoji="{{ e }}">{{ e }}</button>{% endfor %}</div>
+    </div>
+    <p>
+      {% if agnes_enabled %}
+      <button class="btn" type="button" id="ai-reply-btn" {% if not window_open %}disabled{% endif %}>✨ AI 起草回复</button>
+      {% else %}
+      <button class="btn" type="button" disabled title="未配置 Agnes API Key">✨ AI 起草回复</button>
+      <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
+      {% endif %}
+      <button class="btn btn-primary" type="submit" {% if not window_open %}disabled{% endif %}>发送</button>
+    </p>
+  </form>
+  <details class="console-template-box">
+    <summary>模板消息（窗口外也可用）</summary>
+    <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/send">
+      <input type="hidden" name="kind" value="template">
+      <div class="field">
+        <label>模板消息（仅列出已批准的模板）</label>
+        <select name="template_name" id="template-select" required>
+          <option value="">选择模板…</option>
+          {% for t in templates %}
+          <option value="{{ t.name }}" data-lang="{{ t.language }}" data-category="{{ t.category }}">{{ t.name }} ({{ t.language }} · {{ t.category }})</option>
+          {% endfor %}
+        </select>
+        <input type="hidden" name="template_language" id="template-lang" value="en_US">
+      </div>
+      <div class="text-muted" id="template-preview" style="white-space: pre-wrap; margin-bottom: 8px"></div>
+      <div style="margin-bottom: 8px">
+        {% if agnes_enabled %}
+        <button class="btn" type="button" id="ai-template-btn">✨ AI 起草模板正文</button>
+        {% else %}
+        <button class="btn" type="button" disabled title="未配置 Agnes API Key">✨ AI 起草模板正文</button>
+        <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
+        {% endif %}
+      </div>
+      <div class="field" id="ai-template-wrap" style="display:none">
+        <label>AI 起草的模板正文（可编辑；复制后到「模板管理」新建模板提交 Meta 审核）</label>
+        <textarea id="ai-template-draft" rows="4" style="width:100%"></textarea>
+      </div>
+      <div class="wa-consent" id="marketing-consent">
+        ⚠️ 这是营销类模板，按 WhatsApp 规则需要客户事先同意接收营销消息。
+        <label style="display:block; margin-top:6px"><input type="checkbox" name="marketing_consent" value="on"> 已获得客户事先同意接收营销消息</label>
+      </div>
+      <div class="form-grid">
+        <div class="field"><label>参数 1 ({{"{{1}}"}})</label><input type="text" name="param1"></div>
+        <div class="field"><label>参数 2 ({{"{{2}}"}})</label><input type="text" name="param2"></div>
+        <div class="field"><label>参数 3 ({{"{{3}}"}})</label><input type="text" name="param3"></div>
+        <div class="field"><label>参数 4 ({{"{{4}}"}})</label><input type="text" name="param4"></div>
+      </div>
+      <p><button class="btn btn-primary" type="submit" {% if not templates %}disabled{% endif %}>发送模板</button></p>
+    </form>
+  </details>
+</div>

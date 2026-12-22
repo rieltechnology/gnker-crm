@@ -1135,3 +1135,169 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
   .thumb { width: 44px; height: 44px; }
   .thumb-lg { width: 88px; height: 88px; }
 }
+
+/* ---- Three-pane conversation console (batch A, 2026-12-22) ----
+   Generic .console-* pattern for WhatsApp now, web-chat/mail later.
+   Desktop >1100px: list / chat / profile in one screen with internal
+   pane scroll. 901-1100px: list + chat, profile below. <=900px:
+   single pane (list, or chat with back + 档案 sheet toggle). */
+.content:has(.console) { max-width: none; }
+.console {
+  display: grid; gap: 16px; align-items: start;
+  grid-template-columns: 340px minmax(0, 1fr) 320px;
+}
+.console:not(.console--selected) { grid-template-columns: 340px minmax(0, 1fr); }
+.console-list, .console-chat, .console-profile { min-width: 0; }
+.console-list { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
+.console-list-tools { display: flex; flex-direction: column; gap: 8px; }
+.console-list-tools input[type="search"], .console-list-tools select {
+  width: 100%; padding: 9px 12px; border: 1px solid var(--border);
+  border-radius: 8px; font-size: 14px; background: var(--surface-muted);
+  min-height: 40px;
+}
+.console-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.console-tab {
+  padding: 6px 12px; border-radius: 999px; font-size: 13px;
+  background: var(--surface-muted); color: var(--muted); text-decoration: none;
+  white-space: nowrap;
+}
+.console-tab.active { background: var(--accent); color: #fff; font-weight: 600; }
+.console-list-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.console-rows { display: flex; flex-direction: column; overflow-y: auto; }
+.console-row {
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 12px 8px; border-bottom: 1px solid var(--border);
+  text-decoration: none; color: var(--text); border-radius: 10px;
+}
+.console-row:hover { background: var(--surface-muted); }
+.console-row.active { background: var(--accent-soft); }
+.console-row.unread .console-row-name { font-weight: 700; }
+.console-avatar {
+  flex: none; width: 40px; height: 40px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-weight: 700; font-size: 16px;
+  display: flex; align-items: center; justify-content: center;
+}
+.console-avatar-lg { width: 48px; height: 48px; font-size: 20px; }
+.console-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.console-row-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.console-row-name { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.console-row-time { flex: none; font-size: 11px; color: var(--muted); }
+.console-row-snippet {
+  font-size: 13px; color: var(--muted); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.console-row-meta {
+  display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
+  font-size: 12px; color: var(--muted);
+}
+.console-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.console-dot-pending { background: var(--warn, #d97706); }
+.console-dot-following { background: var(--accent); }
+.console-dot-done { background: #16a34a; }
+.console-overdue { color: #b91c1c; font-weight: 600; }
+.console-unread {
+  flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
+  background: var(--danger); color: #fff; font-size: 11px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.console-chat { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.console-empty { text-align: center; padding: 64px 16px; }
+.console-empty-title { font-size: 18px; font-weight: 700; }
+.console-chat-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.console-chat-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.console-chat-title strong { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.console-back { display: none; }
+.console-profile-btn { display: none; }
+.console-thread { overflow-y: auto; min-height: 240px; }
+.console-composer { border-top: 1px solid var(--border); padding-top: 12px; }
+.console-template-box { margin-top: 8px; }
+.console-template-box summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+.console-profile { display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow-y: auto; }
+.console-profile-head { display: flex; gap: 12px; align-items: center; }
+.console-profile-h { font-size: 14px; margin: 8px 0 0; }
+.console-kv { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px 12px; margin: 0; font-size: 14px; }
+.console-kv dt { color: var(--muted); }
+.console-kv dd { margin: 0; overflow-wrap: break-word; }
+.console-opp-list, .console-recent { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+.console-status-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.console-assign-form, .console-link-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.console-assign-form select, .console-link-form select { flex: 1; min-width: 0; min-height: 40px; }
+
+/* WhatsApp thread bubbles (moved from detail.html inline styles). */
+.wa-thread-wrap { background: #efeae2; border-radius: 12px; padding: 16px 12px; }
+.wa-thread { display: flex; flex-direction: column; gap: 6px; }
+.wa-day { align-self: center; background: #fff; color: #667781; font-size: 12px; padding: 5px 12px; border-radius: 8px; box-shadow: 0 1px 1px rgba(0,0,0,.08); margin: 8px 0; }
+.wa-msg { max-width: 75%; padding: 8px 12px 6px; border-radius: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; box-shadow: 0 1px 1px rgba(0,0,0,.08); position: relative; }
+.wa-in { align-self: flex-start; background: #fff; border-bottom-left-radius: 4px; }
+.wa-out { align-self: flex-end; background: #d9fdd3; border-bottom-right-radius: 4px; }
+.wa-failed { background: #fef2f2; border: 1px solid #fecaca; }
+.wa-time { float: right; font-size: 11px; color: #8696a0; margin: 8px 0 0 10px; white-space: nowrap; }
+.wa-tick { color: #8696a0; font-size: 13px; letter-spacing: -2px; }
+.wa-tick.read { color: #53bdeb; }
+.wa-sys { align-self: center; background: #fdf3d7; color: #856404; font-size: 12px; padding: 6px 14px; border-radius: 16px; margin: 8px 0; text-align: center; max-width: 85%; }
+.wa-msg img { max-width: 320px; border-radius: 8px; display: block; margin-bottom: 6px; }
+.wa-composer { display: flex; gap: 8px; align-items: flex-end; }
+.wa-composer textarea { flex: 1; }
+.wa-emoji-btn { flex: none; font-size: 22px; line-height: 1; padding: 6px 8px; background: none; border: none; cursor: pointer; }
+.wa-emoji-panel { display: none; flex-wrap: wrap; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px; margin-top: 8px; max-width: 420px; }
+.wa-emoji-panel.open { display: flex; }
+.wa-emoji-panel button { font-size: 22px; line-height: 1.4; padding: 4px 6px; background: none; border: none; border-radius: 6px; cursor: pointer; }
+.wa-emoji-panel button:hover { background: var(--surface-muted); }
+.wa-consent { display: none; background: #fef3c7; border: 1px solid #fcd34d; border-radius: 8px; padding: 10px 12px; margin: 8px 0; font-size: 14px; }
+.wa-consent.show { display: block; }
+
+@media (min-width: 1101px) {
+  .console { height: calc(100vh - 140px); }
+  .console-list, .console-profile { max-height: 100%; }
+  .console-rows { flex: 1; min-height: 0; }
+  .console-chat { height: 100%; }
+  .console-thread { flex: 1; min-height: 0; }
+}
+@media (max-width: 1100px) and (min-width: 901px) {
+  .console { grid-template-columns: 300px minmax(0, 1fr); }
+  .console-profile { grid-column: 1 / -1; }
+  .console-thread { max-height: 55vh; }
+  .console-rows { max-height: 70vh; }
+}
+@media (max-width: 900px) {
+  .console { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .console-list, .console-chat, .console-profile { padding: 14px; }
+  .console--selected .console-list { display: none; }
+  .console:not(.console--selected) .console-chat { display: none; }
+  .console-profile { display: none; }
+  .console--profile-open .console-profile { display: flex; }
+  .console--profile-open .console-chat { display: none; }
+  .console-back, .console-profile-btn { display: inline-flex; }
+  .console-thread { max-height: 52vh; }
+  .wa-msg { max-width: 88%; }
+  .console-row { min-height: 64px; }
+  .console-tab { padding: 8px 14px; min-height: 36px; }
+}
+
+/* Console fixes from screenshot review (390/768/1280). */
+.wa-msg { text-align: left; }
+.console-chat-title .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.console-chat-head .badge { white-space: nowrap; }
+@media (min-width: 1101px) {
+  .console { grid-template-columns: 300px minmax(0, 1fr) 290px; height: calc(100vh - 170px); }
+  .console:not(.console--selected) { grid-template-columns: 300px minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  /* Chat fills the space between topbar and bottom tab bar; thread
+     scrolls inside, composer stays visible above the tab bar. */
+  .console--selected .console-chat {
+    height: calc(100dvh - 190px - env(safe-area-inset-bottom));
+    min-height: 420px;
+  }
+  .console--selected .console-thread { flex: 1; min-height: 0; max-height: none; }
+  .console-composer textarea { max-height: 96px; }
+  .console-chat-head { flex-wrap: nowrap; }
+  .console-chat-head .text-muted { display: none; }
+}
+.wa-body { white-space: pre-wrap; }
+@media (max-width: 900px) {
+  /* Window badge would crush the customer name; state stays in the
+     profile pane and composer label. */
+  .console-chat-head .badge { display: none; }
+}
+.wa-msg { white-space: normal; }

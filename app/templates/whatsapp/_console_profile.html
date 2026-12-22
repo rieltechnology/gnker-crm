@@ -1,0 +1,96 @@
+{# Right pane: customer profile + conversation management. #}
+<aside class="console-profile card">
+  <div class="console-profile-head">
+    <span class="console-avatar console-avatar-lg" aria-hidden="true">{{ (person.name if person else (messages and messages[-1].customer_name) or wa_id)[:1] | upper }}</span>
+    <div>
+      <strong>{{ person.name if person else (messages and messages[-1].customer_name) or wa_id }}</strong>
+      <div class="sub">{{ wa_id }}{% if profile_calling_code %} · +{{ profile_calling_code }} {{ profile_market_label }}{% endif %}</div>
+    </div>
+  </div>
+
+  <dl class="console-kv">
+    <dt>窗口</dt>
+    <dd>{% if window_open %}<span class="badge badge-ok">开启至 {{ window_until | shanghai('%m-%d %H:%M') }}</span>{% else %}<span class="badge">已关闭，只能发模板</span>{% endif %}</dd>
+    <dt>公司</dt>
+    <dd>{% if company %}<a href="/companies/{{ company.id }}">{{ company.name }}</a>{% if company.country %} · {{ company.country }}{% endif %}{% if company.type %} · {{ company.type }}{% endif %}{% if company.source %} · 来源 {{ company.source }}{% endif %}{% else %}未关联{% endif %}</dd>
+    <dt>联系人</dt>
+    <dd>{% if person %}<a href="/people/{{ person.id }}/edit">{{ person.name }}</a>{% if person.title %} · {{ person.title }}{% endif %}{% if person.email %}<div class="sub">{{ person.email }}</div>{% endif %}{% else %}未关联{% endif %}</dd>
+    <dt>今日自动发送</dt>
+    <dd>{{ auto_today }} 条（<a href="/whatsapp/automation">自动化设置</a>）</dd>
+  </dl>
+
+  {% if wa_url %}<p><a href="{{ wa_url }}" target="_blank" rel="noopener">在 WhatsApp 打开</a></p>{% endif %}
+  {% if handoff_url %}
+  <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/handoff">
+    <button class="btn" type="submit">📱 在手机上继续聊</button>
+    <div class="sub">点开后在 188 手机上继续聊，之后的消息不在工作台里。</div>
+  </form>
+  {% endif %}
+
+  {% if not person %}
+  <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/link" class="console-link-form">
+    <label class="text-muted">未关联联系人：</label>
+    <select name="person_id" required>
+      <option value="">选择联系人…</option>
+      {% for p in people %}
+      <option value="{{ p.id }}">{{ p.name }}{% if p.phone %} ({{ p.phone }}){% endif %}</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="submit">关联到此联系人</button>
+    <a class="btn" href="/people/new">新建联系人</a>
+  </form>
+  {% endif %}
+
+  {% if profile_opportunities %}
+  <h3 class="console-profile-h">商机</h3>
+  <ul class="console-opp-list">
+    {% for o in profile_opportunities %}
+    <li>
+      <a href="/opportunities/{{ o.id }}">{{ o.title }}</a>
+      <span class="badge badge-accent">{{ o.stage.value }}</span>
+      <div class="sub">{{ o.updated_at | shanghai('%Y-%m-%d') }}{% if o.source %} · {{ o.source }}{% endif %}</div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  <h3 class="console-profile-h">会话管理</h3>
+  <p class="sub">指派、状态和内部备注只在团队内可见，不会发给客户。客户新消息自动变回「待回复」，我们回复后自动变「跟进中」。</p>
+  <div class="console-status-btns">
+    {% for s in conversation_statuses %}
+    <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/status" style="display:inline">
+      <input type="hidden" name="status" value="{{ s }}">
+      <button class="btn btn-sm{% if conversation.status == s %} btn-primary{% endif %}" type="submit">{{ conversation_status_labels[s] }}</button>
+    </form>
+    {% endfor %}
+  </div>
+  <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/assign" class="console-assign-form">
+    <label class="text-muted">指派给：</label>
+    <select name="assigned_user_id">
+      <option value="" {% if not conversation.assigned_user_id %}selected{% endif %}>未指派</option>
+      {% for u in users %}
+      <option value="{{ u.id }}" {% if conversation.assigned_user_id == u.id %}selected{% endif %}>{{ u.display_name or u.email }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn btn-sm" type="submit">保存指派</button>
+  </form>
+  <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/note">
+    <div class="field">
+      <label>内部备注</label>
+      <textarea name="internal_note" rows="3" style="width:100%" placeholder="例如：已报价 K400，等客户确认数量；下周二跟进。">{{ conversation.internal_note }}</textarea>
+    </div>
+    <p><button class="btn btn-sm" type="submit">保存备注</button></p>
+  </form>
+
+  {% if recent_messages %}
+  <h3 class="console-profile-h">最近沟通</h3>
+  <ul class="console-recent">
+    {% for m in recent_messages %}
+    <li>
+      <span class="sub">{{ (m.received_at or m.created_at) | shanghai('%m-%d %H:%M') }} · {{ '客户' if m.direction.value == 'incoming' else '我方' }}</span>
+      <div>{{ m.body_text[:80] }}{% if m.body_text | length > 80 %}…{% endif %}</div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</aside>
