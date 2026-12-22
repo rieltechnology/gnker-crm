@@ -20,6 +20,10 @@ def test_sidebar_is_sticky_with_own_scroll():
     assert "overflow-y: auto" in nav
     topbar = css.split(".topbar {", 1)[1].split("}", 1)[0]
     assert "position: sticky" in topbar
+    # Phone/app: header must NOT be fixed (owner 2026-12-22 — pages
+    # showed too little); the mobile block overrides to static.
+    mobile = css.split("@media (max-width: 900px)", 1)[1]
+    assert ".topbar { position: static" in mobile
 
 
 def test_pages_ship_nav_scroll_memory(client):
