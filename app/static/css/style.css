@@ -276,7 +276,8 @@ a { color: inherit; text-decoration: none; }
      shows more content (owner request 2026-12-22). Slim single row:
      hamburger + title + search; site button and user links hidden
      (logout stays reachable by scrolling back to top). */
-  .topbar { position: static; flex-wrap: nowrap; gap: 8px; padding: 8px 12px; }
+  .topbar { position: static; flex-wrap: nowrap; gap: 8px; padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top)); }
+  .sidebar { padding-top: calc(24px + env(safe-area-inset-top)); }
   .topbar-title { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .topbar-right { flex-wrap: nowrap; gap: 8px; width: auto; flex: 1; min-width: 0; justify-content: flex-end; }
   .topbar-company, .topbar-site-btn, .topbar-user { display: none; }
@@ -973,3 +974,19 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
 }
 .wb-timeline { list-style: none; margin: 8px 0; padding: 0; }
 .wb-timeline li { padding: 8px 0; border-top: 1px solid var(--border); }
+
+/* WhatsApp conversation list on phones: card rows, whole row tappable
+   (owner 2026-12-22 — tapping the message should open the chat, not
+   only the customer name). Stretched link covers the row. */
+@media (max-width: 900px) {
+  .wa-conv-table thead { display: none; }
+  .wa-conv-table, .wa-conv-table tbody, .wa-conv-table tr, .wa-conv-table td { display: block; width: 100%; }
+  .wa-conv-table tr {
+    position: relative; padding: 12px 4px;
+    border-bottom: 1px solid var(--border);
+  }
+  .wa-conv-table td { border-bottom: none; padding: 2px 0; }
+  .wa-conv-table td:empty { display: none; }
+  .wa-conv-link { font-size: 16px; font-weight: 600; }
+  .wa-conv-link::after { content: ""; position: absolute; inset: 0; }
+}
