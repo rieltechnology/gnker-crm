@@ -85,7 +85,7 @@
       <button class="btn{% if conversation.status == s %} btn-primary{% endif %}" type="submit">{{ conversation_status_labels[s] }}</button>
     </form>
     {% endfor %}
-    <span class="text-muted">客户新消息会自动变回「待回复」；我们回复后自动变「跟进中」</span>
+    <span class="text-muted">客户新消息会自动变回「待回复」；我们回复后自动变「跟进中」；今日自动发送 {{ auto_today }} 条（<a href="/whatsapp/automation">自动化设置</a>）</span>
   </div>
   <form class="toolbar" method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/assign" style="margin-top: 10px">
     <span class="text-muted">指派给：</span>

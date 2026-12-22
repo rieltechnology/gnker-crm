@@ -43,7 +43,7 @@ from app.models.whatsapp import (
 )
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_list, whatsapp_url
-from app.services import whatsapp_api, whatsapp_broadcast
+from app.services import whatsapp_api, whatsapp_automation, whatsapp_broadcast
 from app.services.whatsapp_pricing import RATE_CARD_DATE
 from app.services.auth import get_admin_user, get_current_user
 from app.services.image_store import uploads_dir
@@ -224,6 +224,9 @@ def _detail_context(
         account=account,
         wa_id=wa_id,
         conversation=conversation,
+        auto_today=whatsapp_automation.conversation_auto_today(
+            db, account.id, wa_id
+        ),
         conversation_statuses=CONVERSATION_STATUSES,
         conversation_status_labels=CONVERSATION_STATUS_LABELS,
         users=users,
@@ -342,6 +345,110 @@ def save_broadcast_settings_endpoint(
         db, enabled in ("on", "true", "1", "yes"), cap, limit
     )
     return RedirectResponse(url="/whatsapp/broadcasts?saved=1", status_code=303)
+
+
+# ---- Automation + AI auto-reply (batch 3, default OFF) ----
+#
+# Master switch default OFF; welcome / keyword / AI separately
+# switchable, all default OFF. Auto-replies are free-form text
+# inside the 24h window only (never template sends, no spend).
+# Settings changes are admin-only; the page itself is readable by
+# any logged-in user so the team can see the state.
+
+def _automation_context(request: Request, db: Session, ok: str = "") -> dict:
+    settings_ = whatsapp_automation.get_automation_settings(db)
+    # Prefill the KB editor from CRM product data on first open;
+    # saving stores the edited text and wins from then on.
+    if not settings_["kb_text"].strip():
+        settings_["kb_text"] = whatsapp_automation.build_default_kb(db)
+        settings_["kb_is_default"] = True
+    else:
+        settings_["kb_is_default"] = False
+    return page_ctx(
+        request,
+        "whatsapp",
+        auto_settings=settings_,
+        today_counts=whatsapp_automation.today_counts(db),
+        error="",
+        ok=ok,
+    )
+
+
+@router.get("/whatsapp/automation")
+def automation_page(
+    request: Request,
+    saved: str = "",
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    return templates.TemplateResponse(
+        request,
+        "whatsapp/automation.html",
+        _automation_context(
+            request, db, ok="自动化设置已保存。" if saved else ""
+        ),
+    )
+
+
+@router.post("/whatsapp/automation/settings")
+def save_automation_settings_endpoint(
+    enabled: str = Form(""),
+    welcome_enabled: str = Form(""),
+    welcome_text: str = Form(""),
+    ai_enabled: str = Form(""),
+    ai_daily_cap: str = Form("5"),
+    handoff_keywords: str = Form(""),
+    kb_text: str = Form(""),
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    try:
+        cap = int(ai_daily_cap or whatsapp_automation.DEFAULT_AI_DAILY_CAP)
+    except ValueError:
+        cap = whatsapp_automation.DEFAULT_AI_DAILY_CAP
+    whatsapp_automation.save_automation_settings(
+        db,
+        enabled=enabled in ("on", "true", "1", "yes"),
+        welcome_enabled=welcome_enabled in ("on", "true", "1", "yes"),
+        welcome_text=welcome_text,
+        ai_enabled=ai_enabled in ("on", "true", "1", "yes"),
+        ai_daily_cap=cap,
+        handoff_keywords=handoff_keywords,
+        kb_text=kb_text,
+    )
+    return RedirectResponse(url="/whatsapp/automation?saved=1", status_code=303)
+
+
+@router.post("/whatsapp/automation/rules")
+def add_automation_rule_endpoint(
+    keyword: str = Form(""),
+    match: str = Form("contains"),
+    reply: str = Form(""),
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    whatsapp_automation.add_rule(db, keyword, match, reply)
+    return RedirectResponse(url="/whatsapp/automation?saved=1", status_code=303)
+
+
+@router.post("/whatsapp/automation/rules/{index}/toggle")
+def toggle_automation_rule_endpoint(
+    index: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    whatsapp_automation.toggle_rule(db, index)
+    return RedirectResponse(url="/whatsapp/automation?saved=1", status_code=303)
+
+
+@router.post("/whatsapp/automation/rules/{index}/delete")
+def delete_automation_rule_endpoint(
+    index: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    whatsapp_automation.delete_rule(db, index)
+    return RedirectResponse(url="/whatsapp/automation?saved=1", status_code=303)
 
 
 def _approved_templates(db: Session, account_id: int) -> list[WhatsappTemplate]:

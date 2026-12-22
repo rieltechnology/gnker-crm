@@ -601,6 +601,13 @@ def _ingest_message(db: Session, account: WhatsappAccount, value: dict, msg: dic
     touch_conversation_inbound(db, account.id, wa_id, received_at)
     if media_id:
         download_media_for_message(db, row, account)
+    # Batch 3 automation (default OFF): welcome / keyword / AI /
+    # handoff. Local import avoids a cycle (automation reuses this
+    # module's send/window helpers); handle_inbound never raises,
+    # so intake and the webhook 200 are unaffected either way.
+    from app.services.whatsapp_automation import handle_inbound
+
+    handle_inbound(db, account, row)
     return "stored"
 
 

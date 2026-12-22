@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+
+{% block title %}WhatsApp 自动化 · {{ app_name }}{% endblock %}
+{% block page_title %}WhatsApp 自动化{% endblock %}
+
+{% block content %}
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+{% if ok %}<p class="text-muted">{{ ok }}</p>{% endif %}
+
+<section class="card">
+  <div class="card-head"><h2>自动化总开关</h2></div>
+  <p class="text-muted">全部默认<strong>关闭</strong>。自动回复只在客户先发消息后的 24 小时窗口内发自由文本（窗口内回复每月前 1,000 条免费），<strong>永远不会发模板消息、不花钱</strong>；模板群发是单独的费用护栏（月上限 $0）。AI 只按下方知识库回答，不报价格、不宣称 CE/FCC/RoHS 认证，答不了就转人工并邮件提醒 sales@gnker.com。会话内部备注里有「需人工」时自动化暂停，人工清掉备注后恢复。</p>
+  <table class="table">
+    <tbody>
+      <tr><td>自动化总开关</td><td>{% if auto_settings.enabled %}<span class="badge badge-warn">已开启</span>{% else %}<span class="badge badge-ok">关闭（默认）</span>{% endif %}</td></tr>
+      <tr><td>欢迎语</td><td>{% if auto_settings.welcome_enabled %}开启{% else %}关闭{% endif %}（客户第一次发消息时发）</td></tr>
+      <tr><td>AI 自动回复</td><td>{% if auto_settings.ai_enabled %}开启{% else %}关闭{% endif %}（每会话每日上限 {{ auto_settings.ai_daily_cap }} 条）</td></tr>
+      <tr><td>今日自动回复</td><td>欢迎语 {{ today_counts.welcome }} · 关键词 {{ today_counts.keyword }} · AI {{ today_counts.ai }} · 转人工 {{ today_counts.handoff }}</td></tr>
+    </tbody>
+  </table>
+  {% if current_user and current_user.is_admin %}
+  <form method="post" action="/whatsapp/automation/settings" style="margin-top: 12px">
+    <p><label><input type="checkbox" name="enabled" value="on" {% if auto_settings.enabled %}checked{% endif %}> <strong>开启自动化总开关</strong>（关闭时下面全部不生效）</label></p>
+    <div class="form-grid">
+      <div class="field">
+        <label>转人工关键词（逗号分隔，命中即转人工、不自动回复）</label>
+        <input type="text" name="handoff_keywords" value="{{ auto_settings.handoff_keywords }}">
+      </div>
+      <div class="field">
+        <label>AI 每会话每日上限（条）</label>
+        <input type="number" name="ai_daily_cap" min="0" max="100" step="1" value="{{ auto_settings.ai_daily_cap }}">
+      </div>
+    </div>
+    <p><label><input type="checkbox" name="welcome_enabled" value="on" {% if auto_settings.welcome_enabled %}checked{% endif %}> 开启欢迎语（新客户第一条消息时发送）</label></p>
+    <div class="field">
+      <label>欢迎语内容</label>
+      <textarea name="welcome_text" rows="3" style="width:100%">{{ auto_settings.welcome_text }}</textarea>
+    </div>
+    <p><label><input type="checkbox" name="ai_enabled" value="on" {% if auto_settings.ai_enabled %}checked{% endif %}> 开启 AI 自动回复（只按知识库回答，用客户的语言）</label></p>
+    <div class="field">
+      <label>AI 知识库{% if auto_settings.kb_is_default %}（当前为按 CRM 产品数据自动生成的默认版，保存后以编辑版为准）{% endif %}</label>
+      <textarea name="kb_text" rows="16" style="width:100%">{{ auto_settings.kb_text }}</textarea>
+      <span class="sub">不要写价格和认证宣称；AI 的硬规则（不报价格、不宣称认证、工贸一体 partner factories）写死在提示词里，知识库改不掉。</span>
+    </div>
+    <p><button class="btn btn-primary" type="submit">保存自动化设置</button></p>
+  </form>
+  {% else %}
+  <p class="text-muted">自动化设置只有管理员可以修改。</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>关键词自动回复</h2></div>
+  <p class="text-muted">客户消息命中关键词时直接回复固定文案（优先于欢迎语和 AI；转人工关键词优先于一切）。英文关键词按整词匹配，中文按包含匹配。</p>
+  {% if auto_settings.rules %}
+  <table class="table">
+    <thead><tr><th>关键词</th><th>匹配</th><th>回复</th><th>状态</th><th></th></tr></thead>
+    <tbody>
+      {% for rule in auto_settings.rules %}
+      <tr>
+        <td>{{ rule.keyword }}</td>
+        <td>{{ '完全一致' if rule.match == 'exact' else '包含' }}</td>
+        <td>{{ rule.reply }}</td>
+        <td>{% if rule.enabled %}<span class="badge badge-ok">启用</span>{% else %}<span class="badge">停用</span>{% endif %}</td>
+        <td>
+          {% if current_user and current_user.is_admin %}
+          <form method="post" action="/whatsapp/automation/rules/{{ loop.index0 }}/toggle" style="display:inline">
+            <button class="btn btn-sm" type="submit">{{ '停用' if rule.enabled else '启用' }}</button>
+          </form>
+          <form method="post" action="/whatsapp/automation/rules/{{ loop.index0 }}/delete" style="display:inline">
+            <button class="btn btn-sm btn-danger" type="submit" onclick="return confirm('删除这条关键词规则？')">删除</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">还没有关键词规则。</p>
+  {% endif %}
+  {% if current_user and current_user.is_admin %}
+  <form method="post" action="/whatsapp/automation/rules" style="margin-top: 12px">
+    <div class="form-grid">
+      <div class="field">
+        <label>关键词</label>
+        <input type="text" name="keyword" placeholder="例如：catalogue 或 目录">
+      </div>
+      <div class="field">
+        <label>匹配方式</label>
+        <select name="match">
+          <option value="contains">包含</option>
+          <option value="exact">完全一致</option>
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <label>回复内容</label>
+      <textarea name="reply" rows="3" style="width:100%" placeholder="命中时自动发送的文案（不要写价格）"></textarea>
+    </div>
+    <p><button class="btn" type="submit">添加规则</button>
+       <a class="btn" href="/whatsapp">返回对话</a>
+       <a class="btn" href="/whatsapp/broadcasts">模板群发</a></p>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}
