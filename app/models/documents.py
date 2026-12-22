@@ -41,6 +41,9 @@ class ProformaInvoice(Base):
     __tablename__ = "proforma_invoices"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     pi_number: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
     quote_id: Mapped[int | None] = mapped_column(
         ForeignKey("quotes.id"), nullable=True
@@ -67,6 +70,9 @@ class SalesContract(Base):
     __tablename__ = "sales_contracts"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     contract_number: Mapped[str] = mapped_column(
         String(50), nullable=False, unique=True
     )

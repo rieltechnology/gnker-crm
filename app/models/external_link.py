@@ -7,7 +7,7 @@ review status and the value judgement for that platform.
 import enum
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, String, Text
+from sqlalchemy import DateTime, Enum, String, Text, Integer, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -52,6 +52,9 @@ class ExternalLinkPlatform(Base):
     __tablename__ = "external_link_platforms"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     url: Mapped[str] = mapped_column(String(1000), default="")
     status: Mapped[LinkStatus] = mapped_column(

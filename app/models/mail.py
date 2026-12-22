@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Integer,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -33,6 +34,9 @@ class MailAccount(Base):
     __tablename__ = "mail_accounts"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     # Display name for the account, e.g. "Sales".
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     provider: Mapped[MailProvider] = mapped_column(
@@ -71,6 +75,9 @@ class Message(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     account_id: Mapped[int] = mapped_column(
         ForeignKey("mail_accounts.id"), nullable=False
     )

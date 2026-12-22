@@ -49,6 +49,9 @@ class Document(Base):
     __tablename__ = "documents"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     category: Mapped[DocumentCategory] = mapped_column(
         Enum(DocumentCategory), default=DocumentCategory.DOCUMENTS, nullable=False
     )

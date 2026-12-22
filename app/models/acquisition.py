@@ -120,6 +120,9 @@ class AcquisitionCandidate(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     company_name: Mapped[str] = mapped_column(String(255), nullable=False)
     website: Mapped[str] = mapped_column(String(255), default="")
     country: Mapped[str] = mapped_column(String(100), default="")
@@ -241,6 +244,9 @@ class AcquisitionLead(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     company_name: Mapped[str] = mapped_column(String(255), nullable=False)
     country: Mapped[str] = mapped_column(String(100), default="")
     city: Mapped[str] = mapped_column(String(100), default="")
@@ -301,6 +307,9 @@ class OutreachTemplate(Base):
     __table_args__ = (UniqueConstraint("step", name="uq_outreach_template_step"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     # Stable key, e.g. "step1".
     key: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
     step: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -329,6 +338,9 @@ class OutreachSequence(Base):
     __table_args__ = (UniqueConstraint("lead_id", name="uq_outreach_sequence_lead"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     lead_id: Mapped[int] = mapped_column(
         ForeignKey("acquisition_leads.id"), nullable=False
     )
@@ -371,6 +383,9 @@ class OutreachSend(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     sequence_id: Mapped[int] = mapped_column(
         ForeignKey("outreach_sequences.id"), nullable=False
     )

@@ -55,6 +55,9 @@ class MessengerAccount(Base):
     __tablename__ = "messenger_accounts"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     # Meta Page ID (routes webhook events to this account; the
     # webhook's entry[].id is the Page id).
     page_id: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
@@ -88,6 +91,9 @@ class MessengerConversation(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     account_id: Mapped[int] = mapped_column(
         ForeignKey("messenger_accounts.id"), nullable=False
     )

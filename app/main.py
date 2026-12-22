@@ -73,6 +73,7 @@ from app.routers import (
     workbench,
 )
 from app.services.auth import current_user_from_request
+from app.services import site_context
 from app.services.sequence_replies import count_unread_sequence_replies
 from app.services.pipeline import ensure_stuck_followup_tasks, pipeline_overview
 from app.services.warmup_mail import count_non_warmup_unread
@@ -104,8 +105,19 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES):
             return await call_next(request)
         db = SessionLocal()
+        site_token = None
         try:
             user = current_user_from_request(request, db)
+            # S1 multi-site: resolve current site, filter every query.
+            try:
+                current_site, sites = site_context.resolve_current(
+                    db, user, request.cookies.get(site_context.COOKIE_NAME)
+                )
+            except Exception:
+                current_site, sites = 1, []
+            request.state.current_site_id = current_site
+            request.state.accessible_sites = sites
+            site_token = site_context.set_current_site(current_site)
             # Unread inbox mail for the sidebar badge on every page,
             # with warm-up pool mail left out so the badge means
             # "real mail waiting" (the inbox list still shows warm-up
@@ -194,11 +206,15 @@ class AuthMiddleware(BaseHTTPMiddleware):
         finally:
             db.close()
         request.state.user = user
-        if user is None:
-            if path.startswith("/api/"):
-                return JSONResponse({"detail": "login required"}, status_code=401)
-            return RedirectResponse(url=f"/login?next={path}", status_code=303)
-        return await call_next(request)
+        try:
+            if user is None:
+                if path.startswith("/api/"):
+                    return JSONResponse({"detail": "login required"}, status_code=401)
+                return RedirectResponse(url=f"/login?next={path}", status_code=303)
+            return await call_next(request)
+        finally:
+            if site_token is not None:
+                site_context.reset_current_site(site_token)
 
 
 app.add_middleware(AuthMiddleware)
@@ -300,6 +316,35 @@ async def service_worker():
 @app.get("/robots.txt", include_in_schema=False)
 async def robots_txt():
     return PlainTextResponse("User-agent: *\nDisallow: /\n")
+
+@app.post("/site/switch")
+async def site_switch(request: Request):
+    """Topbar site switcher: set cookie after access check."""
+    from fastapi.responses import RedirectResponse as _RR
+
+    form = await request.form()
+    wanted = str(form.get("site_id") or "")
+    nxt = str(form.get("next") or "/")
+    if not nxt.startswith("/") or nxt.startswith("//"):
+        nxt = "/"
+    user = getattr(request.state, "user", None)
+    db = SessionLocal()
+    try:
+        _current, sites = site_context.resolve_current(db, user, wanted)
+        allowed = {str(s.id) for s in sites}
+        if wanted == site_context.ALL_SITES and getattr(user, "is_admin", False):
+            value = wanted
+        elif wanted in allowed:
+            value = wanted
+        else:
+            value = str(_current or 1)
+    finally:
+        db.close()
+    resp = _RR(url=nxt, status_code=303)
+    resp.set_cookie(site_context.COOKIE_NAME, value, max_age=60 * 60 * 24 * 365,
+                    httponly=True, samesite="lax")
+    return resp
+
 
 app.include_router(auth.router)
 app.include_router(dashboard_api.router)

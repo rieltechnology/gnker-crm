@@ -48,6 +48,7 @@ from app.models.product_asset import (  # noqa: F401
 from app.models.quote import Quote, QuoteLineItem  # noqa: F401
 from app.models.quote_request import PriceTier, QuoteRequest  # noqa: F401
 from app.models.sample import Sample  # noqa: F401
+from app.models.site import Site, UserSite  # noqa: F401
 from app.models.tag import CustomerTag  # noqa: F401
 from app.models.platform_export import (  # noqa: F401
     ApiToken,

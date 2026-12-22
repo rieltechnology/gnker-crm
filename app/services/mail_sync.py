@@ -159,6 +159,7 @@ def _upsert_message(
         received_at = received_at.astimezone(timezone.utc).replace(tzinfo=None)
     if msg is None:
         msg = Message(
+            site_id=getattr(account, "site_id", 1) or 1,
             account_id=account.id,
             provider_id=provider_id,
             direction=direction,

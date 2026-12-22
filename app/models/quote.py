@@ -12,6 +12,9 @@ class Quote(Base):
     __tablename__ = "quotes"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     # Optional: a quote may be opened without an opportunity (e.g. a
     # walk-in / direct quote); the form leaves it blank, the detail
     # page and PDF hide the buyer block instead of showing "—".

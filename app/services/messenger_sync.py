@@ -166,7 +166,11 @@ def get_or_create_conversation(
         .first()
     )
     if row is None:
-        row = MessengerConversation(account_id=account_id, psid=psid)
+        acct = db.get(MessengerAccount, account_id)
+        row = MessengerConversation(
+            account_id=account_id, psid=psid,
+            site_id=getattr(acct, "site_id", 1) or 1,
+        )
         db.add(row)
         db.commit()
         db.refresh(row)

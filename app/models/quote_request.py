@@ -38,6 +38,9 @@ class QuoteRequest(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"))
     person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"))
     opportunity_id: Mapped[int | None] = mapped_column(
@@ -104,6 +107,9 @@ class PriceTier(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id"))
     # Slug/SKU snapshot so CSV rows can land before/without a catalogue
     # match; lookup checks product_id first, then slug (case-insensitive).

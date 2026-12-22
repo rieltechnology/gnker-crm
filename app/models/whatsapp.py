@@ -24,6 +24,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Integer,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -35,6 +36,9 @@ class WhatsappAccount(Base):
     __tablename__ = "whatsapp_accounts"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     # CRM-side label, e.g. "GNKER 销售".
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     # E.164 digits without "+", e.g. 8618046650018. Unique per account.
@@ -200,6 +204,9 @@ class WhatsappConversation(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     account_id: Mapped[int] = mapped_column(
         ForeignKey("whatsapp_accounts.id"), nullable=False
     )
@@ -260,6 +267,9 @@ class WhatsappBroadcast(Base):
     __tablename__ = "whatsapp_broadcasts"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     account_id: Mapped[int] = mapped_column(
         ForeignKey("whatsapp_accounts.id"), nullable=False
     )

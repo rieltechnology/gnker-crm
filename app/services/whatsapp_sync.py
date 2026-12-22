@@ -264,7 +264,11 @@ def get_or_create_conversation(
         .first()
     )
     if row is None:
-        row = WhatsappConversation(account_id=account_id, wa_id=wa_id)
+        acct = db.get(WhatsappAccount, account_id)
+        row = WhatsappConversation(
+            account_id=account_id, wa_id=wa_id,
+            site_id=getattr(acct, "site_id", 1) or 1,
+        )
         db.add(row)
         db.commit()
         db.refresh(row)

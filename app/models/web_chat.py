@@ -56,6 +56,9 @@ class WebChatConversation(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
     # Opaque visitor token (secrets.token_urlsafe). The widget keeps
     # it in localStorage so a returning visitor resumes the thread.
     visitor_token: Mapped[str] = mapped_column(String(80), nullable=False)

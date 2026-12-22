@@ -54,6 +54,8 @@ def page_ctx(request: Request, active: str, **extra):
         # exposes any key itself. The name stays `agnes_enabled`
         # because the templates use it; it now means "any AI".
         "agnes_enabled": _ai_enabled(),
+        "accessible_sites": getattr(request.state, "accessible_sites", []),
+        "current_site_id": getattr(request.state, "current_site_id", 1),
     }
     ctx.update(extra)
     return ctx

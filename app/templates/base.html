@@ -93,6 +93,19 @@
             <input type="text" name="q" placeholder="全局搜索…" aria-label="全局搜索">
             <button type="submit">搜索</button>
           </form>
+          {% if accessible_sites and accessible_sites|length > 1 %}
+          <form class="site-switcher" action="/site/switch" method="post" title="切换站点">
+            <input type="hidden" name="next" value="{{ request.url.path }}">
+            <select name="site_id" aria-label="当前站点" onchange="this.form.submit()">
+              {% if current_user and current_user.is_admin %}
+              <option value="all" {% if current_site_id is none %}selected{% endif %}>全部站点</option>
+              {% endif %}
+              {% for s in accessible_sites %}
+              <option value="{{ s.id }}" {% if current_site_id == s.id %}selected{% endif %}>{{ s.brand_name or s.name }}</option>
+              {% endfor %}
+            </select>
+          </form>
+          {% endif %}
           <details class="topbar-menu topbar-tools">
             <summary class="btn btn-sm" title="SKU 快查、官网">工具 ▾</summary>
             <div class="topbar-menu-panel">
