@@ -14,11 +14,35 @@
     <tbody>
       <tr><td>回调 URL</td><td><code>{{ webhook_callback_url }}</code></td></tr>
       <tr><td>Verify Token</td><td>{% if verify_token_configured %}已配置（服务器 .env 的 WHATSAPP_VERIFY_TOKEN）{% else %}<span style="color:#b91c1c">未配置——请在服务器 .env 加 WHATSAPP_VERIFY_TOKEN 后重建容器</span>{% endif %}</td></tr>
-      <tr><td>App Secret</td><td>{% if app_secret_configured %}已配置（服务器 .env 的 WHATSAPP_APP_SECRET，验签用）{% else %}<span style="color:#b91c1c">未配置——未配置时 webhook 拒绝一切 POST</span>{% endif %}</td></tr>
+      <tr><td>App Secret</td><td>{% if app_secret_source == "db" %}已配置（下方「应用密钥」设置，尾号 {{ app_secret_masked[-4:] }}，验签用）{% elif app_secret_source == "env" %}已配置（服务器 .env 的 WHATSAPP_APP_SECRET，验签用）{% else %}<span style="color:#b91c1c">未配置——未配置时 webhook 拒绝一切 POST，请在下方「应用密钥」里填写</span>{% endif %}</td></tr>
       <tr><td>媒体存储</td><td>已用 {{ storage.total_mb }} MB / 上限 {{ storage.cap_gb }} GB（{{ storage.file_count }} 个文件）</td></tr>
     </tbody>
   </table>
 </section>
+
+{% if current_user and current_user.is_admin %}
+<section class="card form-card">
+  <div class="card-head"><h2>应用密钥（Webhook 验签）</h2></div>
+  <p class="text-muted">Meta 回调 <code>{{ webhook_callback_url }}</code> 时用应用密钥验签。密钥在 developers.facebook.com → 应用 GNKER Messaging → 设置 → 基本 里点「显示」复制，贴到这里保存即可，不用改服务器配置。密钥加密存储，页面只显示尾号。</p>
+  <p class="text-muted">当前状态：{% if app_secret_source == "db" %}已设置（尾号 {{ app_secret_masked[-4:] }}）{% elif app_secret_source == "env" %}已设置（来自服务器 .env）{% else %}<span style="color:#b91c1c">未设置</span>{% endif %}</p>
+  <form method="post" action="/whatsapp/accounts/app-config">
+    <div class="form-grid">
+      <div class="field">
+        <label>应用 ID</label>
+        <input type="text" name="app_id" value="{{ app_id }}" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>应用密钥（留空保持不变）</label>
+        <input type="password" name="app_secret" placeholder="{% if app_secret_masked %}已设置（尾号 {{ app_secret_masked[-4:] }}）{% else %}未设置{% endif %}" autocomplete="off">
+      </div>
+    </div>
+    {% if app_secret_masked %}
+    <p><label><input type="checkbox" name="clear_app_secret" value="1"> 清除已保存的应用密钥（清除后改用服务器 .env 的 WHATSAPP_APP_SECRET，没有则 webhook 拒绝一切 POST）</label></p>
+    {% endif %}
+    <p><button class="btn btn-primary" type="submit">保存应用密钥设置</button></p>
+  </form>
+</section>
+{% endif %}
 
 <section class="card">
   <div class="card-head"><h2>已接入的号码</h2></div>

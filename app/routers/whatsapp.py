@@ -39,18 +39,23 @@ from app.models.whatsapp import (
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_list, whatsapp_url
 from app.services import whatsapp_api
-from app.services.auth import get_current_user
+from app.services.auth import get_admin_user, get_current_user
 from app.services.image_store import uploads_dir
 from app.services.whatsapp_sync import (
     WAITING_ALERT_HOURS,
     access_token,
+    app_secret_source,
     download_media_for_message,
+    get_app_id,
     get_credentials,
     get_or_create_conversation,
     list_conversations,
+    masked_app_secret,
     parse_e164,
     process_webhook_payload,
     refresh_account_status,
+    resolve_app_secret,
+    save_app_config,
     save_credentials,
     touch_conversation_outbound,
     whatsapp_storage_usage,
@@ -67,9 +72,14 @@ HANDOFF_TEXT = "您好，我是 GNKER，换这个号码继续跟您聊。"
 
 # ---- Webhook (public) ----
 
-def _signature_ok(raw: bytes, signature: str | None) -> bool:
-    """HMAC-SHA256 of the raw body against the App Secret."""
-    secret = settings.whatsapp_app_secret or ""
+def _signature_ok(
+    raw: bytes, signature: str | None, db: Session | None = None
+) -> bool:
+    """HMAC-SHA256 of the raw body against the App Secret.
+
+    The DB-stored secret (accounts page, admin-pasted) wins; the env
+    WHATSAPP_APP_SECRET is the fallback. Neither set -> reject."""
+    secret = resolve_app_secret(db)
     if not secret:
         return False
     if not signature or not signature.startswith("sha256="):
@@ -96,16 +106,20 @@ def webhook_verify(request: Request):
 @router.post("/api/whatsapp/webhook")
 async def webhook_receive(request: Request):
     raw = await request.body()
-    if not _signature_ok(raw, request.headers.get("X-Hub-Signature-256")):
-        return JSONResponse({"detail": "invalid signature"}, status_code=403)
-    try:
-        payload = json.loads(raw.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
-        return JSONResponse({"detail": "invalid json"}, status_code=400)
     from app.database import SessionLocal
 
     db = SessionLocal()
     try:
+        if not _signature_ok(
+            raw, request.headers.get("X-Hub-Signature-256"), db
+        ):
+            return JSONResponse(
+                {"detail": "invalid signature"}, status_code=403
+            )
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return JSONResponse({"detail": "invalid json"}, status_code=400)
         process_webhook_payload(db, payload)
     finally:
         db.close()
@@ -234,13 +248,17 @@ def _accounts_context(request: Request, db: Session, error: str = "", ok: str = 
         )
     base = (settings.uploads_base_url or "").rstrip("/")
     callback_url = f"{base}/api/whatsapp/webhook" if base else "/api/whatsapp/webhook"
+    secret_source = app_secret_source(db)
     return page_ctx(
         request,
         "whatsapp",
         accounts=accounts,
         webhook_callback_url=callback_url,
         verify_token_configured=bool(settings.whatsapp_verify_token),
-        app_secret_configured=bool(settings.whatsapp_app_secret),
+        app_secret_configured=bool(secret_source),
+        app_secret_source=secret_source,
+        app_id=get_app_id(db),
+        app_secret_masked=masked_app_secret(db),
         storage=whatsapp_storage_usage(db),
         error=error,
         ok=ok,
@@ -769,14 +787,36 @@ def retry_media(
 @router.get("/whatsapp/accounts")
 def accounts_page(
     request: Request,
+    saved: str = "",
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    ok = "应用密钥设置已保存。" if saved == "1" else ""
     return templates.TemplateResponse(
         request,
         "whatsapp/accounts.html",
-        _accounts_context(request, db),
+        _accounts_context(request, db, ok=ok),
     )
+
+
+@router.post("/whatsapp/accounts/app-config")
+def save_app_config_endpoint(
+    request: Request,
+    app_id: str = Form(""),
+    app_secret: str = Form(""),
+    clear_app_secret: str = Form(""),
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    """Admin-only: Meta app id + App Secret for webhook verification.
+
+    The secret is stored Fernet-encrypted and never rendered back;
+    an empty field keeps the stored value, the clear checkbox
+    removes it (env fallback then applies)."""
+    save_app_config(
+        db, app_id, app_secret, clear_secret=clear_app_secret == "1"
+    )
+    return RedirectResponse(url="/whatsapp/accounts?saved=1", status_code=303)
 
 
 @router.post("/whatsapp/accounts")

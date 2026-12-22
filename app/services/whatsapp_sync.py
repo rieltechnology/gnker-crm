@@ -31,7 +31,7 @@ from app.models.whatsapp import (
     CONVERSATION_STATUS_FOLLOWING,
     CONVERSATION_STATUS_PENDING,
 )
-from app.services import whatsapp_api
+from app.services import app_settings, whatsapp_api
 from app.services.crypto import decrypt_str, encrypt_str
 from app.services.image_store import uploads_dir
 
@@ -86,6 +86,77 @@ def save_credentials(db: Session, account: WhatsappAccount, creds: dict) -> None
 
 def access_token(account: WhatsappAccount) -> str:
     return (get_credentials(account).get("access_token") or "").strip()
+
+
+# ---- Meta app config (webhook signature verification) ----
+#
+# The App Secret lives in app_settings, Fernet-encrypted like the
+# WordPress Application Password, so the owner can paste it from
+# developers.facebook.com without touching the server .env. The env
+# WHATSAPP_APP_SECRET stays as a fallback. Never log or render the
+# plaintext — the accounts page shows only a mask (last 4).
+
+# GNKER Messaging, created 2026-12-21. Prefill only; the stored
+# setting wins once the admin saves the form.
+DEFAULT_WHATSAPP_APP_ID = "1651902379349603"
+APP_ID_SETTING_KEY = "whatsapp_app_id"
+APP_SECRET_SETTING_KEY = "whatsapp_app_secret"
+
+
+def get_app_id(db: Session) -> str:
+    return (
+        app_settings.get_setting(db, APP_ID_SETTING_KEY).strip()
+        or DEFAULT_WHATSAPP_APP_ID
+    )
+
+
+def _db_app_secret(db: Session) -> str:
+    encrypted = app_settings.get_setting(db, APP_SECRET_SETTING_KEY).strip()
+    if not encrypted:
+        return ""
+    try:
+        return decrypt_str(encrypted).strip()
+    except (ValueError, TypeError):
+        return ""
+
+
+def resolve_app_secret(db: Session | None) -> str:
+    """Secret for webhook verification: DB-stored first, env fallback,
+    "" when neither is configured (webhook then rejects everything)."""
+    if db is not None:
+        stored = _db_app_secret(db)
+        if stored:
+            return stored
+    return (settings.whatsapp_app_secret or "").strip()
+
+
+def app_secret_source(db: Session) -> str:
+    """Where the effective secret comes from: "db", "env", or ""."""
+    if _db_app_secret(db):
+        return "db"
+    if (settings.whatsapp_app_secret or "").strip():
+        return "env"
+    return ""
+
+
+def masked_app_secret(db: Session) -> str:
+    """Masked display of the DB-stored secret (last 4); "" when unset."""
+    return app_settings.mask_key(_db_app_secret(db))
+
+
+def save_app_config(
+    db: Session, app_id: str, app_secret: str, clear_secret: bool = False
+) -> None:
+    """Save app id + secret. An empty secret keeps the stored one
+    (the mask is never written back); clear_secret removes it so
+    verification falls back to the env value."""
+    app_settings.set_setting(db, APP_ID_SETTING_KEY, (app_id or "").strip())
+    if clear_secret:
+        app_settings.set_setting(db, APP_SECRET_SETTING_KEY, "")
+    elif (app_secret or "").strip():
+        app_settings.set_setting(
+            db, APP_SECRET_SETTING_KEY, encrypt_str(app_secret.strip())
+        )
 
 
 # ---- Phone matching ----
