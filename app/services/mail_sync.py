@@ -191,7 +191,11 @@ def _upsert_message(
         msg.body_html = parsed.get("body_html", "")
         msg.attachments_json = json.dumps(parsed.get("attachments", []), ensure_ascii=False)
         msg.folder = folder
-        msg.is_read = is_read
+        # Local read state is monotonic: once read in the workbench,
+        # a re-sync must never resurrect it as unread (provider
+        # write-back is best-effort and may have failed, e.g. Exmail
+        # \Seen store rejected). Provider read still propagates.
+        msg.is_read = msg.is_read or is_read
         msg.is_deleted = False
         if received_at and (msg.received_at is None or received_at > msg.received_at):
             msg.received_at = received_at
@@ -314,18 +318,14 @@ def sync_gmail_account(db: Session, account: MailAccount) -> dict:
                         if msg is not None:
                             msg.is_deleted = True
                             db.add(msg)
-                    for changed in record.get("labelsAdded", []):
-                        if "UNREAD" not in changed.get("labelIds", []):
-                            continue
-                        gid = changed["message"]["id"]
-                        msg = (
-                            db.query(Message)
-                            .filter(Message.account_id == account.id, Message.provider_id == gid)
-                            .first()
-                        )
-                        if msg is not None:
-                            msg.is_read = False
-                            db.add(msg)
+                    # labelsAdded UNREAD is deliberately NOT applied:
+                    # local read state wins (see _upsert_message). A
+                    # message read in the workbench whose provider
+                    # write-back failed would otherwise flip back to
+                    # unread on every sync. Marking unread externally
+                    # in Gmail therefore does not re-unread it here;
+                    # the workbench's own 标为未读 still works locally.
+                    pass
                     for changed in record.get("labelsRemoved", []):
                         if "UNREAD" not in changed.get("labelIds", []):
                             continue
@@ -433,8 +433,11 @@ def sync_imap_account(db: Session, account: MailAccount) -> dict:
                     db.add(msg)
                 else:
                     seen = "\\Seen" in flags_by_uid[uid]
-                    if msg.is_read != seen:
-                        msg.is_read = seen
+                    # Monotonic local read: provider \Seen propagates
+                    # to read, but a missing \Seen never resurrects a
+                    # locally-read message as unread.
+                    if seen and not msg.is_read:
+                        msg.is_read = True
                         db.add(msg)
         account.sync_state = json.dumps(state)
         account.last_sync_at = datetime.utcnow()

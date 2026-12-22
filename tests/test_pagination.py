@@ -313,13 +313,13 @@ def test_mail_pages(client):
     assert "第 1/2 页" in p1.text
     # Folder counts and the unread badge are computed separately —
     # paging must not shrink them.
-    assert "全部标为已读 (25)" in p1.text
+    assert "全部标为已读（25 封未读）" in p1.text
     assert "25 封未读" in p1.text
 
     p2 = client.get("/mail", params={"page": 2})
     assert "Subject 05" in p2.text and "Subject 01" in p2.text
     assert "Subject 06" not in p2.text
-    assert "全部标为已读 (25)" in p2.text
+    assert "全部标为已读（25 封未读）" in p2.text
 
     # The folder filter survives a page flip.
     assert "folder=INBOX" in p2.text

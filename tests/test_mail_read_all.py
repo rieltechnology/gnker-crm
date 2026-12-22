@@ -283,7 +283,9 @@ def test_read_all_button_shows_only_when_unread(client):
     db.close()
     resp = client.get("/mail")
     assert resp.status_code == 200
-    assert "全部标为已读 (1)" in resp.text
+    assert "全部标为已读（1 封未读）" in resp.text
+    # Prominent fixed row under the folder tabs, before the tool links.
+    assert resp.text.index("mail-readall-bar") < resp.text.index("console-list-links")
 
     db = SessionLocal()
     db.query(Message).update({"is_read": True})
@@ -312,3 +314,112 @@ def test_rendered_pages_use_versioned_static_urls(client):
     assert resp.status_code == 200
     assert "/static/css/style.css?v=" in resp.text
     assert "/static/js/dashboard.js?v=" in resp.text
+
+
+# ---- Local read state is monotonic across sync (2026-12-22) ----
+# Owner report: mail viewed in the workbench showed unread again.
+# Provider write-back is best-effort; sync must never resurrect a
+# locally-read message as unread.
+
+
+def test_upsert_resync_never_resurrects_unread():
+    db = SessionLocal()
+    account = _account(db)
+    parsed = {"subject": "s", "sender": "a@x", "message_id": "<m1@x>"}
+    msg = mail_sync._upsert_message(
+        db, account, parsed, provider_id="INBOX:1", folder="INBOX",
+        direction=MessageDirection.INCOMING, is_read=False,
+    )
+    db.commit()
+    msg.is_read = True  # read in the workbench; provider write-back failed
+    db.commit()
+    mail_sync._upsert_message(
+        db, account, parsed, provider_id="INBOX:1", folder="INBOX",
+        direction=MessageDirection.INCOMING, is_read=False,
+    )
+    db.commit()
+    db.refresh(msg)
+    assert msg.is_read is True
+    # Provider-side read still propagates to a locally-unread message.
+    msg2 = mail_sync._upsert_message(
+        db, account, {"subject": "s2", "sender": "a@x", "message_id": "<m2@x>"},
+        provider_id="INBOX:2", folder="INBOX",
+        direction=MessageDirection.INCOMING, is_read=False,
+    )
+    db.commit()
+    mail_sync._upsert_message(
+        db, account, {"subject": "s2", "sender": "a@x", "message_id": "<m2@x>"},
+        provider_id="INBOX:2", folder="INBOX",
+        direction=MessageDirection.INCOMING, is_read=True,
+    )
+    db.commit()
+    db.refresh(msg2)
+    assert msg2.is_read is True
+    db.close()
+
+
+def test_imap_flags_refresh_never_resurrects_unread(monkeypatch):
+    db = SessionLocal()
+    account = _account(db)
+    read_msg = _msg(db, account, "INBOX:1", "INBOX", is_read=True)
+    unread_msg = _msg(db, account, "INBOX:2", "INBOX", is_read=False)
+    account.credentials_encrypted = "x"
+    db.commit()
+    monkeypatch.setattr(mail_sync, "get_credentials", lambda a: {"host": "h"})
+    monkeypatch.setattr(
+        mail_sync.imap_client, "list_folders", lambda creds: ["INBOX"]
+    )
+    monkeypatch.setattr(
+        mail_sync.imap_client, "pick_folders",
+        lambda folders: {"INBOX": "INBOX"},
+    )
+
+    class _Conn:
+        def logout(self):
+            return "OK", [b""]
+
+    monkeypatch.setattr(
+        mail_sync.imap_client, "open_connection", lambda creds: _Conn()
+    )
+    monkeypatch.setattr(
+        mail_sync.imap_client, "folder_uidvalidity", lambda conn, f: 1
+    )
+    monkeypatch.setattr(
+        mail_sync.imap_client, "search_uids", lambda conn, f, crit: []
+    )
+    # Provider still shows uid 1 unseen (write-back failed) and uid 2 seen.
+    monkeypatch.setattr(
+        mail_sync.imap_client, "fetch_all_flags",
+        lambda conn, f: {1: (), 2: ("\\Seen",)},
+    )
+    mail_sync.sync_imap_account(db, account)
+    db.refresh(read_msg)
+    db.refresh(unread_msg)
+    assert read_msg.is_read is True   # not resurrected
+    assert unread_msg.is_read is True  # provider seen propagates
+    db.close()
+
+
+def test_gmail_unread_label_added_never_resurrects(monkeypatch):
+    db = SessionLocal()
+    account = _account(db, email="g@x", provider=MailProvider.GMAIL)
+    account.gmail_history_id = "100"
+    msg = _msg(db, account, "gid1", "INBOX", is_read=True)
+    db.commit()
+    monkeypatch.setattr(mail_sync, "get_credentials", lambda a: {})
+    monkeypatch.setattr(mail_sync, "_gmail_access_token", lambda db_, a, c: "tok")
+    monkeypatch.setattr(
+        mail_sync.gmail_api, "history_list",
+        lambda access, hid, page_token="": {
+            "history": [{
+                "labelsAdded": [
+                    {"message": {"id": "gid1"}, "labelIds": ["UNREAD"]}
+                ],
+            }],
+            "historyId": "101",
+        },
+    )
+    mail_sync.sync_gmail_account(db, account)
+    db.refresh(msg)
+    assert msg.is_read is True
+    db.close()

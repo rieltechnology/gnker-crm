@@ -18,18 +18,18 @@
     <a class="console-tab{% if folder == f %} active{% endif %}" href="/mail?{{ acct_q }}{{ q_q }}{{ hw_q }}folder={{ f }}">{{ label }}{% if counts.get(f) %} ({{ counts[f].total }}){% endif %}{% if counts.get(f) and counts[f].unread %} <span class="unread-pill">{{ counts[f].unread }} 封未读</span>{% endif %}</a>
     {% endfor %}
   </div>
+  {% if account and total_unread %}
+  <form class="mail-readall-bar" method="post" action="/mail/accounts/{{ account.id }}/read-all">
+    <input type="hidden" name="folder" value="{{ folder }}">
+    <button class="btn mail-readall-btn" type="submit">✓ 全部标为已读（{{ total_unread }} 封未读）</button>
+  </form>
+  {% endif %}
   <div class="console-list-links">
     <a class="btn btn-primary btn-sm" href="/mail/compose{% if account %}?account_id={{ account.id }}{% endif %}">＋ 写邮件</a>
     {% if account %}
     <form method="post" action="/mail/accounts/{{ account.id }}/sync" style="display:inline">
       <button class="btn btn-sm" type="submit">立即同步</button>
     </form>
-    {% if total_unread %}
-    <form method="post" action="/mail/accounts/{{ account.id }}/read-all" style="display:inline">
-      <input type="hidden" name="folder" value="{{ folder }}">
-      <button class="btn btn-sm" type="submit">全部标为已读 ({{ total_unread }})</button>
-    </form>
-    {% endif %}
     {% endif %}
     <form method="post" action="/mail/tracking-toggle" style="display:inline">
       <button class="btn btn-sm" type="submit" title="打开记录（含客户端自动预取可能）">邮件打开追踪：{{ "开" if tracking_enabled else "关" }}</button>

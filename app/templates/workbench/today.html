@@ -11,6 +11,12 @@
   <div class="card kpi"><div class="kpi-label">样品待问反馈</div><div class="kpi-value">{{ overview.sample_followups|length }}</div></div>
 </section>
 <section class="card">
+  <div class="card-head"><h2>报价审核</h2><a href="/quote-requests">审核队列 →</a></div>
+  <section class="kpi-row">
+    <div class="card kpi"><div class="kpi-label">待审核报价申请</div><div class="kpi-value">{{ quote_requests_pending }}</div><div class="kpi-sub">批准后按价格表自动报价；无价格档位只发准备中邮件</div></div>
+  </section>
+</section>
+<section class="card">
   <div class="card-head"><h2>WhatsApp</h2><a href="/whatsapp">会话列表 →</a></div>
   <section class="kpi-row">
     <div class="card kpi"><div class="kpi-label">今日入站</div><div class="kpi-value">{{ whatsapp.today.inbound }}</div></div>

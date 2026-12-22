@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}报价申请 #{{ req.id }} · {{ app_name }}{% endblock %}
+{% block page_title %}报价申请 #{{ req.id }}{% endblock %}
+{% block content %}
+{% if msg %}<section class="card"><p>{{ msg }}</p></section>{% endif %}
+<p><a href="/quote-requests">← 返回审核队列</a></p>
+<section class="grid-2">
+  <div class="card">
+    <div class="card-head"><h2>{{ req.company_name or req.contact_name }}</h2>
+      <span class="badge{% if req.status == 'pending' %} badge-accent{% endif %}">{{ req.status_label }}</span>
+    </div>
+    <dl class="console-kv">
+      <dt>联系人</dt><dd>{{ req.contact_name or "—" }}</dd>
+      <dt>邮箱</dt><dd>{{ req.email }}</dd>
+      <dt>WhatsApp</dt><dd>{{ req.whatsapp or "—" }}</dd>
+      <dt>国家</dt><dd>{{ req.country or "—" }}</dd>
+      <dt>产品</dt><dd>{{ req.product_label }}{% if req.product_slug %}（{{ req.product_slug }}）{% endif %}</dd>
+      <dt>数量</dt><dd>{{ req.quantity or "—" }}</dd>
+      <dt>定制需求</dt><dd>{{ req.customization_notes or "—" }}</dd>
+      <dt>来源页面</dt><dd>{{ req.source_page or "—" }}</dd>
+      <dt>提交时间</dt><dd>{{ req.created_at | shanghai('%Y-%m-%d %H:%M') }}</dd>
+      {% if req.quote_id %}<dt>报价单</dt><dd><a href="/quotes/{{ req.quote_id }}">打开报价 #{{ req.quote_id }}</a></dd>{% endif %}
+      {% if req.opportunity_id %}<dt>商机</dt><dd><a href="/opportunities/{{ req.opportunity_id }}">打开商机</a></dd>{% endif %}
+      {% if req.email_status %}<dt>邮件</dt><dd>{{ req.email_status }}</dd>{% endif %}
+      {% if req.whatsapp_status %}<dt>WhatsApp 通知</dt><dd>{{ req.whatsapp_status }}</dd>{% endif %}
+      {% if req.review_note %}<dt>审核备注</dt><dd>{{ req.review_note }}</dd>{% endif %}
+    </dl>
+    {% if req.hint_list %}
+    <h3 class="console-profile-h">审核提示（仅供参考，不自动拒绝）</h3>
+    <ul>{% for h in req.hint_list %}<li>{{ h }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if req.status == 'pending' %}
+    <h3 class="console-profile-h">审核</h3>
+    {% if tier %}
+    <p class="card-hint">价格表命中：{{ tier.min_qty }}+ 档，{{ tier.currency }} {{ "%.2f"|format(tier.unit_price) }}/件。批准后自动生成报价单（有效期 15 天）并邮件发送{% if req.whatsapp %}，WhatsApp 在 24 小时窗口内时同步通知{% endif %}。</p>
+    {% else %}
+    <p class="card-hint">价格表无对应档位：批准后只发“已批准、报价准备中”邮件，并建草稿报价待你填价，不会自动发价。可先到 <a href="/settings/price-tables">价格表设置</a> 补档位再批准。</p>
+    {% endif %}
+    <form method="post" action="/quote-requests/{{ req.id }}/approve">
+      <div class="field"><label>审核备注（内部）</label><input type="text" name="review_note" placeholder="可选"></div>
+      <button class="btn btn-primary" type="submit">批准{% if tier %}并自动报价{% endif %}</button>
+    </form>
+    <form method="post" action="/quote-requests/{{ req.id }}/reject" style="margin-top:12px">
+      <div class="field"><label>拒绝备注（内部）</label><input type="text" name="review_note" placeholder="可选"></div>
+      <label><input type="checkbox" name="send_decline"> 同时发送婉拒邮件（默认不发）</label>
+      <div><button class="btn" type="submit">拒绝</button></div>
+    </form>
+    {% endif %}
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>客户档案</h2></div>
+    {% include "_profile_rail.html" %}
+    {% if not profile_rail %}<p class="empty">未关联客户档案。</p>{% endif %}
+  </div>
+</section>
+{% endblock %}

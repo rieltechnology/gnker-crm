@@ -47,4 +47,4 @@ def test_sidebar_nav_items_all_have_line_icons(client):
     # it renders only when unread messages exist.)
     resp = client.get("/dashboard")
     assert resp.status_code == 200
-    assert resp.text.count('class="nav-icon"') == 38  # 37 + Messenger (2026-12-22)
+    assert resp.text.count('class="nav-icon"') == 40  # +Messenger, 报价审核, 价格表设置 (2026-12-22)

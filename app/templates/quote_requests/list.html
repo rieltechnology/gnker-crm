@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}报价审核 · {{ app_name }}{% endblock %}
+{% block page_title %}报价审核{% endblock %}
+{% block content %}
+{% if msg %}<section class="card"><p>{{ msg }}</p></section>{% endif %}
+<section class="card">
+  <div class="card-head">
+    <h2>网站报价申请（审核后自动报价）</h2>
+    <a href="/settings/price-tables">价格表设置（{{ price_tier_count }} 档）→</a>
+  </div>
+  <p class="card-hint">
+    官网表单提交后先到这里审核。批准后：价格表有对应档位 → 自动生成报价单并邮件发送；
+    没有价格档位 → 只发“已批准、报价准备中”邮件并建草稿报价待填价，绝不自动编价。
+  </p>
+  <div class="toolbar">
+    <a class="btn btn-sm{% if not status %} btn-primary{% endif %}" href="/quote-requests">全部</a>
+    {% for key, label in status_labels.items() %}
+    <a class="btn btn-sm{% if status == key %} btn-primary{% endif %}" href="/quote-requests?status={{ key }}">{{ label }} ({{ counts[key] }})</a>
+    {% endfor %}
+  </div>
+  {% if requests %}
+  <table class="table">
+    <thead><tr><th>申请</th><th>产品 / 数量</th><th>审核提示</th><th>状态</th><th>提交时间</th></tr></thead>
+    <tbody>
+    {% for r in requests %}
+      <tr>
+        <td>
+          <a href="/quote-requests/{{ r.id }}"><strong>{{ r.company_name or r.contact_name }}</strong></a>
+          <div class="sub">{{ r.contact_name }} · {{ r.email }}{% if r.country %} · {{ r.country }}{% endif %}</div>
+        </td>
+        <td>{{ r.product_label }}<div class="sub">数量 {{ r.quantity or "—" }}</div></td>
+        <td>{% for h in r.hint_list %}<span class="badge">{{ h }}</span> {% else %}<span class="text-muted">无</span>{% endfor %}</td>
+        <td><span class="badge{% if r.status == 'pending' %} badge-accent{% endif %}">{{ r.status_label }}</span></td>
+        <td>{{ r.created_at | shanghai('%Y-%m-%d %H:%M') }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% include "_pagination.html" %}
+  {% else %}
+  <p class="empty">暂无报价申请。官网表单接入后，申请会出现在这里。</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1383,3 +1383,46 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
   .rail-tag-del button { min-height: 32px; min-width: 32px; }
   .rail-details summary { min-height: 44px; display: flex; align-items: center; }
 }
+
+/* ---- Sidebar blank-gap fix (owner bug, 2026-12-22) ----
+   Desktop mail console scrolled past the shell: console panes grew
+   to content height (3235px) overflowing the fixed-height .console
+   grid, so body was far taller than .shell and the sticky sidebar
+   ended mid-page leaving light blank below. Constrain panes to the
+   console height with internal scroll, and harden the sidebar:
+   sticky + 100dvh + align-self flex-start so its dark background
+   always fills the viewport. Mobile drawer/tabbar untouched. */
+@media (min-width: 901px) {
+  .sidebar {
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+    height: 100vh;
+    height: 100dvh;
+  }
+  .nav { flex: 1; min-height: 0; overflow-y: auto; }
+}
+@media (min-width: 1101px) {
+  .console > .console-list,
+  .console > .console-chat,
+  .console > .console-profile {
+    height: 100%;
+    max-height: 100%;
+    min-height: 0;
+  }
+  .console-list { overflow: hidden; }
+  .console-rows { flex: 1; min-height: 0; overflow-y: auto; }
+  .console-chat { overflow: hidden; }
+  .console-thread { flex: 1; min-height: 0; overflow-y: auto; }
+  .console-profile { overflow-y: auto; }
+}
+
+/* 一键已读固定行 (2026-12-22): directly under the folder tabs,
+   full-width and tappable on mobile — never buried in the tool links. */
+.mail-readall-bar { margin: 0 0 10px; }
+.mail-readall-btn {
+  width: 100%; min-height: 44px; font-size: 15px; font-weight: 700;
+  background: #eef4ff; border: 1px solid #b9cdf5; color: #1d4ed8;
+  border-radius: 10px; cursor: pointer;
+}
+.mail-readall-btn:hover { background: #dbeafe; }

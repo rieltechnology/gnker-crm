@@ -57,6 +57,7 @@ from app.routers import (
     product_assets,
     products,
     profile_rail,
+    quote_requests,
     quotes,
     reports,
     samples,
@@ -88,7 +89,8 @@ PUBLIC_PATHS = {"/login", "/setup", "/health", "/robots.txt",
                  "/auth/google/callback",
                  "/auth/google/ga4/callback", "/auth/google/gsc/callback",
                  "/api/sourcing/collect", "/api/collect/ping",
-                 "/api/inquiries", "/api/whatsapp/webhook",
+                 "/api/inquiries", "/api/quote-requests",
+                 "/api/whatsapp/webhook",
                  "/api/messenger/webhook",
                  "/acquisition/unsubscribe"}
 PUBLIC_PREFIXES = ("/static", "/api/web-chat", "/track/open/")
@@ -180,6 +182,15 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 )
             except Exception:
                 request.state.messenger_unread_total = 0
+            # Pending quote requests, for the sidebar badge.
+            try:
+                from app.models.quote_request import QuoteRequest as _QR
+
+                request.state.quote_requests_pending = (
+                    db.query(_QR).filter(_QR.status == "pending").count()
+                )
+            except Exception:
+                request.state.quote_requests_pending = 0
         finally:
             db.close()
         request.state.user = user
@@ -312,6 +323,7 @@ for module in (
     products,
     product_assets,
     profile_rail,
+    quote_requests,
     reports,
     platform_export,
     settings,
