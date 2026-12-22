@@ -30,6 +30,7 @@ from app.models import (
     WhatsappAccount,
     WhatsappMessage,
 )
+from app.models.web_chat import WebChatConversation, WebChatMessage
 from app.services import ai_chain
 from app.services.auth import get_current_user
 
@@ -234,6 +235,40 @@ def ai_messenger_reply(payload: dict, db: Session = Depends(get_db), user=Depend
     ]
     try:
         draft = ai_chain.draft_messenger_reply(blocks)
+    except ai_chain.AIChainError as e:
+        return _ai_error(e)
+    return JSONResponse({"ok": True, "draft": draft, "ai": True})
+
+
+@router.post("/api/ai/webchat-reply")
+def ai_webchat_reply(payload: dict, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """AI draft for a website-chat conversation — draft only."""
+    if not ai_chain.is_configured():
+        return _not_configured()
+    try:
+        conv_id = int(payload.get("conversation_id") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=404, detail="conversation not found")
+    conv = db.get(WebChatConversation, conv_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="conversation not found")
+    messages = (
+        db.query(WebChatMessage)
+        .filter(WebChatMessage.conversation_id == conv.id)
+        .order_by(WebChatMessage.id.desc())
+        .limit(20)
+        .all()
+    )[::-1]
+    blocks = [
+        {
+            "direction": "incoming" if m.sender == "visitor" else "outgoing",
+            "body": (m.body or "").strip(),
+        }
+        for m in messages
+        if m.sender in ("visitor", "ai", "agent")
+    ]
+    try:
+        draft = ai_chain.draft_webchat_reply(blocks)
     except ai_chain.AIChainError as e:
         return _ai_error(e)
     return JSONResponse({"ok": True, "draft": draft, "ai": True})

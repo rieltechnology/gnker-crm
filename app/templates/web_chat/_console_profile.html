@@ -1,0 +1,53 @@
+<aside class="console-profile card">
+  <div class="console-profile-head">
+    <span class="console-avatar console-avatar-lg" aria-hidden="true">{{ customer_name[:1] | upper }}</span>
+    <div>
+      <strong>{{ customer_name }}</strong>
+      <div class="sub">网站聊天 · {{ lang_name }}{% if conv.language %}（{{ conv.language }}）{% endif %}</div>
+    </div>
+  </div>
+  <dl class="console-kv">
+    <dt>来源页面</dt><dd>{{ conv.source_page or '—' }}</dd>
+    <dt>访客邮箱</dt><dd>{% if conv.visitor_email %}<a href="mailto:{{ conv.visitor_email }}">{{ conv.visitor_email }}</a>{% if conv.email_opt_out %}（已退订跟进邮件）{% endif %}{% else %}（未留，匿名访客）{% endif %}</dd>
+    <dt>在线状态</dt><dd>{% if visitor_offline %}离线{% if conv.visitor_email %}（回复邮件同步）{% endif %}{% else %}在线{% endif %}</dd>
+    <dt>开始于</dt><dd>{{ conv.created_at | shanghai }}</dd>
+  </dl>
+
+  {% if not person %}
+  <form method="post" action="/web-chat/{{ conv.id }}/link" class="console-link-form">
+    <label class="text-muted">未关联联系人：</label>
+    <select name="person_id" required>
+      <option value="">选择联系人…</option>
+      {% for p in people %}<option value="{{ p.id }}">{{ p.name }}{% if p.email %} ({{ p.email }}){% endif %}</option>{% endfor %}
+    </select>
+    <button class="btn" type="submit">关联到此联系人</button>
+    <a class="btn" href="/people/new">新建联系人</a>
+  </form>
+  {% endif %}
+
+  {% include "_profile_rail.html" %}
+
+  <h3 class="console-profile-h">会话管理</h3>
+  <p class="sub">指派、状态和内部备注只在团队内可见。访客新消息自动变「待回复」，回复后变「跟进中」，已完结同时关闭会话。</p>
+  <div class="console-status-btns">
+    {% for s in mgmt_statuses %}
+    <form method="post" action="/web-chat/{{ conv.id }}/status" style="display:inline">
+      <input type="hidden" name="status" value="{{ s }}">
+      <button class="btn btn-sm{% if conv.mgmt_status == s %} btn-primary{% endif %}" type="submit">{{ mgmt_labels[s] }}</button>
+    </form>
+    {% endfor %}
+  </div>
+  <form method="post" action="/web-chat/{{ conv.id }}/assign" class="console-assign-form">
+    <label class="text-muted">指派给：</label>
+    <select name="assigned_user_id">
+      <option value="" {% if not conv.assigned_user_id %}selected{% endif %}>未指派</option>
+      {% for u in users %}<option value="{{ u.id }}" {% if conv.assigned_user_id == u.id %}selected{% endif %}>{{ u.display_name or u.email }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-sm" type="submit">保存指派</button>
+  </form>
+  <form method="post" action="/web-chat/{{ conv.id }}/note">
+    <div class="field"><label>内部备注</label>
+    <textarea name="internal_note" rows="3" style="width:100%" placeholder="例如：问 K400 500pcs，等邮箱确认后报价。">{{ conv.internal_note }}</textarea></div>
+    <p><button class="btn btn-sm" type="submit">保存备注</button></p>
+  </form>
+</aside>

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}网站聊天 · {{ app_name }}{% endblock %}
+{% block page_title %}网站聊天{% endblock %}
+{% block content %}
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+{% if request.query_params.get('ok') == 'offline-emailed' %}<p class="text-muted">回复已发到聊天，并已邮件同步给离线访客（可直接回邮件续聊）。</p>{% endif %}
+{% if request.query_params.get('ok') == 'summary-sent' %}<p class="text-muted">会话摘要邮件已发送。</p>{% endif %}
+{% if request.query_params.get('ok') == 'summary-failed' %}<p class="form-error">摘要邮件发送失败，请检查邮箱设置后重试。</p>{% endif %}
+<div class="console{% if selected %} console--selected{% endif %}" id="wc-console">
+  {% include "web_chat/_console_list.html" %}
+  <section class="console-chat card">
+    {% if selected %}
+    {% include "web_chat/_console_chat.html" %}
+    {% else %}
+    <div class="console-empty">
+      <p class="console-empty-title">选择左侧对话开始回复</p>
+      <p class="text-muted">gnker.com 访客的在线聊天。AI 先自动回复；转人工或你回复后 AI 不再插话。访客留邮箱后自动建档，离线时回复会邮件同步。待回复超过 {{ waiting_alert_hours }} 小时标红。</p>
+      <p><a class="btn btn-sm" href="/web-chat/presets">自动回复预设</a> <a class="btn btn-sm" href="/web-chat/install">手机安装</a></p>
+    </div>
+    {% endif %}
+  </section>
+  {% if selected %}
+  {% include "web_chat/_console_profile.html" %}
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+{% if selected %}
+{% if agnes_enabled %}<script src="{{ static_url('js/agnes.js') }}"></script>{% endif %}
+<script>
+(function () {
+  var toggle = document.getElementById("console-profile-toggle");
+  var root = document.getElementById("wc-console");
+  if (toggle && root) toggle.addEventListener("click", function () { root.classList.toggle("console--profile-open"); });
+  var thread = document.getElementById("console-thread");
+  if (thread) thread.scrollTop = thread.scrollHeight;
+  var body = document.getElementById("msg-body");
+  document.querySelectorAll(".webchat-shortcut").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var text = btn.getAttribute("data-content") || "";
+      if (body) { body.value = body.value ? body.value + "\n" + text : text; body.focus(); }
+    });
+  });
+  {% if agnes_enabled %}
+  var replyBtn = document.getElementById("ai-reply-btn");
+  if (replyBtn && body) {
+    replyBtn.addEventListener("click", function () {
+      window.Agnes.setBusy(replyBtn, true);
+      window.Agnes.draft("/api/ai/webchat-reply", { conversation_id: {{ conv.id }} })
+        .then(function (draft) { body.value = draft; window.Agnes.markAi(body); body.focus(); })
+        .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
+        .finally(function () { window.Agnes.setBusy(replyBtn, false, "✨ AI 起草回复"); });
+    });
+  }
+  {% endif %}
+})();
+</script>
+{% endif %}
+{% endblock %}

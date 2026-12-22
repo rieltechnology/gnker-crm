@@ -42,22 +42,29 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.models import Company, Person, User
 from app.models.web_chat import (
+    MGMT_LABELS,
+    MGMT_STATUSES,
     SENDER_AGENT,
     SENDER_AI,
     SENDER_VISITOR,
+    STATUS_CLOSED,
     STATUS_OPEN,
     WebChatConversation,
     WebChatMessage,
 )
+from app.services.profile_rail import build_profile_rail
 from app.rendering import templates
-from app.routers.common import page_ctx
+from app.routers.common import page_ctx, paginate_list
 from app.services import web_chat as chat
 from app.services import web_chat_presets as presets
 from app.services.auth import get_current_user
 from app.services.language import contains_cjk, language_name
 
 router = APIRouter(tags=["web-chat"])
+
+from app.services.auth import get_current_user as chat_current_user
 
 ALLOWED_ORIGINS = {"https://gnker.com", "https://www.gnker.com"}
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -216,6 +223,7 @@ async def send_message(
         == 0
     )
     visitor_msg = chat.add_message(db, conv, SENDER_VISITOR, body)
+    chat.grade_lead(db, conv)
     db.commit()
     db.refresh(visitor_msg)
     replies = [visitor_msg]
@@ -282,7 +290,9 @@ async def submit_email(
     email = str(data.get("email") or "").strip()[:255]
     if not EMAIL_RE.match(email):
         return JSONResponse({"detail": "invalid email"}, status_code=422)
-    conv.visitor_email = email
+    conv.visitor_email = email.lower()
+    chat.link_identity_by_email(db, conv, email)
+    chat.grade_lead(db, conv)
     db.commit()
     chat.send_alert(db, conv, "网站聊天访客留了邮箱")
     db.commit()
@@ -481,8 +491,58 @@ async def presets_save(
     return RedirectResponse(url="/web-chat/presets?saved=1", status_code=303)
 
 
-@router.get("/web-chat")
-def inbox(request: Request, db: Session = Depends(get_db)):
+WAITING_ALERT_HOURS = 4
+
+
+def _entry(db, conv, unread_n, user_id):
+    from datetime import datetime, timedelta
+
+    last = (
+        db.query(WebChatMessage)
+        .filter(WebChatMessage.conversation_id == conv.id)
+        .order_by(WebChatMessage.id.desc())
+        .first()
+    )
+    person = db.get(Person, conv.person_id) if conv.person_id else None
+    company = db.get(Company, conv.company_id) if conv.company_id else None
+    assignee = (
+        db.get(User, conv.assigned_user_id) if conv.assigned_user_id else None
+    )
+    waiting_label, waiting_overdue = "", False
+    if conv.mgmt_status == "pending" and conv.last_visitor_at:
+        waited = datetime.utcnow() - conv.last_visitor_at
+        hours = waited.total_seconds() / 3600
+        if hours >= 1:
+            waiting_label = f"已等 {int(hours)} 小时"
+        elif waited.total_seconds() >= 60:
+            waiting_label = f"已等 {int(waited.total_seconds() // 60)} 分钟"
+        waiting_overdue = hours > WAITING_ALERT_HOURS
+    name = (
+        (person.name if person else "")
+        or conv.visitor_email
+        or f"网站访客 #{conv.id}"
+    )
+    return {
+        "conv": conv,
+        "unread": unread_n or 0,
+        "last": last,
+        "person": person,
+        "company": company,
+        "assignee": assignee,
+        "name": name,
+        "lang_name": language_name(chat.conversation_language(db, conv)),
+        "waiting_label": waiting_label,
+        "waiting_overdue": waiting_overdue,
+    }
+
+
+def _list_context(request, db, user):
+    params = request.query_params
+    status_filter = params.get("status")
+    if status_filter not in MGMT_STATUSES:
+        status_filter = None
+    mine_filter = params.get("mine") == "1"
+    search_q = (params.get("q") or "").strip()
     unread = (
         db.query(
             WebChatMessage.conversation_id,
@@ -498,81 +558,133 @@ def inbox(request: Request, db: Session = Depends(get_db)):
     rows = (
         db.query(WebChatConversation, unread.c.n)
         .outerjoin(unread, unread.c.conversation_id == WebChatConversation.id)
-        .order_by(
-            func.coalesce(unread.c.n, 0).desc(),
-            WebChatConversation.last_message_at.desc(),
-        )
-        .limit(100)
+        .order_by(WebChatConversation.last_message_at.desc())
         .all()
     )
-    conversations = []
-    for conv, unread_n in rows:
-        last = (
+    entries = [_entry(db, conv, n, user.id if user else 0) for conv, n in rows]
+    counts = {"all": len(entries), "mine": 0}
+    for e in entries:
+        counts[e["conv"].mgmt_status] = counts.get(e["conv"].mgmt_status, 0) + 1
+        if user and e["conv"].assigned_user_id == user.id:
+            counts["mine"] += 1
+    filtered = entries
+    if status_filter:
+        filtered = [e for e in filtered if e["conv"].mgmt_status == status_filter]
+    if mine_filter and user:
+        filtered = [e for e in filtered if e["conv"].assigned_user_id == user.id]
+    if search_q:
+        needle = search_q.lower()
+        filtered = [
+            e for e in filtered
+            if needle in " ".join([
+                e["name"], e["conv"].visitor_email or "",
+                e["conv"].source_page or "",
+                e["company"].name if e["company"] else "",
+                (e["last"].body if e["last"] else "") or "",
+            ]).lower()
+        ]
+    pagination = paginate_list(filtered, request)
+    return dict(
+        conversations=pagination.items,
+        pagination=pagination,
+        status_filter=status_filter,
+        mine_filter=mine_filter,
+        search_q=search_q,
+        counts=counts,
+        mgmt_labels=MGMT_LABELS,
+        waiting_alert_hours=WAITING_ALERT_HOURS,
+    )
+
+
+def _console_context(request, db, user, selected=None, error="", ok="",
+                     draft="", summary_draft=""):
+    ctx = _list_context(request, db, user)
+    ctx.update(selected=selected, error=error, ok=ok, draft=draft,
+               summary_draft=summary_draft)
+    if selected is not None:
+        conv = selected
+        messages = (
             db.query(WebChatMessage)
             .filter(WebChatMessage.conversation_id == conv.id)
-            .order_by(WebChatMessage.id.desc())
-            .first()
+            .order_by(WebChatMessage.id)
+            .all()
         )
+        changed = False
+        for msg in messages:
+            if msg.sender == SENDER_VISITOR and not msg.is_read:
+                msg.is_read = True
+                changed = True
+        if changed:
+            db.commit()
+        failed = chat.ensure_message_translations(db, messages)
         lang = chat.conversation_language(db, conv)
-        conversations.append(
-            {
-                "conv": conv,
-                "unread": unread_n or 0,
-                "last": last,
-                "lang_name": language_name(lang),
-            }
-        )
-    return templates.TemplateResponse(
-        request,
-        "web_chat/list.html",
-        page_ctx(request, "web_chat", conversations=conversations),
-    )
-
-
-def _render_thread(request, db, conv, error="", draft=""):
-    messages = (
-        db.query(WebChatMessage)
-        .filter(WebChatMessage.conversation_id == conv.id)
-        .order_by(WebChatMessage.id)
-        .all()
-    )
-    changed = False
-    for msg in messages:
-        if msg.sender == SENDER_VISITOR and not msg.is_read:
-            msg.is_read = True
-            changed = True
-    if changed:
-        db.commit()
-    # Visitor/AI messages auto-translate to Chinese for reading;
-    # cached on the row, failures only mark the row in the template.
-    failed = chat.ensure_message_translations(db, messages)
-    lang = chat.conversation_language(db, conv)
-    return templates.TemplateResponse(
-        request,
-        "web_chat/detail.html",
-        page_ctx(
-            request,
-            "web_chat",
+        person = db.get(Person, conv.person_id) if conv.person_id else None
+        company = db.get(Company, conv.company_id) if conv.company_id else None
+        if company is None and person is not None:
+            company = db.get(Company, person.company_id)
+        ctx.update(
             conv=conv,
             messages=messages,
             shortcuts=presets.enabled_shortcuts(db),
             lang_name=language_name(lang),
             lang_code=lang,
             translate_failed=failed,
-            error=error,
-            draft=draft,
-        ),
+            person=person,
+            company=company,
+            customer_name=(person.name if person else "")
+            or conv.visitor_email or f"网站访客 #{conv.id}",
+            profile_rail=build_profile_rail(
+                db,
+                company.id if company else None,
+                person.id if person else None,
+            ),
+            rail_next=f"/web-chat/{conv.id}",
+            people=db.query(Person).order_by(Person.name.asc()).limit(200).all(),
+            users=db.query(User)
+            .filter(User.is_active == True)  # noqa: E712
+            .order_by(User.display_name.asc(), User.email.asc())
+            .all(),
+            mgmt_statuses=MGMT_STATUSES,
+            visitor_offline=chat.visitor_offline(conv),
+        )
+    return page_ctx(request, "web_chat", **ctx)
+
+
+@router.get("/web-chat")
+def inbox(request: Request, db: Session = Depends(get_db),
+          user=Depends(chat_current_user)):
+    return templates.TemplateResponse(
+        request, "web_chat/console.html", _console_context(request, db, user)
+    )
+
+
+@router.get("/web-chat/unsubscribe")
+def unsubscribe(id: int = 0, sig: str = "", db: Session = Depends(get_db)):
+    """Public one-click opt-out for offline chat emails (HMAC)."""
+    from fastapi.responses import HTMLResponse
+
+    conv = db.get(WebChatConversation, id) if id else None
+    if conv is None or not chat.verify_unsubscribe_token(id, sig):
+        return HTMLResponse("<p>Invalid unsubscribe link.</p>", status_code=400)
+    conv.email_opt_out = True
+    db.add(conv)
+    db.commit()
+    return HTMLResponse(
+        "<p>You have been unsubscribed from GNKER chat follow-up "
+        "emails. You can still chat with us on gnker.com any time.</p>"
     )
 
 
 @router.get("/web-chat/{conversation_id}")
-def thread(
-    conversation_id: int, request: Request, db: Session = Depends(get_db)
-):
+def thread(conversation_id: int, request: Request,
+           db: Session = Depends(get_db), user=Depends(chat_current_user)):
     conv = db.get(WebChatConversation, conversation_id)
     if conv is None:
         return RedirectResponse(url="/web-chat", status_code=303)
-    return _render_thread(request, db, conv)
+    return templates.TemplateResponse(
+        request, "web_chat/console.html",
+        _console_context(request, db, user, selected=conv),
+    )
 
 
 @router.post("/web-chat/{conversation_id}/reply")
@@ -582,6 +694,7 @@ def agent_reply(
     body: str = Form(""),
     auto_translate: str = Form(""),
     db: Session = Depends(get_db),
+    user=Depends(chat_current_user),
 ):
     conv = db.get(WebChatConversation, conversation_id)
     if conv is None:
@@ -590,11 +703,6 @@ def agent_reply(
     if body and conv.status == STATUS_OPEN:
         sent_body = body
         original = ""
-        # Chinese draft + auto-translate on: translate into the
-        # visitor's language before sending. English drafts (incl.
-        # English shortcuts) are never re-translated. On failure
-        # nothing is sent — the Chinese original must never reach
-        # the visitor by accident.
         if auto_translate == "1" and contains_cjk(body):
             target = chat.conversation_language(db, conv) or "en"
             if target != "zh":
@@ -606,23 +714,27 @@ def agent_reply(
                 try:
                     sent_body = translate_text(db, body, target)
                 except TranslateError:
-                    return _render_thread(
-                        request,
-                        db,
-                        conv,
-                        error=(
-                            "自动翻译失败，消息未发送。请重试，"
-                            "或关掉自动翻译改用英文直发。"
+                    return templates.TemplateResponse(
+                        request, "web_chat/console.html",
+                        _console_context(
+                            request, db, user, selected=conv,
+                            error="自动翻译失败，消息未发送。请重试，或关掉自动翻译改用英文直发。",
+                            draft=body,
                         ),
-                        draft=body,
                     )
                 original = body
         msg = chat.add_message(db, conv, SENDER_AGENT, sent_body)
         if original:
             msg.original_body = original
-        # A human is on it now — AI stops auto-replying here.
         conv.needs_human = True
         db.commit()
+        # Offline continuity: visitor gone + email left -> also email.
+        result = chat.maybe_email_offline_reply(db, conv, sent_body)
+        if result == "sent":
+            return RedirectResponse(
+                url=f"/web-chat/{conversation_id}?ok=offline-emailed",
+                status_code=303,
+            )
     return RedirectResponse(
         url=f"/web-chat/{conversation_id}", status_code=303
     )
@@ -637,6 +749,135 @@ def agent_close(conversation_id: int, db: Session = Depends(get_db)):
     return RedirectResponse(
         url=f"/web-chat/{conversation_id}", status_code=303
     )
+
+
+# ---- Conversation management ----
+
+@router.post("/web-chat/{conversation_id}/status")
+def set_status(conversation_id: int, status: str = Form(""),
+               db: Session = Depends(get_db)):
+    from fastapi.responses import PlainTextResponse
+
+    conv = db.get(WebChatConversation, conversation_id)
+    if conv is None:
+        return PlainTextResponse("会话不存在", status_code=404)
+    if status not in MGMT_STATUSES:
+        return PlainTextResponse("状态无效", status_code=400)
+    conv.mgmt_status = status
+    conv.status = STATUS_CLOSED if status == "done" else STATUS_OPEN
+    db.add(conv)
+    db.commit()
+    return RedirectResponse(url=f"/web-chat/{conversation_id}", status_code=303)
+
+
+@router.post("/web-chat/{conversation_id}/assign")
+def assign(conversation_id: int, assigned_user_id: str = Form(""),
+           db: Session = Depends(get_db)):
+    from fastapi.responses import PlainTextResponse
+
+    conv = db.get(WebChatConversation, conversation_id)
+    if conv is None:
+        return PlainTextResponse("会话不存在", status_code=404)
+    raw = (assigned_user_id or "").strip()
+    if raw in ("", "0"):
+        conv.assigned_user_id = None
+    else:
+        try:
+            target = db.get(User, int(raw))
+        except ValueError:
+            target = None
+        if target is None or not target.is_active:
+            return PlainTextResponse("指派人无效", status_code=400)
+        conv.assigned_user_id = target.id
+    db.add(conv)
+    db.commit()
+    return RedirectResponse(url=f"/web-chat/{conversation_id}", status_code=303)
+
+
+@router.post("/web-chat/{conversation_id}/note")
+def save_note(conversation_id: int, internal_note: str = Form(""),
+              db: Session = Depends(get_db)):
+    conv = db.get(WebChatConversation, conversation_id)
+    if conv is not None:
+        conv.internal_note = internal_note or ""
+        db.add(conv)
+        db.commit()
+    return RedirectResponse(url=f"/web-chat/{conversation_id}", status_code=303)
+
+
+@router.post("/web-chat/{conversation_id}/link")
+def link_person(conversation_id: int, person_id: int = Form(...),
+                db: Session = Depends(get_db)):
+    conv = db.get(WebChatConversation, conversation_id)
+    person = db.get(Person, person_id)
+    if conv is not None and person is not None:
+        conv.person_id = person.id
+        conv.company_id = person.company_id
+        if person.email and not conv.visitor_email:
+            conv.visitor_email = person.email
+        chat.grade_lead(db, conv)
+        db.add(conv)
+        db.commit()
+    return RedirectResponse(url=f"/web-chat/{conversation_id}", status_code=303)
+
+
+@router.post("/web-chat/{conversation_id}/summary-draft")
+def summary_draft(request: Request, conversation_id: int,
+                  db: Session = Depends(get_db),
+                  user=Depends(chat_current_user)):
+    """AI-draft the session summary; staff confirms before send."""
+    conv = db.get(WebChatConversation, conversation_id)
+    if conv is None:
+        return RedirectResponse(url="/web-chat", status_code=303)
+    try:
+        draft = chat.draft_summary(db, conv)
+        error = ""
+    except Exception as exc:  # noqa: BLE001
+        draft, error = "", f"摘要起草失败：{exc}"
+    return templates.TemplateResponse(
+        request, "web_chat/console.html",
+        _console_context(request, db, user, selected=conv, error=error,
+                         summary_draft=draft),
+    )
+
+
+@router.post("/web-chat/{conversation_id}/summary-send")
+def summary_send(conversation_id: int, body: str = Form(""),
+                 db: Session = Depends(get_db)):
+    """Send the staff-confirmed summary email (never auto-sent)."""
+    from datetime import datetime
+
+    conv = db.get(WebChatConversation, conversation_id)
+    if conv is None or not conv.visitor_email or not body.strip():
+        return RedirectResponse(
+            url=f"/web-chat/{conversation_id}?ok=summary-skipped",
+            status_code=303,
+        )
+    try:
+        from app.services.mail_send import default_from_account, send_mail
+
+        account = default_from_account(db)
+        if account is None:
+            raise RuntimeError("no mail account")
+        send_mail(
+            db, account, [conv.visitor_email], [],
+            f"Summary of our GNKER chat [WC-{conv.id}]",
+            body.strip(), track=False,
+        )
+        conv.summary_sent_at = datetime.utcnow()
+        db.add(conv)
+        db.commit()
+        ok = "summary-sent"
+    except Exception as exc:  # noqa: BLE001
+        print(f"[web_chat] summary email failed: {exc}", flush=True)
+        db.rollback()
+        ok = "summary-failed"
+    return RedirectResponse(
+        url=f"/web-chat/{conversation_id}?ok={ok}", status_code=303
+    )
+
+
+
 
 @router.get("/api/workbench/unread-counts")
 def unread_counts(

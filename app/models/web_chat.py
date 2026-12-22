@@ -33,6 +33,14 @@ from app.database import Base
 STATUS_OPEN = "open"
 STATUS_CLOSED = "closed"
 
+# management status values (console tabs, same vocabulary as
+# WhatsApp/Messenger): pending=待回复 following=跟进中 done=已完结
+MGMT_PENDING = "pending"
+MGMT_FOLLOWING = "following"
+MGMT_DONE = "done"
+MGMT_STATUSES = (MGMT_PENDING, MGMT_FOLLOWING, MGMT_DONE)
+MGMT_LABELS = {MGMT_PENDING: "待回复", MGMT_FOLLOWING: "跟进中", MGMT_DONE: "已完结"}
+
 # message sender values
 SENDER_VISITOR = "visitor"
 SENDER_AI = "ai"
@@ -66,6 +74,28 @@ class WebChatConversation(Base):
     visitor_email: Mapped[str] = mapped_column(String(255), default="")
     # SHA-256 hex of the visitor IP — rate limiting only, never shown.
     ip_hash: Mapped[str] = mapped_column(String(64), default="")
+    # Console management (2026-12-22): tab status, assignee, note.
+    mgmt_status: Mapped[str] = mapped_column(
+        String(20), default=MGMT_PENDING, nullable=False
+    )
+    assigned_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id")
+    )
+    internal_note: Mapped[str] = mapped_column(Text, default="")
+    # Identity merge: set when the visitor leaves an email (matched
+    # or created person/company) or staff link manually.
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"))
+    company_id: Mapped[int | None] = mapped_column(
+        ForeignKey("companies.id")
+    )
+    # Lead grading: email + MOQ/price/quantity intent.
+    high_intent: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Offline email continuity: opt-out + per-day send counter.
+    email_opt_out: Mapped[bool] = mapped_column(Boolean, default=False)
+    offline_emails_today: Mapped[int] = mapped_column(Integer, default=0)
+    offline_email_date: Mapped[str] = mapped_column(String(10), default="")
+    last_visitor_at: Mapped[datetime | None] = mapped_column(DateTime)
+    summary_sent_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow
     )

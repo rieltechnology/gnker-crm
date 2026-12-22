@@ -89,7 +89,7 @@ PUBLIC_PATHS = {"/login", "/setup", "/health", "/robots.txt",
                  "/auth/google/callback",
                  "/auth/google/ga4/callback", "/auth/google/gsc/callback",
                  "/api/sourcing/collect", "/api/collect/ping",
-                 "/api/inquiries", "/api/quote-requests",
+                 "/api/inquiries", "/api/quote-requests", "/web-chat/unsubscribe",
                  "/api/whatsapp/webhook",
                  "/api/messenger/webhook",
                  "/acquisition/unsubscribe"}

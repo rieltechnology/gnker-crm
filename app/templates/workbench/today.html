@@ -17,6 +17,12 @@
   </section>
 </section>
 <section class="card">
+  <div class="card-head"><h2>网站聊天</h2><a href="/web-chat?status=pending">待回复队列 →</a></div>
+  <section class="kpi-row">
+    <div class="card kpi"><div class="kpi-label">高意向待回复</div><div class="kpi-value">{{ webchat_high_intent_pending }}</div><div class="kpi-sub">留了邮箱且问了 MOQ/价格/数量的访客</div></div>
+  </section>
+</section>
+<section class="card">
   <div class="card-head"><h2>WhatsApp</h2><a href="/whatsapp">会话列表 →</a></div>
   <section class="kpi-row">
     <div class="card kpi"><div class="kpi-label">今日入站</div><div class="kpi-value">{{ whatsapp.today.inbound }}</div></div>

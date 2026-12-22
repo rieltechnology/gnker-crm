@@ -10,6 +10,7 @@ from app.models import Company
 from app.rendering import templates
 from app.routers.common import page_ctx
 from app.services import quote_requests as qr_service
+from app.services import web_chat as web_chat_service
 from app.services import whatsapp_stats, workbench
 
 router = APIRouter(tags=["workbench"])
@@ -25,6 +26,7 @@ def today_page(request: Request, db: Session = Depends(get_db), msg: str = ""):
             overview=workbench.today_overview(db),
             whatsapp=whatsapp_stats.whatsapp_stats(db),
             quote_requests_pending=qr_service.pending_count(db),
+            webchat_high_intent_pending=web_chat_service.high_intent_pending_count(db),
             msg=msg,
         ),
     )

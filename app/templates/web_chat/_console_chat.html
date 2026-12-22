@@ -1,0 +1,82 @@
+<div class="console-chat-head">
+  <a class="btn btn-sm console-back" href="/web-chat{% if status_filter or mine_filter or search_q %}?{% if search_q %}q={{ search_q }}&{% endif %}{% if status_filter %}status={{ status_filter }}{% elif mine_filter %}mine=1{% endif %}{% endif %}">← 返回</a>
+  <div class="console-chat-title">
+    <strong>{{ customer_name }}</strong>
+    <span class="sub">网站聊天 #{{ conv.id }} · {{ lang_name }}{% if company %} · {{ company.name }}{% endif %}</span>
+  </div>
+  {% if conv.status == 'closed' %}<span class="badge">已关闭</span>
+  {% elif conv.needs_human %}<span class="badge badge-unread">待人工</span>
+  {% else %}<span class="badge badge-ok">AI 接待中</span>{% endif %}
+  {% if conv.high_intent %}<span class="badge badge-unread">高意向</span>{% endif %}
+  <button class="btn btn-sm console-profile-btn" type="button" id="console-profile-toggle">档案</button>
+</div>
+
+<div class="console-thread wa-thread-wrap" id="console-thread">
+  {% if messages %}
+  <div class="wa-thread">
+    {% set ns = namespace(day='') %}
+    {% for m in messages %}
+    {% set d = m.created_at | shanghai('%Y-%m-%d') %}
+    {% if d != ns.day %}{% set ns.day = d %}<div class="wa-day">{{ m.created_at | shanghai('%Y年%m月%d日') }}</div>{% endif %}
+    {% if m.sender == 'system' %}
+    <div class="wa-day">{{ m.body }} · {{ m.created_at | shanghai('%H:%M') }}</div>
+    {% else %}
+    <div class="wa-msg {% if m.sender == 'visitor' %}wa-in{% else %}wa-out{% endif %}">
+      <span class="wa-body">{% if m.sender == 'ai' %}<span class="badge">AI</span> {% endif %}{{ m.body_zh or m.body }}</span>
+      {% if m.body_zh and m.body_zh != m.body %}<details class="webchat-original"><summary>原文（{{ lang_name }}）</summary><div>{{ m.body }}</div></details>{% endif %}
+      {% if m.original_body %}<details class="webchat-original"><summary>中文原文（已译成{{ lang_name }}发出）</summary><div>{{ m.original_body }}</div></details>{% endif %}
+      {% if m.id in translate_failed %}<div class="sub">中文翻译失败，显示原文；刷新可重试。</div>{% endif %}
+      <span class="wa-time">{{ m.created_at | shanghai('%H:%M') }}</span>
+    </div>
+    {% endif %}
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty">访客打开了聊天窗口，还没有发消息。</p>
+  {% endif %}
+</div>
+
+<div class="console-composer">
+  {% if conv.status == 'open' %}
+  {% if shortcuts %}
+  <p class="sub">快捷回复（点选插入，可改后再发）：
+    {% for sc in shortcuts %}<button type="button" class="btn btn-sm webchat-shortcut" data-content="{{ sc.content }}">{{ sc.name }}</button> {% endfor %}
+  </p>
+  {% endif %}
+  <form method="post" action="/web-chat/{{ conv.id }}/reply">
+    <div class="field">
+      <label>回复{% if visitor_offline and conv.visitor_email %}（访客离线，回复同时邮件同步）{% endif %}</label>
+      <textarea name="body" id="msg-body" rows="3" maxlength="2000" style="width:100%" placeholder="回复访客…可写中文，发送时自动译成{{ lang_name }}（回复后 AI 不再自动回复）">{{ draft or '' }}</textarea>
+    </div>
+    <p>
+      <label style="font-weight:400"><input type="checkbox" name="auto_translate" value="1" checked> 自动翻译中文回复</label>
+    </p>
+    <p>
+      {% if agnes_enabled %}<button class="btn" type="button" id="ai-reply-btn">✨ AI 起草回复</button>
+      {% else %}<button class="btn" type="button" disabled title="未配置 AI Key">✨ AI 起草回复</button> <span class="text-muted">AI 未配置</span>{% endif %}
+      <button class="btn btn-primary" type="submit">发送回复</button>
+    </p>
+  </form>
+  <form method="post" action="/web-chat/{{ conv.id }}/close" onsubmit="return confirm('关闭这个会话？访客将不能再发消息（回邮件可重开）。')">
+    <button class="btn btn-danger btn-sm" type="submit">关闭会话</button>
+  </form>
+  {% else %}
+  <p class="text-muted">会话已关闭。访客回邮件（主题带 [WC-{{ conv.id }}]）会自动重开到待回复。</p>
+  {% endif %}
+
+  {% if conv.visitor_email %}
+  <details {% if summary_draft %}open{% endif %}>
+    <summary>会话摘要邮件（AI 起草，你确认后才发）</summary>
+    <form method="post" action="/web-chat/{{ conv.id }}/summary-draft">
+      <p><button class="btn btn-sm" type="submit">✨ AI 起草摘要</button>
+      {% if conv.summary_sent_at %}<span class="text-muted">上次已发 {{ conv.summary_sent_at | shanghai }}</span>{% endif %}</p>
+    </form>
+    {% if summary_draft %}
+    <form method="post" action="/web-chat/{{ conv.id }}/summary-send">
+      <textarea name="body" rows="7" style="width:100%">{{ summary_draft }}</textarea>
+      <p><button class="btn btn-primary btn-sm" type="submit">确认发送到 {{ conv.visitor_email }}</button></p>
+    </form>
+    {% endif %}
+  </details>
+  {% endif %}
+</div>

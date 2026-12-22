@@ -284,7 +284,7 @@ def test_inbox_list_and_detail_render(client, monkeypatch):
     assert "网站聊天" in resp.text
     # List preview shows the latest message (the AI reply here).
     assert "MOQ starts from 10 units" in resp.text
-    assert "1 未读" in resp.text
+    assert "console-unread" in resp.text  # unread badge in console list
     assert "打开 gnker.com 官网" in resp.text
     db = SessionLocal()
     conv_id = db.query(WebChatConversation).one().id
@@ -292,7 +292,7 @@ def test_inbox_list_and_detail_render(client, monkeypatch):
     resp = client.get(f"/web-chat/{conv_id}")
     assert resp.status_code == 200
     assert "Do you ship to Brazil?" in resp.text
-    assert "AI 助手" in resp.text
+    assert ">AI</span>" in resp.text  # AI badge in console thread
     # Viewing the thread marks visitor messages read.
     db = SessionLocal()
     assert chat_service.unread_visitor_count(db) == 0
@@ -337,7 +337,7 @@ def test_migration_web_chat_round_trip(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/webchat-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["f3b8c1d2e905"]  # quote requests migration
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["b4c9d1e2f807"]  # quote requests migration
     command.upgrade(cfg, "head")
     tables = inspect(create_engine(db_url)).get_table_names()
     assert "web_chat_conversations" in tables

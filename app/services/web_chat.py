@@ -21,11 +21,15 @@ from datetime import datetime
 from sqlalchemy.orm import Session
 
 from app.models.web_chat import (
+    MGMT_DONE,
+    MGMT_FOLLOWING,
+    MGMT_PENDING,
     SENDER_AGENT,
     SENDER_AI,
     SENDER_SYSTEM,
     SENDER_VISITOR,
     STATUS_CLOSED,
+    STATUS_OPEN,
     WebChatConversation,
     WebChatMessage,
 )
@@ -109,6 +113,13 @@ def add_message(
     )
     db.add(msg)
     conversation.last_message_at = datetime.utcnow()
+    if sender == SENDER_VISITOR:
+        conversation.last_visitor_at = datetime.utcnow()
+        if conversation.status == STATUS_OPEN:
+            conversation.mgmt_status = MGMT_PENDING
+    elif sender == SENDER_AGENT and conversation.status == STATUS_OPEN:
+        if conversation.mgmt_status == MGMT_PENDING:
+            conversation.mgmt_status = MGMT_FOLLOWING
     db.flush()
     return msg
 
@@ -260,6 +271,7 @@ def send_alert(
 
 def close_conversation(db: Session, conversation: WebChatConversation) -> None:
     conversation.status = STATUS_CLOSED
+    conversation.mgmt_status = MGMT_DONE
     add_message(db, conversation, SENDER_SYSTEM, "会话已由客服关闭。")
 
 def conversation_language(
@@ -323,3 +335,277 @@ def ensure_message_translations(
         db.commit()
     return failed
 
+
+
+# ------------------------------------------------------------------
+# Console + email-customer features (2026-12-22)
+# ------------------------------------------------------------------
+
+import re as _re
+
+HIGH_INTENT_KEYWORDS = (
+    "moq", "price", "pricing", "quotation", "quote", "quantity",
+    "qty", "pcs", "pieces", "units", "bulk", "order", "oem", "odm",
+    "sample", "价格", "报价", "数量", "起订", "样品", "批发",
+)
+OFFLINE_EMAIL_DAILY_CAP = 3
+# Visitor considered offline when their last message/poll is older
+# than this — staff replies then also go by email.
+OFFLINE_AFTER_MINUTES = 10
+
+
+def grade_lead(db: Session, conversation: WebChatConversation) -> bool:
+    """高意向 = email left + MOQ/price/quantity intent in visitor
+    messages. Tag on the linked company/person; never sends prices."""
+    if not conversation.visitor_email:
+        return False
+    bodies = [
+        (m.body or "").lower()
+        for m in db.query(WebChatMessage)
+        .filter(
+            WebChatMessage.conversation_id == conversation.id,
+            WebChatMessage.sender == SENDER_VISITOR,
+        )
+        .all()
+    ]
+    hit = any(k in b for b in bodies for k in HIGH_INTENT_KEYWORDS)
+    if hit and not conversation.high_intent:
+        conversation.high_intent = True
+        db.add(conversation)
+        if conversation.company_id or conversation.person_id:
+            from app.models.tag import CustomerTag
+
+            exists = (
+                db.query(CustomerTag)
+                .filter(
+                    CustomerTag.name == "高意向",
+                    CustomerTag.company_id == conversation.company_id
+                    if conversation.company_id
+                    else CustomerTag.person_id == conversation.person_id,
+                )
+                .first()
+            )
+            if exists is None:
+                db.add(
+                    CustomerTag(
+                        company_id=conversation.company_id,
+                        person_id=None
+                        if conversation.company_id
+                        else conversation.person_id,
+                        name="高意向",
+                    )
+                )
+    return bool(conversation.high_intent)
+
+
+def link_identity_by_email(
+    db: Session, conversation: WebChatConversation, email: str
+):
+    """Match or create person+company for a visitor email and link
+    the conversation. Returns (person, company, created)."""
+    from sqlalchemy import func as _func
+
+    from app.models import Company, Person
+
+    email = (email or "").strip().lower()
+    person = (
+        db.query(Person)
+        .filter(_func.lower(Person.email) == email)
+        .first()
+    )
+    created = False
+    if person is not None:
+        company = db.get(Company, person.company_id)
+    else:
+        domain = email.rsplit("@", 1)[-1] if "@" in email else ""
+        company = Company(
+            name=f"未知公司（{domain}）" if domain else "未知公司",
+            source="网站聊天",
+            website=conversation.source_page or "",
+        )
+        db.add(company)
+        db.flush()
+        person = Person(
+            company_id=company.id,
+            name=email.split("@")[0] or "网站访客",
+            email=email,
+        )
+        db.add(person)
+        db.flush()
+        created = True
+    conversation.person_id = person.id
+    conversation.company_id = company.id if company else None
+    db.add(conversation)
+    return person, company, created
+
+
+def unsubscribe_token(conversation_id: int) -> str:
+    import hashlib as _hashlib
+    import hmac as _hmac
+
+    from app.config import settings
+
+    return _hmac.new(
+        settings.secret_key.encode(),
+        f"wc-unsub:{conversation_id}".encode(),
+        _hashlib.sha256,
+    ).hexdigest()[:32]
+
+
+def verify_unsubscribe_token(conversation_id: int, sig: str) -> bool:
+    import hmac as _hmac
+
+    return bool(sig) and _hmac.compare_digest(
+        unsubscribe_token(conversation_id), sig
+    )
+
+
+def visitor_offline(conversation: WebChatConversation) -> bool:
+    if conversation.last_visitor_at is None:
+        return True
+    from datetime import timedelta
+
+    return datetime.utcnow() - conversation.last_visitor_at > timedelta(
+        minutes=OFFLINE_AFTER_MINUTES
+    )
+
+
+def maybe_email_offline_reply(
+    db: Session, conversation: WebChatConversation, body: str
+) -> str:
+    """Email a staff reply to an offline visitor who left an email.
+
+    Returns a status string for the UI/log: sent / online / no-email
+    / opted-out / cap / failed. Subject carries [WC-<id>] so their
+    email reply threads back into this conversation on mail sync.
+    Frequency cap 3/day/conversation; unsubscribe link included."""
+    if not conversation.visitor_email:
+        return "no-email"
+    if conversation.email_opt_out:
+        return "opted-out"
+    if not visitor_offline(conversation):
+        return "online"
+    today = datetime.utcnow().strftime("%Y-%m-%d")
+    if conversation.offline_email_date != today:
+        conversation.offline_email_date = today
+        conversation.offline_emails_today = 0
+    if conversation.offline_emails_today >= OFFLINE_EMAIL_DAILY_CAP:
+        return "cap"
+    try:
+        from app.config import settings
+        from app.services.mail_send import default_from_account, send_mail
+
+        account = default_from_account(db)
+        if account is None:
+            return "failed"
+        base = (settings.uploads_base_url or "https://crm.gnker.com").rstrip("/")
+        unsub = (
+            f"{base}/web-chat/unsubscribe?id={conversation.id}"
+            f"&sig={unsubscribe_token(conversation.id)}"
+        )
+        footer = (
+            "\n\n— GNKER (RIELTECH) · sales@gnker.com"
+            "\nYou are receiving this because you chatted with us on "
+            "gnker.com and left your email. Reply to this email to "
+            "continue the conversation."
+            + f"\nUnsubscribe: {unsub}"
+        )
+        send_mail(
+            db,
+            account,
+            [conversation.visitor_email],
+            [],
+            f"Re: Your GNKER chat [WC-{conversation.id}]",
+            body + footer,
+            track=False,
+        )
+        conversation.offline_emails_today += 1
+        db.add(conversation)
+        db.commit()
+        return "sent"
+    except Exception as exc:  # noqa: BLE001 — chat reply already saved
+        print(f"[web_chat] offline email failed: {exc}", flush=True)
+        db.rollback()
+        return "failed"
+
+
+_WC_TOKEN_RE = _re.compile(r"\[WC-(\d+)\]")
+
+
+def ingest_email_reply(db: Session, subject: str, body_text: str) -> bool:
+    """Mail-sync hook: an incoming email whose subject carries
+    [WC-<id>] is appended to that web-chat conversation as a visitor
+    message (reopens it, back to 待回复）. Returns True if matched."""
+    match = _WC_TOKEN_RE.search(subject or "")
+    if not match:
+        return False
+    conversation = db.get(WebChatConversation, int(match.group(1)))
+    if conversation is None:
+        return False
+    body = (body_text or "").strip()[:MAX_MESSAGE_CHARS]
+    if not body:
+        return False
+    conversation.status = STATUS_OPEN
+    conversation.needs_human = True
+    add_message(db, conversation, SENDER_VISITOR, body)
+    db.add(conversation)
+    return True
+
+
+def draft_summary(db: Session, conversation: WebChatConversation) -> str:
+    """AI-drafted session summary for staff confirmation. Guardrails:
+    facts from the conversation only, no prices/cert claims."""
+    from app.services import ai_chain
+
+    rows = (
+        db.query(WebChatMessage)
+        .filter(WebChatMessage.conversation_id == conversation.id)
+        .order_by(WebChatMessage.id)
+        .limit(40)
+        .all()
+    )
+    lines = []
+    for row in rows:
+        who = {
+            SENDER_VISITOR: "Customer",
+            SENDER_AI: "Assistant",
+            SENDER_AGENT: "GNKER",
+        }.get(row.sender)
+        if who and (row.body or "").strip():
+            lines.append(f"{who}: {row.body.strip()}")
+    if not lines:
+        raise ai_chain.AIChainError("这个会话还没有消息，无法生成摘要。")
+    system = (
+        "You write a short follow-up summary email for GNKER "
+        "(RIELTECH), B2B OEM/ODM presentation remotes and all-in-one "
+        "PCs. Summarize only what was discussed: product interest, "
+        "quantity if mentioned, and the agreed next step. Never "
+        "quote prices or discounts. Never claim CE/FCC/RoHS "
+        "certificates. We work with partner factories in Shenzhen; "
+        "never claim an own factory. Do not invent facts."
+    )
+    user = (
+        "Draft the summary email body (greeting, 3-5 short lines, "
+        "next step, sign-off as Anna Yan, Sales Manager) from this "
+        "website chat:\n\n" + "\n".join(lines)
+    )
+    return ai_chain.complete(
+        [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        max_tokens=400,
+        temperature=0.3,
+        db=db,
+    )
+
+
+def high_intent_pending_count(db: Session) -> int:
+    return (
+        db.query(WebChatConversation)
+        .filter(
+            WebChatConversation.high_intent == True,  # noqa: E712
+            WebChatConversation.mgmt_status == MGMT_PENDING,
+        )
+        .count()
+    )

@@ -181,6 +181,18 @@ def _upsert_message(
             received_at=received_at,
         )
         db.add(msg)
+        # Web-chat offline continuity: a reply to a [WC-<id>] email
+        # threads back into that chat conversation (new messages
+        # only, so re-syncs never duplicate).
+        if direction == MessageDirection.INCOMING:
+            try:
+                from app.services.web_chat import ingest_email_reply
+
+                ingest_email_reply(
+                    db, parsed.get("subject", ""), parsed.get("body_text", "")
+                )
+            except Exception:
+                pass  # mail sync must never break on the chat hook
     else:
         # Re-sync of a known message: refresh the mutable fields.
         msg.subject = parsed.get("subject", "")[:500]

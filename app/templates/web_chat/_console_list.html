@@ -1,0 +1,47 @@
+<aside class="console-list card">
+  <form class="console-list-tools" method="get" action="/web-chat">
+    <input type="search" name="q" value="{{ search_q }}" placeholder="搜索访客、邮箱、公司、页面…" aria-label="搜索对话">
+    {% if status_filter %}<input type="hidden" name="status" value="{{ status_filter }}">{% endif %}
+    {% if mine_filter %}<input type="hidden" name="mine" value="1">{% endif %}
+  </form>
+  {% set q_q = ('q=' ~ search_q ~ '&') if search_q else '' %}
+  <div class="console-tabs">
+    <a class="console-tab{% if not status_filter and not mine_filter %} active{% endif %}" href="/web-chat?{{ q_q }}">全部 ({{ counts.all }})</a>
+    <a class="console-tab{% if status_filter == 'pending' %} active{% endif %}" href="/web-chat?{{ q_q }}status=pending">待回复 ({{ counts.get('pending', 0) }})</a>
+    <a class="console-tab{% if status_filter == 'following' %} active{% endif %}" href="/web-chat?{{ q_q }}status=following">跟进中 ({{ counts.get('following', 0) }})</a>
+    <a class="console-tab{% if status_filter == 'done' %} active{% endif %}" href="/web-chat?{{ q_q }}status=done">已完结 ({{ counts.get('done', 0) }})</a>
+    <a class="console-tab{% if mine_filter %} active{% endif %}" href="/web-chat?{{ q_q }}mine=1">只看我的 ({{ counts.mine }})</a>
+  </div>
+  <div class="console-list-links">
+    <a class="btn btn-sm" href="/web-chat/presets">自动回复预设</a>
+    <a class="btn btn-sm" href="/web-chat/install">手机安装</a>
+  </div>
+  <div class="console-rows">
+    {% for c in conversations %}
+    <a class="console-row{% if selected and selected.id == c.conv.id %} active{% endif %}{% if c.unread %} unread{% endif %}"
+       href="/web-chat/{{ c.conv.id }}{% if status_filter or mine_filter or search_q %}?{{ q_q }}{% if status_filter %}status={{ status_filter }}{% elif mine_filter %}mine=1{% endif %}{% endif %}">
+      <span class="console-avatar" aria-hidden="true">{{ c.name[:1] | upper }}</span>
+      <span class="console-row-main">
+        <span class="console-row-top">
+          <span class="console-row-name">{{ c.name }}{% if c.conv.high_intent %} <span class="badge badge-unread">高意向</span>{% endif %}{% if c.conv.internal_note %} <span title="有内部备注">📝</span>{% endif %}</span>
+          <span class="console-row-time">{{ c.conv.last_message_at | shanghai('%m-%d %H:%M') }}</span>
+        </span>
+        <span class="console-row-snippet">{{ c.last.body if c.last else '' }}</span>
+        <span class="console-row-meta">
+          <span class="console-dot console-dot-{{ c.conv.mgmt_status }}"></span>
+          <span>{{ mgmt_labels.get(c.conv.mgmt_status, c.conv.mgmt_status) }}</span>
+          <span>· {{ c.lang_name }}</span>
+          {% if c.company %}<span>· {{ c.company.name }}</span>{% elif not c.person %}<span>· 未关联</span>{% endif %}
+          <span>· {{ (c.assignee.display_name or c.assignee.email) if c.assignee else '未指派' }}</span>
+          {% if c.waiting_label %}<span{% if c.waiting_overdue %} class="console-overdue"{% endif %}>· {{ c.waiting_label }}</span>{% endif %}
+        </span>
+        {% if c.conv.source_page %}<span class="console-row-snippet">{{ c.conv.source_page }}</span>{% endif %}
+      </span>
+      {% if c.unread %}<span class="console-unread">{{ c.unread }}</span>{% endif %}
+    </a>
+    {% else %}
+    <p class="empty">{% if status_filter or mine_filter or search_q %}这个筛选下还没有对话。{% else %}还没有网站聊天。访客在 gnker.com 点开聊天窗口发消息后，对话会出现在这里。{% endif %}</p>
+    {% endfor %}
+  </div>
+  {% include "_pagination.html" %}
+</aside>
