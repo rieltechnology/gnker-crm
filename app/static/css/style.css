@@ -1030,3 +1030,108 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
     pointer-events: none;
   }
 }
+
+/* ---- Mobile polish pass (all modules, owner 2026-12-22) ----
+   ≤900px only; desktop (>900px) pixel-identical. Appended last so it
+   wins over earlier mobile blocks where they conflict (kpi 1-col,
+   640px padding bumps). Goal: no stacking/overlap, no page h-scroll,
+   clean wrapped toolbars, 16px inputs (no iOS zoom), ≥44px targets. */
+@media (max-width: 900px) {
+  html, body { overflow-x: hidden; }
+  img, video, canvas, svg { max-width: 100%; }
+  pre { overflow-x: auto; max-width: 100%; }
+  .content {
+    padding: 12px; gap: 12px;
+    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+  .card { padding: 14px; border-radius: 16px; }
+  .card-head { flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
+  .card-head h2 { font-size: 15px; }
+  .detail-head h1 { font-size: 18px; overflow-wrap: anywhere; }
+  .greeting-title { font-size: 20px; }
+  .greeting-actions { width: 100%; }
+  .greeting-actions .btn { flex: 1 1 auto; text-align: center; }
+
+  /* KPI: two compact columns, hero spans the row. */
+  .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kpi-hero { grid-column: 1 / -1; }
+  .kpi { padding: 12px; }
+  .kpi-value { font-size: 22px; }
+  .kpi-label { font-size: 12px; }
+
+  /* Toolbars wrap into clean full rows; nothing squeezed. */
+  .toolbar { gap: 8px; }
+  .toolbar .spacer { display: none; }
+  .toolbar input[type="text"], .toolbar input[type="search"],
+  .toolbar input[type="email"], .toolbar input[type="number"],
+  .toolbar input[type="date"] { flex: 1 1 100%; width: 100%; min-width: 0 !important; }
+  .toolbar select { flex: 1 1 140px; }
+  .toolbar .btn { flex: 1 1 auto; text-align: center; justify-content: center; }
+  .wb-tabs .wb-tab { min-height: 40px; display: inline-flex; align-items: center; }
+  .wb-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wb-filter-actions { grid-column: 1 / -1; }
+  .wb-bulkbar select, .wb-wave-form select { flex: 1 1 140px; min-height: 44px; }
+
+  /* Forms: single column, 16px inputs stop iOS auto-zoom. */
+  .field input, .field select, .field textarea,
+  .toolbar input, .toolbar select,
+  .greeting-search input, .float-field input,
+  .wb-bulkbar select, .wb-wave-form select {
+    font-size: 16px;
+  }
+  .field input, .field select { min-height: 46px; }
+  .form-actions { flex-wrap: wrap; }
+  .form-actions .btn { flex: 1 1 100%; text-align: center; justify-content: center; min-height: 48px; }
+  .cand-actions .btn, .cand-actions form { flex: 1 1 auto; }
+  .cand-actions form .btn { width: 100%; text-align: center; justify-content: center; }
+
+  /* Tables: scroll inside wrap with a visible thin scrollbar. */
+  .table-wrap {
+    overflow-x: auto; -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin; padding-bottom: 4px;
+  }
+  .table-wrap::-webkit-scrollbar { height: 6px; }
+  .table-wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+  .badge, .status-pill, .stage-pill, .pill {
+    max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+  }
+  .url-cell { max-width: 160px; }
+
+  /* Detail/kv: narrower label column, long values wrap. */
+  .kv { grid-template-columns: 88px minmax(0, 1fr); gap: 6px 12px; }
+  .detail-grid { gap: 12px; }
+
+  /* Kanban: snap-scroll columns at 85vw. */
+  .board {
+    display: flex; overflow-x: auto; gap: 12px;
+    scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch;
+    padding-bottom: 8px;
+  }
+  .board-col { flex: 0 0 85vw; max-width: 340px; scroll-snap-align: start; }
+
+  /* Chat bubbles wider on phones; meta stacks. */
+  .webchat-msg { max-width: 88%; }
+
+  /* Pagination centered, finger-sized. */
+  .pagination { justify-content: center; }
+  .pagination-summary { width: 100%; text-align: center; margin-right: 0; }
+  .pagination-link { min-width: 40px; height: 40px; }
+
+  /* Topbar stays slim: site button/user links hidden (the .btn
+     touch rule otherwise overrides the earlier hide rule). */
+  .topbar .topbar-site-btn, .topbar .topbar-user, .topbar .topbar-company { display: none; }
+  input[type="file"] { max-width: 100%; }
+
+  /* Visible tap feedback. */
+  .btn:active, .tab-item:active, .nav-item:active, .wb-tab:active {
+    filter: brightness(0.96);
+  }
+}
+@media (max-width: 480px) {
+  .wb-filters { grid-template-columns: minmax(0, 1fr); }
+  .cand-stats, .link-stats-5, .link-stats-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .cand-stat { padding: 10px 12px; }
+  .cand-stat-num { font-size: 20px; }
+  .thumb { width: 44px; height: 44px; }
+  .thumb-lg { width: 88px; height: 88px; }
+}
