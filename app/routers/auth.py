@@ -120,6 +120,9 @@ def login_submit(
             page_ctx(request, "login", error="邮箱或密码不对，或者账号已被停用"),
             status_code=401,
         )
+    from app.services.permissions import log_audit
+    log_audit(db, user, "login", "user", user.id, "",
+              request.client.host if request.client else "")
     target = next if next.startswith("/") and not next.startswith("//") else "/dashboard"
     return _set_session(RedirectResponse(url=target, status_code=303), user)
 
@@ -191,10 +194,20 @@ def users_page(
     admin: User = Depends(get_admin_user),
 ):
     users = db.query(User).order_by(User.id.asc()).all()
+    from app.services.app_settings import get_setting
+    from app.services.permissions import assignment_mode
+    cmap = get_setting(db, "assignment_country_map") or ""
+    try:
+        import json as _json
+        cmap = "\n".join(f"{k}={v}" for k, v in _json.loads(cmap or "{}").items())
+    except Exception:
+        cmap = ""
     return templates.TemplateResponse(
         request,
         "users/list.html",
-        page_ctx(request, "users", users=users, error="", success=""),
+        page_ctx(request, "users", users=users, error="", success="",
+                 assignment_mode=assignment_mode(db),
+                 assignment_country_map=cmap),
     )
 
 
@@ -228,7 +241,7 @@ def users_create(
         email=email,
         password_hash=hash_password(password),
         display_name=display_name.strip() or email.split("@")[0],
-        role=UserRole.ADMIN if role == "admin" else UserRole.MEMBER,
+        role=UserRole(role) if role in ("admin","manager","sales","readonly") else UserRole.SALES,
         is_active=True,
     )
     db.add(user)
@@ -239,13 +252,79 @@ def users_create(
 @router.post("/users/{user_id}/toggle")
 def users_toggle(
     user_id: int,
+    transfer_to: str = Form(""),
     db: Session = Depends(get_db),
     admin: User = Depends(get_admin_user),
 ):
     user = db.get(User, user_id)
     if user is not None and user.id != admin.id:
+        disabling = user.is_active
         user.is_active = not user.is_active
         db.commit()
+        if disabling:
+            # Bulk-transfer owned records (or back to unassigned pool).
+            receiver = None
+            if transfer_to.strip().isdigit():
+                cand = db.get(User, int(transfer_to))
+                if cand is not None and cand.is_active and cand.id != user.id:
+                    receiver = cand.id
+            from app.routers.ownership import ENTITIES
+            moved = 0
+            for model, attr in ENTITIES.values():
+                moved += (
+                    db.query(model)
+                    .filter(getattr(model, attr) == user.id)
+                    .update({getattr(model, attr): receiver},
+                            synchronize_session=False)
+                )
+            db.commit()
+            from app.services.permissions import log_audit
+            log_audit(db, admin, "disable_user", "user", user.id,
+                      f"moved {moved} records to {receiver}")
+    return RedirectResponse(url="/users", status_code=303)
+
+
+@router.post("/users/{user_id}/role")
+def users_role(
+    user_id: int,
+    role: str = Form(...),
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
+    user = db.get(User, user_id)
+    if user is not None and user.id != admin.id and role in (
+        "admin", "manager", "sales", "readonly",
+    ):
+        old = user.effective_role
+        user.role = UserRole(role)
+        db.commit()
+        from app.services.permissions import log_audit
+        log_audit(db, admin, "role_change", "user", user.id, f"{old} -> {role}")
+    return RedirectResponse(url="/users", status_code=303)
+
+
+@router.post("/users/assignment")
+def users_assignment(
+    mode: str = Form("round_robin"),
+    country_map: str = Form(""),
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
+    import json as _json
+
+    from app.services.app_settings import set_setting
+    from app.services.permissions import ASSIGNMENT_MODES
+    if mode not in ASSIGNMENT_MODES:
+        mode = "round_robin"
+    mapping = {}
+    for line in country_map.splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            if k.strip() and v.strip().isdigit():
+                mapping[k.strip()] = int(v.strip())
+    set_setting(db, "assignment_mode", mode)
+    set_setting(db, "assignment_country_map", _json.dumps(mapping))
+    db.commit()
     return RedirectResponse(url="/users", status_code=303)
 
 

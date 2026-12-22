@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}AI 草稿护栏 · {{ app_name }}{% endblock %}
+{% block page_title %}AI 草稿护栏{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>拦截清单（批 B）</h2></div>
+  <p class="text-muted">客户消息或 AI 草稿命中以下类别时，草稿会被标记/拦截并说明原因，员工可修改；命中内容永不自动发送。金额数字（如 $12.50）自动按价格拦截。每类一行一个词条，逗号分隔。</p>
+  <form method="post" action="/settings/ai-draft">
+    {% for category, label in categories %}
+    <div class="field">
+      <label>{{ label }}</label>
+      <textarea name="blocklist_{{ category }}" rows="2" style="width:100%">{{ blocklist[category] | join(', ') }}</textarea>
+    </div>
+    {% endfor %}
+    <div class="field">
+      <label>知识库相似度阈值（0–1，低于此值且问题实质时不生成草稿，提示人工回复）</label>
+      <input type="number" name="threshold" step="0.01" min="0" max="1" value="{{ threshold }}">
+    </div>
+    <p><button class="btn btn-primary" type="submit">保存</button></p>
+  </form>
+</section>
+<section class="card">
+  <div class="card-head"><h2>草稿决策日志（最近 20 条）</h2></div>
+  <table class="table">
+    <thead><tr><th>时间</th><th>渠道</th><th>拦截</th><th>来源</th><th>相似度</th><th>结果</th></tr></thead>
+    <tbody>
+    {% for log in logs %}
+      <tr>
+        <td>{{ log.created_at | shanghai('%m-%d %H:%M') }}</td>
+        <td>{{ log.channel }}</td>
+        <td>{% if log.blocked %}⛔ {{ log.blocked_reasons }}{% else %}—{% endif %}</td>
+        <td>{{ log.sources_json }}</td>
+        <td>{{ '%.0f%%' | format(log.similarity * 100) }}</td>
+        <td>{{ log.outcome }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="empty">暂无草稿记录。</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

@@ -1426,3 +1426,49 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
   border-radius: 10px; cursor: pointer;
 }
 .mail-readall-btn:hover { background: #dbeafe; }
+
+/* ---- Console height allocation fix (owner bugs, 2026-12-22) ----
+   Mail list squeezed to ~158px (2 rows, 0 on shorter screens) and
+   Messenger bubble area a thin strip: .console height calc(100vh-170)
+   wasted ~65px vs topbar+padding, and left-pane controls (account /
+   search / wrapping folder tabs / read-all bar / tool links / sync
+   line / pagination) ate the rest, leaving .console-rows flex:1 with
+   almost nothing. Fix: console fills viewport below topbar, controls
+   compact single-row, rows/thread flex:1 with a real min-height and
+   internal scroll, composer pinned at chat bottom. All 4 channels. */
+@media (min-width: 1101px) {
+  .content:has(.console) { padding-top: 12px; padding-bottom: 12px; }
+  .console {
+    height: calc(100dvh - 92px);
+    min-height: 540px;
+  }
+  .console-list { gap: 8px; padding: 12px; }
+  .console-list > *:not(.console-rows) { flex: none; }
+  .console-rows { flex: 1 1 auto; min-height: 220px; overflow-y: auto; }
+  .console-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
+  .console-tab { white-space: nowrap; flex: none; }
+  .console-list-links { gap: 4px; }
+  .console-list-links .btn { padding: 4px 8px; font-size: 12px; }
+  .mail-readall-bar { margin: 0; }
+  .mail-readall-btn { min-height: 38px; font-size: 14px; }
+  .mail-sync-line { margin: 0; font-size: 12px; }
+  .console-chat { gap: 8px; padding: 12px; }
+  .console-chat-head, .console-composer { flex: none; }
+  .console-thread { flex: 1 1 auto; min-height: 220px; overflow-y: auto; }
+  .console-profile { padding: 12px; }
+}
+@media (max-width: 1100px) and (min-width: 901px) {
+  .console-rows { max-height: none; height: calc(100dvh - 360px); min-height: 260px; }
+  .console-thread { max-height: none; height: calc(100dvh - 330px); min-height: 260px; }
+  .console-tabs { flex-wrap: nowrap; overflow-x: auto; }
+  .console-tab { white-space: nowrap; flex: none; }
+}
+@media (min-width: 901px) {
+  .console-row { padding: 8px; gap: 8px; }
+  .console-avatar { width: 34px; height: 34px; font-size: 14px; }
+}
+@media (min-width: 901px) {
+  .console-list .pagination { margin-top: 0; flex-wrap: nowrap; overflow-x: auto; }
+  .console-list .pagination-summary { white-space: nowrap; font-size: 12px; margin-right: 2px; }
+  .console-list .pagination-link { min-width: 26px; height: 26px; padding: 0 5px; font-size: 12px; white-space: nowrap; }
+}

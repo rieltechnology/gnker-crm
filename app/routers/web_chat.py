@@ -148,10 +148,20 @@ async def create_conversation(request: Request, db: Session = Depends(get_db)):
         return JSONResponse({"detail": "ok"}, status_code=200)
     ip_hash = chat.hash_ip(_client_ip(request))
 
+    from app.services.geo_country import visitor_country
+
+    country_code, country_name = visitor_country(
+        request.headers, _client_ip(request)
+    )
     token = str(data.get("token") or "").strip()
     if token:
         conv = _get_conversation(db, token)
         if conv is not None:
+            if country_code and not conv.visitor_country_code:
+                conv.visitor_country_code = country_code
+                conv.visitor_country = country_name
+                db.add(conv)
+                db.commit()
             messages = (
                 db.query(WebChatMessage)
                 .filter(WebChatMessage.conversation_id == conv.id)
@@ -173,9 +183,14 @@ async def create_conversation(request: Request, db: Session = Depends(get_db)):
         visitor_token=secrets.token_urlsafe(32),
         source_page=str(data.get("page") or "")[:500],
         language=str(data.get("language") or "")[:20],
+        visitor_country_code=country_code,
+        visitor_country=country_name,
         ip_hash=ip_hash,
     )
     db.add(conv)
+    db.flush()
+    from app.services.permissions import auto_assign
+    auto_assign(db, conv, country=country_name)
     db.commit()
     db.refresh(conv)
     return {
@@ -578,6 +593,8 @@ def _list_context(request, db, user):
             e for e in filtered
             if needle in " ".join([
                 e["name"], e["conv"].visitor_email or "",
+                e["conv"].visitor_country or "",
+                e["conv"].visitor_country_code or "",
                 e["conv"].source_page or "",
                 e["company"].name if e["company"] else "",
                 (e["last"].body if e["last"] else "") or "",
@@ -637,6 +654,8 @@ def _console_context(request, db, user, selected=None, error="", ok="",
                 db,
                 company.id if company else None,
                 person.id if person else None,
+                country_hint=conv.visitor_country,
+                country_code_hint=conv.visitor_country_code,
             ),
             rail_next=f"/web-chat/{conv.id}",
             people=db.query(Person).order_by(Person.name.asc()).limit(200).all(),

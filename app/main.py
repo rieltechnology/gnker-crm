@@ -43,6 +43,7 @@ from app.routers import (
     auth,
     companies,
     documents,
+    engagement,
     exports,
     help,
     inquiries,
@@ -52,6 +53,7 @@ from app.routers import (
     messenger,
     misc,
     opportunities,
+    ownership,
     people,
     platform_export,
     product_assets,
@@ -73,7 +75,7 @@ from app.routers import (
     workbench,
 )
 from app.services.auth import current_user_from_request
-from app.services import site_context
+from app.services import permissions, site_context
 from app.services.sequence_replies import count_unread_sequence_replies
 from app.services.pipeline import ensure_stuck_followup_tasks, pipeline_overview
 from app.services.warmup_mail import count_non_warmup_unread
@@ -90,7 +92,7 @@ PUBLIC_PATHS = {"/login", "/setup", "/health", "/robots.txt",
                  "/auth/google/callback",
                  "/auth/google/ga4/callback", "/auth/google/gsc/callback",
                  "/api/sourcing/collect", "/api/collect/ping",
-                 "/api/inquiries", "/api/quote-requests", "/web-chat/unsubscribe",
+                 "/api/inquiries", "/api/quote-requests", "/api/quote-models", "/web-chat/unsubscribe",
                  "/api/whatsapp/webhook",
                  "/api/messenger/webhook",
                  "/acquisition/unsubscribe"}
@@ -106,6 +108,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
         db = SessionLocal()
         site_token = None
+        user_token = None
         try:
             user = current_user_from_request(request, db)
             # S1 multi-site: resolve current site, filter every query.
@@ -116,6 +119,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             except Exception:
                 current_site, sites = 1, []
             request.state.current_site_id = current_site
+            user_token = permissions.set_current_user(user)
             request.state.accessible_sites = sites
             site_token = site_context.set_current_site(current_site)
             # Unread inbox mail for the sidebar badge on every page,
@@ -207,6 +211,15 @@ class AuthMiddleware(BaseHTTPMiddleware):
             db.close()
         request.state.user = user
         try:
+            if (
+                user is not None
+                and getattr(user, "is_readonly", False)
+                and request.method not in ("GET", "HEAD", "OPTIONS")
+                and path not in ("/logout", "/account/password")
+            ):
+                return JSONResponse(
+                    {"detail": "readonly account"}, status_code=403
+                )
             if user is None:
                 if path.startswith("/api/"):
                     return JSONResponse({"detail": "login required"}, status_code=401)
@@ -215,6 +228,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
         finally:
             if site_token is not None:
                 site_context.reset_current_site(site_token)
+            if user_token is not None:
+                permissions.reset_current_user(user_token)
 
 
 app.add_middleware(AuthMiddleware)
@@ -378,6 +393,8 @@ for module in (
     messenger,
     acquisition,
     misc,
+    ownership,
+    engagement,
     workflows,
     visitors,
     workbench,

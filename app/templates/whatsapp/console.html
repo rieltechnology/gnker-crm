@@ -55,12 +55,7 @@
   if (replyBtn && msgBody) {
     replyBtn.addEventListener("click", function () {
       window.Agnes.setBusy(replyBtn, true);
-      window.Agnes.draft("/api/ai/whatsapp-reply", aiPayload)
-        .then(function (draft) {
-          msgBody.value = draft;
-          window.Agnes.markAi(msgBody);
-          msgBody.focus();
-        })
+      window.Agnes.draftGuarded("/api/ai/whatsapp-reply", aiPayload, msgBody)
         .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
         .finally(function () { window.Agnes.setBusy(replyBtn, false, "✨ AI 起草回复"); });
     });

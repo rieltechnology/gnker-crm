@@ -46,8 +46,7 @@
   if (replyBtn && body) {
     replyBtn.addEventListener("click", function () {
       window.Agnes.setBusy(replyBtn, true);
-      window.Agnes.draft("/api/ai/webchat-reply", { conversation_id: {{ conv.id }} })
-        .then(function (draft) { body.value = draft; window.Agnes.markAi(body); body.focus(); })
+      window.Agnes.draftGuarded("/api/ai/webchat-reply", { conversation_id: {{ conv.id }} }, body)
         .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
         .finally(function () { window.Agnes.setBusy(replyBtn, false, "✨ AI 起草回复"); });
     });

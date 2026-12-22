@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}操作日志 · {{ app_name }}{% endblock %}
+{% block page_title %}操作日志{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>操作日志（谁看了/改了/导出了什么）</h2></div>
+  <form method="get" action="/settings/audit-log" class="toolbar">
+    <select name="action">
+      <option value="">全部动作</option>
+      {% for a in actions %}
+      <option value="{{ a }}" {% if action == a %}selected{% endif %}>{{ a }}</option>
+      {% endfor %}
+    </select>
+    <input type="search" name="actor" value="{{ actor }}" placeholder="按员工邮箱筛选">
+    <button class="btn btn-sm" type="submit">筛选</button>
+  </form>
+  {% if rows %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>时间</th><th>员工</th><th>动作</th><th>对象</th><th>详情</th><th>IP</th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td>{{ r.created_at | shanghai }}</td>
+        <td>{{ r.actor_email or "—" }}</td>
+        <td><span class="badge">{{ r.action }}</span></td>
+        <td>{{ r.entity }}{% if r.entity_id %} #{{ r.entity_id }}{% endif %}</td>
+        <td>{{ r.detail }}</td>
+        <td>{{ r.ip }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% include "_pagination.html" %}
+  {% else %}
+  <p class="empty">暂无日志。</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -19,17 +19,28 @@
       <option value="{{ c }}" {% if country == c %}selected{% endif %}>{{ c }}</option>
       {% endfor %}
     </select>
+    <select name="segment" aria-label="客户分群">
+      <option value="">全部分群</option>
+      {% for s in segments %}
+      <option value="{{ s.id }}" {% if active_segment and active_segment.id == s.id %}selected{% endif %}>分群：{{ s.name }}</option>
+      {% endfor %}
+    </select>
     <button class="btn" type="submit">筛选</button>
+    <a class="btn" href="/segments">管理分群</a>
     <span class="spacer"></span>
+    {% if current_user and current_user.is_admin %}
     <a class="btn" href="/companies/export.xlsx">导出 Excel</a>
     <a class="btn" href="/companies/import-template.xlsx">下载导入模板</a>
+    {% endif %}
     <a class="btn btn-primary" href="/companies/new">+ 新建公司</a>
   </form>
+  {% if current_user and current_user.is_admin %}
   <form class="toolbar" method="post" action="/companies/import" enctype="multipart/form-data" style="margin-top:8px">
     <input type="file" name="file" accept=".xlsx" required aria-label="选择 Excel 文件">
     <button class="btn" type="submit">导入 Excel</button>
     <span class="text-muted">只接受 .xlsx；重复公司名跳过并报告，不覆盖。</span>
   </form>
+  {% endif %}
 </section>
 
 <section class="card">

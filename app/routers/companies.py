@@ -11,7 +11,9 @@ from app.models import Company, Message, Note, Opportunity, Person, Quote, Sampl
 from app.models.note import NoteType
 from app.models.task import TaskStatus
 from app.rendering import templates
-from app.routers.common import page_ctx, paginate_query, parse_int
+from app.routers.common import page_ctx, paginate_list, paginate_query, parse_int
+from app.services.auth import get_admin_user
+from app.services.permissions import log_audit
 
 router = APIRouter(tags=["companies"])
 
@@ -51,11 +53,26 @@ def list_page(
     q: str | None = None,
     type: str | None = None,
     country: str | None = None,
+    segment: int | None = None,
     db: Session = Depends(get_db),
 ):
-    companies = _apply_filters(db, q, type, country)
-    pagination = paginate_query(companies, request)
-    companies = pagination.items
+    from app.models.engagement import Segment
+    from app.services import segments as segments_service
+
+    segment_rows = db.query(Segment).order_by(Segment.id.desc()).all()
+    active_segment = db.get(Segment, segment) if segment else None
+    if active_segment is not None:
+        resolved = segments_service.resolve_companies(
+            db, segments_service.segment_filters(active_segment)
+        )
+        if q:
+            resolved = [c for c in resolved if q.lower() in c.name.lower()]
+        pagination = paginate_list(resolved, request)
+        companies = pagination.items
+    else:
+        companies = _apply_filters(db, q, type, country)
+        pagination = paginate_query(companies, request)
+        companies = pagination.items
     types = sorted({c.type for c in db.query(Company).all() if c.type})
     countries = sorted({c.country for c in db.query(Company).all() if c.country})
     return templates.TemplateResponse(
@@ -71,6 +88,8 @@ def list_page(
             country=country or "",
             types=types,
             countries=countries,
+            segments=segment_rows,
+            active_segment=active_segment,
         ),
     )
 
@@ -347,8 +366,13 @@ def _timeline(db: Session, company: Company, opportunities, quotes, samples):
 @router.get("/companies/{company_id}")
 def detail_page(request: Request, company_id: int, db: Session = Depends(get_db)):
     company = db.get(Company, company_id)
-    if company is None:
+    from app.services.permissions import owner_visible
+    viewer = getattr(request.state, "user", None)
+    if company is None or not owner_visible(company, viewer):
         return RedirectResponse(url="/companies", status_code=303)
+    if viewer is not None and getattr(viewer, "is_sales", False):
+        log_audit(db, viewer, "view", "company", company.id, company.name,
+                  request.client.host if request.client else "")
     opportunities = (
         db.query(Opportunity)
         .filter(Opportunity.company_id == company_id)
@@ -461,9 +485,10 @@ def update_page(
 
 
 @router.post("/companies/{company_id}/delete")
-def delete_page(company_id: int, db: Session = Depends(get_db)):
+def delete_page(company_id: int, db: Session = Depends(get_db), admin=Depends(get_admin_user)):
     company = db.get(Company, company_id)
     if company is not None:
+        log_audit(db, admin, "delete", "company", company.id, company.name)
         db.delete(company)
         db.commit()
     return RedirectResponse(url="/companies", status_code=303)
@@ -520,7 +545,7 @@ def api_update(company_id: int, payload: dict, db: Session = Depends(get_db)):
 
 
 @router.delete("/api/companies/{company_id}")
-def api_delete(company_id: int, db: Session = Depends(get_db)):
+def api_delete(company_id: int, db: Session = Depends(get_db), admin=Depends(get_admin_user)):
     company = db.get(Company, company_id)
     if company is None:
         raise HTTPException(status_code=404, detail="not found")

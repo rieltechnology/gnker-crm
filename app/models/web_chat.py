@@ -66,6 +66,11 @@ class WebChatConversation(Base):
     source_page: Mapped[str] = mapped_column(String(500), default="")
     # Browser language tag, e.g. "en-US" (truncated, may be empty).
     language: Mapped[str] = mapped_column(String(20), default="")
+    # Visitor source country at session start (Cloudflare
+    # CF-IPCountry header or offline GeoIP when configured).
+    # Empty = unknown, never guessed; old sessions stay empty.
+    visitor_country_code: Mapped[str] = mapped_column(String(2), default="")
+    visitor_country: Mapped[str] = mapped_column(String(100), default="")
     status: Mapped[str] = mapped_column(
         String(20), default=STATUS_OPEN, nullable=False
     )

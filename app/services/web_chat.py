@@ -420,6 +420,7 @@ def link_identity_by_email(
         domain = email.rsplit("@", 1)[-1] if "@" in email else ""
         company = Company(
             name=f"未知公司（{domain}）" if domain else "未知公司",
+            country=getattr(conversation, "visitor_country", "") or "",
             source="网站聊天",
             website=conversation.source_page or "",
         )

@@ -124,6 +124,15 @@ def price_recipients(
         seen.add(wa_id)
         price = price_recipient(wa_id, template_category)
         company_id, person_id = match_person_company(db, wa_id)
+        # Batch C pre-check: opted-out recipients are excluded and
+        # counted on the preview, never sent to.
+        from app.services.opt_out import is_opted_out
+
+        if not price["skip_reason"] and is_opted_out(
+            db, "whatsapp", person_id=person_id,
+            company_id=company_id, wa_id=wa_id,
+        ):
+            price = {**price, "skip_reason": "已退订（opt-out），不发送"}
         priced.append(
             {
                 "wa_id": wa_id,

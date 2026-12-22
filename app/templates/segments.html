@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}客户分群 · {{ app_name }}{% endblock %}
+{% block page_title %}客户分群{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>新建分群</h2></div>
+  <p class="text-muted">保存的筛选条件，可在公司列表和 WhatsApp 群发收件人里直接使用。留空 = 不限制该项。</p>
+  <form method="post" action="/segments" class="toolbar">
+    <input type="text" name="name" placeholder="分群名称，如：德国报价中客户" required maxlength="120">
+    <input type="text" name="country" placeholder="国家，如 Germany">
+    <select name="stage">
+      <option value="">全部阶段</option>
+      {% for s in stages %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+    </select>
+    <input type="text" name="tag" placeholder="标签">
+    <input type="number" name="last_contact_days" min="1" placeholder="最近N天有联系">
+    <select name="channel">
+      <option value="">全部渠道</option>
+      {% for value, label in channels %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-primary" type="submit">保存分群</button>
+  </form>
+</section>
+<section class="card">
+  <table class="table">
+    <thead><tr><th>名称</th><th>条件</th><th>公司数</th><th>操作</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+      <tr>
+        <td><strong>{{ row.segment.name }}</strong></td>
+        <td>{{ row.describe }}</td>
+        <td>{{ row.count }}</td>
+        <td>
+          <a class="btn btn-sm" href="/companies?segment={{ row.segment.id }}">看公司</a>
+          <a class="btn btn-sm" href="/whatsapp/broadcasts/new?segment={{ row.segment.id }}">用于群发</a>
+          <form method="post" action="/segments/{{ row.segment.id }}/delete" style="display:inline">
+            <button class="btn btn-sm" type="submit">删除</button>
+          </form>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4" class="empty">暂无分群，先在上面建一个。</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

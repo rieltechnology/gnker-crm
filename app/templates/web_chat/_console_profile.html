@@ -3,10 +3,11 @@
     <span class="console-avatar console-avatar-lg" aria-hidden="true">{{ customer_name[:1] | upper }}</span>
     <div>
       <strong>{{ customer_name }}</strong>
-      <div class="sub">网站聊天 · {{ lang_name }}{% if conv.language %}（{{ conv.language }}）{% endif %}</div>
+      <div class="sub">网站聊天 · {{ lang_name }}{% if conv.language %}（{{ conv.language }}）{% endif %}{% if conv.visitor_country %} · {{ conv.visitor_country }}{% endif %}</div>
     </div>
   </div>
   <dl class="console-kv">
+    <dt>来源国家</dt><dd>{% if conv.visitor_country %}{{ conv.visitor_country }}{% if conv.visitor_country_code %} ({{ conv.visitor_country_code }}){% endif %}{% else %}暂无{% endif %}</dd>
     <dt>来源页面</dt><dd>{{ conv.source_page or '—' }}</dd>
     <dt>访客邮箱</dt><dd>{% if conv.visitor_email %}<a href="mailto:{{ conv.visitor_email }}">{{ conv.visitor_email }}</a>{% if conv.email_opt_out %}（已退订跟进邮件）{% endif %}{% else %}（未留，匿名访客）{% endif %}</dd>
     <dt>在线状态</dt><dd>{% if visitor_offline %}离线{% if conv.visitor_email %}（回复邮件同步）{% endif %}{% else %}在线{% endif %}</dd>

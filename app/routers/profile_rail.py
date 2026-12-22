@@ -107,3 +107,29 @@ def add_task(
             )
             db.commit()
     return RedirectResponse(url=_safe_next(next), status_code=303)
+
+
+@router.post("/profile-rail/opt-out")
+def toggle_opt_out(
+    channel: str = Form(""),
+    opted_out: str = Form("1"),
+    company_id: str = Form(""),
+    person_id: str = Form(""),
+    next: str = Form("/"),
+    db: Session = Depends(get_db),
+):
+    """Manual opt-in/out toggle from the profile rail (batch C)."""
+    from app.services.opt_out import CHANNELS, set_opt_out
+
+    if channel in CHANNELS:
+        person = db.get(Person, parse_int(person_id)) if parse_int(person_id) else None
+        company = (
+            db.get(Company, parse_int(company_id))
+            if parse_int(company_id) else None
+        )
+        if person is not None or company is not None:
+            set_opt_out(
+                db, channel, opted_out == "1",
+                person=person, company=company, source="manual",
+            )
+    return RedirectResponse(url=_safe_next(next), status_code=303)

@@ -14,6 +14,8 @@ from app.database import get_db
 from app.models import Company, Opportunity, Person, SourcingItem
 from app.rendering import templates
 from app.routers.common import page_ctx
+from app.services.auth import get_admin_user
+from app.services.permissions import log_audit
 from app.services import excel as excel_service
 
 router = APIRouter(tags=["exports"])
@@ -30,7 +32,8 @@ def _xlsx_response(data: bytes, filename: str) -> Response:
 
 
 @router.get("/companies/export.xlsx")
-def export_companies(db: Session = Depends(get_db)):
+def export_companies(db: Session = Depends(get_db), admin=Depends(get_admin_user)):
+    log_audit(db, admin, "export", "company")
     companies = db.query(Company).order_by(Company.name.asc()).all()
     pairs = []
     for company in companies:
@@ -58,6 +61,7 @@ async def import_companies(
     request: Request,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
+    admin=Depends(get_admin_user),
 ):
     filename = (file.filename or "").lower()
     if not filename.endswith(".xlsx"):
@@ -144,7 +148,8 @@ async def import_companies(
 
 
 @router.get("/opportunities/export.xlsx")
-def export_opportunities(db: Session = Depends(get_db)):
+def export_opportunities(db: Session = Depends(get_db), admin=Depends(get_admin_user)):
+    log_audit(db, admin, "export", "opportunity")
     opps = db.query(Opportunity).order_by(Opportunity.id.desc()).all()
     companies = {c.id: c.name for c in db.query(Company).all()}
     pairs = [(opp, companies.get(opp.company_id, "")) for opp in opps]
@@ -154,7 +159,8 @@ def export_opportunities(db: Session = Depends(get_db)):
 
 
 @router.get("/sourcing/export.xlsx")
-def export_sourcing(db: Session = Depends(get_db)):
+def export_sourcing(db: Session = Depends(get_db), admin=Depends(get_admin_user)):
+    log_audit(db, admin, "export", "sourcing")
     items = db.query(SourcingItem).order_by(SourcingItem.id.desc()).all()
     return _xlsx_response(
         excel_service.sourcing_workbook(items), "sourcing.xlsx"

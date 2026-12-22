@@ -521,7 +521,12 @@ def _broadcast_new_context(
     db: Session,
     account_id: int | None = None,
     error: str = "",
+    segment_id: int | None = None,
 ) -> dict:
+    from app.models.engagement import Segment
+
+    segment_rows = db.query(Segment).order_by(Segment.id.desc()).all()
+    active_segment = db.get(Segment, segment_id) if segment_id else None
     accounts = db.query(WhatsappAccount).order_by(WhatsappAccount.id.asc()).all()
     account = None
     if account_id:
@@ -547,6 +552,8 @@ def _broadcast_new_context(
         template_bodies={t.id: _template_body_text(t) for t in approved},
         template_var_counts={t.id: _template_variable_count(t) for t in approved},
         conversations=conversations,
+        segments=segment_rows,
+        active_segment=active_segment,
         error=error,
         ok="",
         **_broadcast_settings_ctx(db),
@@ -557,13 +564,14 @@ def _broadcast_new_context(
 def broadcast_new_page(
     request: Request,
     account_id: int | None = None,
+    segment: int | None = None,
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
     return templates.TemplateResponse(
         request,
         "whatsapp/broadcast_new.html",
-        _broadcast_new_context(request, db, account_id),
+        _broadcast_new_context(request, db, account_id, segment_id=segment),
     )
 
 
@@ -575,6 +583,7 @@ def _parse_broadcast_form(
     conv_wa_ids: list[str],
     pasted_numbers: str,
     marketing_consent: str,
+    segment_id: int | None = None,
 ) -> tuple[WhatsappAccount, WhatsappTemplate, list[str], list[str]]:
     """Validate the shared new/preview/create form fields.
 
@@ -621,6 +630,13 @@ def _parse_broadcast_form(
             wa_ids.append(parsed)
         else:
             bad_lines.append(line)
+    if segment_id:
+        from app.models.engagement import Segment
+        from app.services import segments as segments_service
+
+        segment = db.get(Segment, segment_id)
+        if segment is not None:
+            wa_ids.extend(segments_service.segment_wa_ids(db, segment))
     if bad_lines:
         raise ValueError(
             "这些号码无法识别（需要带国家区号，如 +49…）："
@@ -640,6 +656,7 @@ def broadcast_preview_page(
     conv_wa_id: list[str] = Form([]),
     pasted_numbers: str = Form(""),
     marketing_consent: str = Form(""),
+    segment_id: int | None = Form(None),
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -647,6 +664,7 @@ def broadcast_preview_page(
         account, template, variables, wa_ids = _parse_broadcast_form(
             db, account_id, template_id, variables_json,
             conv_wa_id, pasted_numbers, marketing_consent,
+            segment_id=segment_id,
         )
     except ValueError as e:
         return templates.TemplateResponse(
@@ -679,6 +697,10 @@ def broadcast_preview_page(
             priced=priced,
             sendable_count=len(sendable),
             skipped_count=len(priced) - len(sendable),
+            opted_out_count=sum(
+                1 for p in priced if "opt-out" in (p["skip_reason"] or "")
+            ),
+            segment_id=segment_id or "",
             breakdown=whatsapp_broadcast.market_breakdown(priced),
             estimated_cost_usd=whatsapp_broadcast.estimate_total(priced),
             block_reason=block_reason,
@@ -794,6 +816,8 @@ def send_broadcast_endpoint(
     db: Session = Depends(get_db),
     user=Depends(get_admin_user),
 ):
+    from app.services.permissions import log_audit
+    log_audit(db, user, "broadcast", "whatsapp_broadcast", broadcast_id)
     whatsapp_broadcast.run_broadcast(db, broadcast_id)
     return RedirectResponse(
         url=f"/whatsapp/broadcasts/{broadcast_id}", status_code=303

@@ -26,6 +26,9 @@ class Task(Base):
     site_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("sites.id"), default=1, index=True
     )
+    owner_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True, index=True
+    )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[TaskStatus] = mapped_column(
         Enum(TaskStatus), default=TaskStatus.OPEN, nullable=False

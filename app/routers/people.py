@@ -5,6 +5,8 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.services.auth import get_admin_user
+from app.services.permissions import log_audit
 from app.models import Company, Opportunity, Person
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_query, parse_int
@@ -140,7 +142,7 @@ def update_page(
 
 
 @router.post("/people/{person_id}/delete")
-def delete_page(person_id: int, db: Session = Depends(get_db)):
+def delete_page(person_id: int, db: Session = Depends(get_db), admin=Depends(get_admin_user)):
     person = db.get(Person, person_id)
     if person is not None:
         # Opportunities pointing at this person keep working without a contact.
@@ -148,6 +150,7 @@ def delete_page(person_id: int, db: Session = Depends(get_db)):
             {Opportunity.person_id: None}
         )
         company_id = person.company_id
+        log_audit(db, admin, "delete", "person", person.id, person.name)
         db.delete(person)
         db.commit()
         return RedirectResponse(url=f"/companies/{company_id}", status_code=303)
@@ -207,7 +210,7 @@ def api_update(person_id: int, payload: dict, db: Session = Depends(get_db)):
 
 
 @router.delete("/api/people/{person_id}")
-def api_delete(person_id: int, db: Session = Depends(get_db)):
+def api_delete(person_id: int, db: Session = Depends(get_db), admin=Depends(get_admin_user)):
     person = db.get(Person, person_id)
     if person is None:
         raise HTTPException(status_code=404, detail="not found")

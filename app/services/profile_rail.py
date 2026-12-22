@@ -135,13 +135,19 @@ _CODE_TZ = {
 }
 
 
-def local_time_for(country: str = "", phone: str = "") -> dict | None:
+def local_time_for(country: str = "", phone: str = "",
+                   country_code: str = "") -> dict | None:
     """Customer local time estimate, or None when unknown.
 
     Returns {time: "HH:MM", zone: IANA name, basis: 国家/号码}.
     """
     zone = _COUNTRY_TZ.get((country or "").strip().lower())
     basis = "按国家估算"
+    if not zone and country_code:
+        from app.services.geo_country import country_timezone
+
+        zone = country_timezone(country_code)
+        basis = "按来源国家估算"
     if not zone:
         digits = "".join(ch for ch in (phone or "") if ch.isdigit())
         for length in (3, 2, 1):
@@ -217,11 +223,19 @@ def _avg_response_minutes(pairs_source: list[tuple[str, datetime, bool]]):
     return round(sum(diffs) / len(diffs))
 
 
+def _opt_out_rows(person, company) -> list[dict]:
+    from app.services.opt_out import opt_out_summary
+
+    return opt_out_summary(person=person, company=company)
+
+
 def build_profile_rail(
     db: Session,
     company_id: int | None = None,
     person_id: int | None = None,
     phone_hint: str = "",
+    country_hint: str = "",
+    country_code_hint: str = "",
 ) -> dict | None:
     """Rail data for a linked company/person; None when unlinked."""
     person = db.get(Person, person_id) if person_id else None
@@ -575,9 +589,11 @@ def build_profile_rail(
         "company": company,
         "person": person,
         "local_time": local_time_for(
-            company.country if company else "",
+            (company.country if company else "") or country_hint,
             phone_hint or (person.phone if person else ""),
+            country_code=country_code_hint,
         ),
+        "opt_out_rows": _opt_out_rows(person, company),
         "stage": _furthest_stage(opps),
         "opportunities": opps[:5],
         "tags": tags,

@@ -190,6 +190,9 @@ def touch_conversation_inbound(
     forward (redelivery of an older message must not rewind the
     waiting clock or the 24h window)."""
     row = get_or_create_conversation(db, account_id, psid)
+    if not row.assigned_user_id:
+        from app.services.permissions import auto_assign
+        auto_assign(db, row)
     when = at or datetime.utcnow()
     row.status = CONVERSATION_STATUS_PENDING
     if row.last_inbound_at is None or when > row.last_inbound_at:
@@ -486,6 +489,18 @@ def _ingest_message(
         # activity — it must not reopen or extend the window.
         touch_conversation_outbound(db, account.id, psid, at=sent_at)
         return "echo"
+    # Batch C: STOP/unsubscribe keyword -> opt out on Messenger.
+    from app.services.opt_out import apply_opt_out, is_stop_keyword
+
+    if is_stop_keyword(body):
+        from app.models import Company, Person
+
+        apply_opt_out(
+            db, "messenger",
+            person=db.get(Person, conv.person_id) if conv.person_id else None,
+            company=db.get(Company, conv.company_id) if conv.company_id else None,
+            conversation=conv, source="keyword",
+        )
     touch_conversation_inbound(db, account.id, psid, at=sent_at)
     return "message"
 

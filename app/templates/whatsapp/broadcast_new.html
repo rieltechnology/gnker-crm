@@ -43,6 +43,16 @@
     <p id="marketing-consent-row" style="display:none"><label><input type="checkbox" name="marketing_consent" value="on"> 我确认这些收件人已事先同意接收营销消息（marketing 模板必需）</label></p>
 
     <h3>收件人</h3>
+    <div class="field">
+      <label>客户分群（可选，成员号码自动加入收件人；已退订者在预览时排除并计数）</label>
+      <select name="segment_id">
+        <option value="">不使用分群</option>
+        {% for s in segments %}
+        <option value="{{ s.id }}" {% if active_segment and active_segment.id == s.id %}selected{% endif %}>{{ s.name }}</option>
+        {% endfor %}
+      </select>
+      <a class="btn btn-sm" href="/segments">管理分群</a>
+    </div>
     {% if conversations %}
     <p class="text-muted">从已有对话勾选（只发给有业务往来/已同意的联系人）：</p>
     <div style="max-height: 240px; overflow-y: auto">

@@ -30,3 +30,9 @@ def get_admin_user(current: User = Depends(get_current_user)) -> User:
     if not current.is_admin:
         raise HTTPException(status_code=403, detail="admin required")
     return current
+
+
+def get_manager_or_admin(current: User = Depends(get_current_user)) -> User:
+    if not current.is_manager_or_admin:
+        raise HTTPException(status_code=403, detail="manager required")
+    return current

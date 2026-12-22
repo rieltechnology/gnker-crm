@@ -31,6 +31,7 @@
           <span class="console-dot console-dot-{{ c.conv.mgmt_status }}"></span>
           <span>{{ mgmt_labels.get(c.conv.mgmt_status, c.conv.mgmt_status) }}</span>
           <span>· {{ c.lang_name }}</span>
+          {% if c.conv.visitor_country %}<span>· {{ c.conv.visitor_country }}{% if c.conv.visitor_country_code %} ({{ c.conv.visitor_country_code }}){% endif %}</span>{% endif %}
           {% if c.company %}<span>· {{ c.company.name }}</span>{% elif not c.person %}<span>· 未关联</span>{% endif %}
           <span>· {{ (c.assignee.display_name or c.assignee.email) if c.assignee else '未指派' }}</span>
           {% if c.waiting_label %}<span{% if c.waiting_overdue %} class="console-overdue"{% endif %}>· {{ c.waiting_label }}</span>{% endif %}

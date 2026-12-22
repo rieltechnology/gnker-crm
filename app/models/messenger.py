@@ -111,6 +111,8 @@ class MessengerConversation(Base):
     # Team-only note, never sent to the customer.
     internal_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     unread_count: Mapped[int] = mapped_column(Integer, default=0)
+    # STOP/unsubscribe keyword received (batch C).
+    opt_out: Mapped[bool] = mapped_column(Boolean, default=False)
     # Best-guess link to the CRM's own records (manual link form;
     # Messenger carries no phone/email to match on).
     company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"))

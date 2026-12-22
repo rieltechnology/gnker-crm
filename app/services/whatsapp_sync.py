@@ -286,6 +286,9 @@ def touch_conversation_inbound(
     rewind the waiting clock).
     """
     row = get_or_create_conversation(db, account_id, wa_id)
+    if not row.assigned_user_id:
+        from app.services.permissions import auto_assign
+        auto_assign(db, row)
     when = at or datetime.utcnow()
     row.status = CONVERSATION_STATUS_PENDING
     if row.last_inbound_at is None or when > row.last_inbound_at:
@@ -599,6 +602,18 @@ def _ingest_message(db: Session, account: WhatsappAccount, value: dict, msg: dic
     )
     db.add(row)
     db.commit()
+    # Batch C: STOP/unsubscribe keyword -> opt out on WhatsApp
+    # (person/company/conversation), excluded from broadcasts.
+    from app.services.opt_out import apply_opt_out, is_stop_keyword
+
+    if is_stop_keyword(body):
+        conv = get_or_create_conversation(db, account.id, wa_id)
+        apply_opt_out(
+            db, "whatsapp",
+            person=db.get(Person, person_id) if person_id else None,
+            company=db.get(Company, company_id) if company_id else None,
+            conversation=conv, source="keyword",
+        )
     # Management layer: a stored inbound message (re)opens the
     # conversation as pending. Duplicates return earlier and never
     # reopen — a redelivered old message is not a new customer ask.

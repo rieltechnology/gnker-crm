@@ -286,6 +286,14 @@ async def create_inquiry(request: Request, db: Session = Depends(get_db)):
     )
     db.add(opportunity)
     db.flush()
+    from app.services.permissions import pick_assignee
+    _assignee = pick_assignee(db, clean.get("country", ""))
+    if _assignee:
+        opportunity.owner_user_id = _assignee
+        if not company.owner_user_id:
+            company.owner_user_id = _assignee
+        if not person.owner_user_id:
+            person.owner_user_id = _assignee
     db.add(
         Note(
             company_id=company.id,

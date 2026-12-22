@@ -34,6 +34,24 @@
   <p class="card-hint">今日新会话 {{ whatsapp.today.new_conversations }} · 自动化今日：欢迎语 {{ whatsapp.automation_today.welcome }} / 关键词 {{ whatsapp.automation_today.keyword }} / AI {{ whatsapp.automation_today.ai }} / 转人工 {{ whatsapp.automation_today.handoff }} · <a href="/whatsapp/stats">全部数据 →</a></p>
 </section>
 <section class="card">
+  <div class="card-head"><h2>经营洞察</h2><span class="card-hint">商机总数 {{ insight.total_opportunities }} · 丢单 {{ insight.lost }}</span></div>
+  <section class="kpi-row">
+    {% for step in insight.funnel %}
+    <div class="card kpi"><div class="kpi-label">{{ step.label }}</div><div class="kpi-value">{{ step.count }}</div><div class="kpi-sub">转化 {{ step.conversion }}</div></div>
+    {% endfor %}
+    <div class="card kpi"><div class="kpi-label">首次响应中位（7 天）</div><div class="kpi-value">{{ insight.response_median_label }}</div><div class="kpi-sub">样本 {{ insight.response_sample_count }}</div></div>
+    <div class="card kpi"><div class="kpi-label">停滞商机 &gt;14 天</div><div class="kpi-value">{{ insight.stale_count }}</div></div>
+  </section>
+  <p class="card-hint">来源构成：{% for s in insight.source_mix %}{{ s.label }} {{ s.count }}（{{ s.share }}）{% if not loop.last %} · {% endif %}{% endfor %}</p>
+  {% if insight.stale_rows %}
+  <table class="table"><thead><tr><th>停滞商机</th><th>阶段</th><th>未更新</th></tr></thead><tbody>
+  {% for r in insight.stale_rows %}
+    <tr><td><a href="/opportunities/{{ r.opportunity.id }}">{{ r.opportunity.title }}</a></td><td><span class="stage-pill">{{ r.opportunity.stage.value }}</span></td><td>{{ r.days }} 天</td></tr>
+  {% endfor %}
+  </tbody></table>
+  {% endif %}
+</section>
+<section class="card">
   <div class="card-head"><h2>一键生成跟进任务</h2><span class="card-hint">为停滞商机、到期报价、已送达样品生成任务（只建任务，不发任何消息）</span></div>
   <form method="post" action="/today/cadence"><button class="btn btn-primary" type="submit">生成跟进任务</button></form>
 </section>

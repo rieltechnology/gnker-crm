@@ -16,6 +16,22 @@
   {% endif %}
 </dl>
 
+<h3 class="console-profile-h">订阅状态（opt-in/out）</h3>
+<div class="rail-tags">
+  {% for row in rail.opt_out_rows %}
+  <span class="rail-tag">{{ row.label }}：{% if row.opted_out %}已退订{% else %}可联系{% endif %}
+    <form method="post" action="/profile-rail/opt-out" class="rail-tag-del">
+      <input type="hidden" name="company_id" value="{{ rail.company.id if rail.company else '' }}">
+      <input type="hidden" name="person_id" value="{{ rail.person.id if rail.person else '' }}">
+      <input type="hidden" name="channel" value="{{ row.channel }}">
+      <input type="hidden" name="opted_out" value="{{ '0' if row.opted_out else '1' }}">
+      <input type="hidden" name="next" value="{{ rail_next }}">
+      <button type="submit" title="{{ '恢复可联系' if row.opted_out else '标记已退订' }}">{{ '恢复' if row.opted_out else '退订' }}</button>
+    </form>
+  </span>
+  {% endfor %}
+</div>
+
 <h3 class="console-profile-h">客户阶段</h3>
 {% if rail.stage %}
 <div class="rail-stepper" aria-label="客户阶段">

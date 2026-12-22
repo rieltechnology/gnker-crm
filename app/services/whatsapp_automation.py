@@ -373,6 +373,18 @@ def _send_auto(
     text = (text or "").strip()
     if not text:
         return False
+    # Batch B: blocklist hits are never auto-sent (welcome text is
+    # owner-written and exempt; AI/keyword replies are checked).
+    if kind in ("ai", "keyword"):
+        from app.services.ai_draft_guard import check_blocklist
+
+        hits = check_blocklist(db, text)
+        if hits:
+            print(
+                f"[whatsapp_auto] auto-reply blocked by blocklist: {hits}",
+                flush=True,
+            )
+            return False
     open_, _until = window_status(db, account.id, wa_id)
     if not open_:
         print("[whatsapp_auto] 24h window closed; auto-reply skipped", flush=True)
@@ -528,6 +540,13 @@ def _ai_reply(
     if handoff:
         text = text.replace(HANDOFF_MARKER, "").strip()
     if text:
+        from app.services.ai_draft_guard import check_blocklist
+
+        if check_blocklist(db, text):
+            return _handoff(
+                db, account, wa_id, "AI 回复命中拦截清单，未自动发送",
+                customer_text,
+            )
         _send_auto(db, account, wa_id, text, "ai")
     if handoff or not text:
         return _handoff(

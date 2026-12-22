@@ -14,7 +14,7 @@
       <tr><td>发送号码</td><td>{{ account.name }} ({{ account.phone_number }})</td></tr>
       <tr><td>模板</td><td>{{ template.name }}（{{ template.language }} · {{ template.category }}）{% if template.category == 'AUTHENTICATION' %}，按 utility 价估算{% endif %}</td></tr>
       <tr><td>渲染后内容</td><td>{{ template_body }}</td></tr>
-      <tr><td>收件人</td><td>可发送 {{ sendable_count }} 人{% if skipped_count %}，跳过 {{ skipped_count }} 人{% endif %}</td></tr>
+      <tr><td>收件人</td><td>可发送 {{ sendable_count }} 人{% if skipped_count %}，跳过 {{ skipped_count }} 人{% endif %}{% if opted_out_count %}，其中已退订（opt-out）排除 {{ opted_out_count }} 人{% endif %}</td></tr>
       <tr><td>预计总费用</td><td><strong>${{ '%.2f'|format(estimated_cost_usd) }}</strong>（估算，按送达收费；价卡 {{ rate_card_date }}，发送前请在 Meta 后台再核一次）</td></tr>
       <tr><td>本月额度</td><td>上限 ${{ '%.2f'|format(broadcast_settings.monthly_cap_usd) }}，已估算花费 ${{ '%.2f'|format(month_spend_usd) }}，剩余 ${{ '%.2f'|format(month_remaining_usd) }}</td></tr>
     </tbody>

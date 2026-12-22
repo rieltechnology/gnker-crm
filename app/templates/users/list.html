@@ -15,7 +15,19 @@
       <tr>
         <td>{{ u.email }}</td>
         <td>{{ u.display_name }}</td>
-        <td>{{ "管理员" if u.is_admin else "成员" }}</td>
+        <td>
+          {% if current_user and u.id != current_user.id %}
+          <form method="post" action="/users/{{ u.id }}/role" style="display:flex;gap:6px">
+            <select name="role">
+              <option value="admin" {% if u.effective_role == "admin" %}selected{% endif %}>老板</option>
+              <option value="manager" {% if u.effective_role == "manager" %}selected{% endif %}>主管</option>
+              <option value="sales" {% if u.effective_role == "sales" %}selected{% endif %}>业务员（只看自己客户）</option>
+              <option value="readonly" {% if u.effective_role == "readonly" %}selected{% endif %}>只读</option>
+            </select>
+            <button class="btn btn-sm" type="submit">改角色</button>
+          </form>
+          {% else %}{{ u.role_label }}{% endif %}
+        </td>
         <td>{{ "启用" if u.is_active else "已停用" }}</td>
         <td>
           {% if current_user and u.id != current_user.id %}
@@ -29,7 +41,15 @@
         </td>
         <td>
           {% if current_user and u.id != current_user.id %}
-          <form method="post" action="/users/{{ u.id }}/toggle" style="display:inline">
+          <form method="post" action="/users/{{ u.id }}/toggle" style="display:flex;gap:6px">
+            {% if u.is_active %}
+            <select name="transfer_to" title="停用时把名下客户转给">
+              <option value="">客户转给…（不转=进未分配池）</option>
+              {% for other in users %}{% if other.id != u.id and other.is_active %}
+              <option value="{{ other.id }}">{{ other.display_name or other.email }}</option>
+              {% endif %}{% endfor %}
+            </select>
+            {% endif %}
             <button class="btn btn-sm" type="submit">{{ "停用" if u.is_active else "启用" }}</button>
           </form>
           {% endif %}
@@ -62,8 +82,10 @@
       <div class="field">
         <label>角色</label>
         <select name="role">
-          <option value="member">成员</option>
-          <option value="admin">管理员</option>
+          <option value="sales">业务员（只看自己客户）</option>
+          <option value="manager">主管（看全部客户）</option>
+          <option value="readonly">只读</option>
+          <option value="admin">老板</option>
         </select>
       </div>
     </div>
@@ -71,5 +93,28 @@
       <button class="btn btn-primary" type="submit">创建账号</button>
     </div>
   </form>
+</section>
+
+<section class="card form-card">
+  <div class="card-head"><h2>入站自动分配</h2></div>
+  <p class="text-muted">客户从 WhatsApp / Messenger / 网站聊天 / 询盘 / 报价申请进来时，自动分给业务员；客户看到的始终是公司号，员工离职客户留在公司。没有业务员账号时进未分配池，谁先认领归谁。</p>
+  <form method="post" action="/users/assignment">
+    <div class="form-grid">
+      <div class="field">
+        <label>分配方式</label>
+        <select name="mode">
+          <option value="round_robin" {% if assignment_mode == "round_robin" %}selected{% endif %}>轮流分配给业务员</option>
+          <option value="by_country" {% if assignment_mode == "by_country" %}selected{% endif %}>按国家分配（未配的轮流）</option>
+          <option value="off" {% if assignment_mode == "off" %}selected{% endif %}>关闭（全进未分配池）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>国家映射（每行 国家=员工ID，如 Germany=3）</label>
+        <textarea name="country_map" rows="3" placeholder="Germany=3">{{ assignment_country_map }}</textarea>
+      </div>
+    </div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">保存分配设置</button></div>
+  </form>
+  <p class="text-muted"><a href="/settings/audit-log">查看操作日志</a>（谁看了/改了/导出了什么）</p>
 </section>
 {% endblock %}

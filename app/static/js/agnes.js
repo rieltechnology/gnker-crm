@@ -73,5 +73,76 @@
     }
   }
 
-  window.Agnes = { draft: draft, post: post, markAi: markAi, setBusy: setBusy };
+  // Batch B guarded draft: fills the field, shows KB sources /
+  // confidence / blocklist warning, and reports the staff outcome
+  // (sent / edited / discarded) to the decision log.
+  function draftGuarded(endpoint, payload, field) {
+    return post(endpoint, payload).then(function (data) {
+      var parent = field.parentNode;
+      var old = parent.querySelector(":scope > .agnes-meta");
+      if (old) old.remove();
+      var note = document.createElement("span");
+      note.className = "agnes-meta text-muted";
+      note.style.display = "block";
+      note.style.marginTop = "4px";
+      note.style.fontSize = "13px";
+      if (data.insufficient) {
+        note.textContent = "⚠ " + (data.message || "资料不足，建议人工回复");
+        parent.appendChild(note);
+        return data;
+      }
+      field.value = data.draft || "";
+      var parts = ["✨ AI 草稿，可编辑——人工发送"];
+      if (typeof data.confidence === "number") {
+        parts.push("置信 " + Math.round(data.confidence * 100) + "%");
+      }
+      if (data.sources && data.sources.length) {
+        parts.push("来源：" + data.sources.map(function (s) {
+          return s.title + "（" + Math.round((s.similarity || 0) * 100) + "%）";
+        }).join("、"));
+      }
+      if (data.blocked) {
+        parts.push("⛔ 命中拦截清单：" + (data.block_reasons || []).join("、")
+          + "——请修改后再发送，系统不会自动发送");
+        note.style.color = "#b91c1c";
+      } else if (data.block_reasons && data.block_reasons.length) {
+        parts.push("⚠ 客户提到敏感话题：" + data.block_reasons.join("、"));
+      }
+      note.textContent = parts.join(" · ");
+      parent.appendChild(note);
+      if (data.log_id) {
+        var original = field.value;
+        var discard = document.createElement("button");
+        discard.type = "button";
+        discard.className = "btn btn-sm";
+        discard.textContent = "不用这条草稿";
+        discard.style.marginLeft = "8px";
+        discard.addEventListener("click", function () {
+          field.value = "";
+          post("/api/ai/draft-log/" + data.log_id + "/outcome",
+               { outcome: "discarded" }).catch(function () {});
+          note.remove();
+        });
+        note.appendChild(discard);
+        var form = field.closest("form");
+        if (form && !form.dataset.agnesOutcomeBound) {
+          form.dataset.agnesOutcomeBound = "1";
+          form.addEventListener("submit", function () {
+            var outcome = field.value === original ? "sent" : "edited";
+            if (navigator.sendBeacon) {
+              navigator.sendBeacon(
+                "/api/ai/draft-log/" + data.log_id + "/outcome",
+                new Blob([JSON.stringify({ outcome: outcome })],
+                         { type: "application/json" }));
+            }
+          });
+        }
+      }
+      field.focus();
+      return data;
+    });
+  }
+
+  window.Agnes = { draft: draft, post: post, markAi: markAi, setBusy: setBusy,
+                   draftGuarded: draftGuarded };
 })();

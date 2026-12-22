@@ -220,6 +220,9 @@ class WhatsappConversation(Base):
     )
     # Team-only note, never sent to the customer.
     internal_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # STOP/unsubscribe keyword received (batch C): excluded from
+    # broadcasts even when no person/company is linked yet.
+    opt_out: Mapped[bool] = mapped_column(Boolean, default=False)
     last_inbound_at: Mapped[datetime | None] = mapped_column(DateTime)
     last_outbound_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

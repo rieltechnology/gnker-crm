@@ -45,6 +45,9 @@ class Opportunity(Base):
     site_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("sites.id"), default=1, index=True
     )
+    owner_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True, index=True
+    )
     company_id: Mapped[int] = mapped_column(
         ForeignKey("companies.id"), nullable=False, index=True
     )

@@ -152,12 +152,7 @@
   if (!btn || !body) return;
   function draftReply() {
     window.Agnes.setBusy(btn, true);
-    window.Agnes.draft("/api/ai/mail-reply", { message_id: {{ reply_msg.id }} })
-      .then(function (draft) {
-        body.value = draft;
-        window.Agnes.markAi(body);
-        body.focus();
-      })
+    window.Agnes.draftGuarded("/api/ai/mail-reply", { message_id: {{ reply_msg.id }} }, body)
       .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
       .finally(function () { window.Agnes.setBusy(btn, false, "✨ AI 起草回复"); });
   }

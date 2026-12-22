@@ -313,6 +313,9 @@ def price_tier_new(
         )
     db.add(tier)
     db.commit()
+    from app.services.permissions import log_audit
+    log_audit(db, _admin, "price_change", "price_tier", tier.id,
+              f"{tier.product_slug} x{tier.min_qty} {tier.currency} {tier.unit_price}")
     return RedirectResponse(
         url="/settings/price-tables?msg=已添加价格档", status_code=303
     )

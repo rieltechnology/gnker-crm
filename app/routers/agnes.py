@@ -31,7 +31,7 @@ from app.models import (
     WhatsappMessage,
 )
 from app.models.web_chat import WebChatConversation, WebChatMessage
-from app.services import ai_chain
+from app.services import ai_chain, ai_draft_guard
 from app.services.auth import get_current_user
 
 router = APIRouter(tags=["ai"])
@@ -48,6 +48,31 @@ def _not_configured():
 
 def _ai_error(exc: ai_chain.AIChainError):
     return JSONResponse({"ok": False, "error": str(exc)}, status_code=502)
+
+
+def _guarded(db, user, channel, ref, customer_text, draft_fn):
+    """Batch B draft pipeline: blocklist + KB sources + decision
+    log. Returns the JSON response (draft only, never sent)."""
+    try:
+        result = ai_draft_guard.prepare_draft(
+            db, channel=channel, conversation_ref=ref,
+            user_id=getattr(user, "id", None),
+            customer_text=customer_text, draft_fn=draft_fn,
+        )
+    except ai_chain.AIChainError as e:
+        return _ai_error(e)
+    return JSONResponse({"ok": True, "ai": True, **result})
+
+
+@router.post("/api/ai/draft-log/{log_id}/outcome")
+def ai_draft_outcome(log_id: int, payload: dict,
+                     db: Session = Depends(get_db),
+                     user=Depends(get_current_user)):
+    """Staff outcome for a draft: sent / edited / discarded."""
+    ok = ai_draft_guard.record_outcome(
+        db, log_id, str(payload.get("outcome") or "")
+    )
+    return JSONResponse({"ok": ok})
 
 
 def _mail_body_text(message: Message) -> str:
@@ -96,11 +121,13 @@ def ai_mail_reply(payload: dict, db: Session = Depends(get_db), user=Depends(get
         }
         for m in thread
     ]
-    try:
-        draft = ai_chain.draft_mail_reply(blocks)
-    except ai_chain.AIChainError as e:
-        return _ai_error(e)
-    return JSONResponse({"ok": True, "draft": draft, "ai": True})
+    customer_text = " ".join(
+        b["body"] for b in blocks if b["sender"] != "sales@example.com"
+    ) or (blocks[-1]["body"] if blocks else "")
+    return _guarded(
+        db, user, "email", str(message.id), customer_text,
+        lambda sources: ai_chain.draft_mail_reply(blocks),
+    )
 
 
 # ---- Product / quote description ----
@@ -195,11 +222,17 @@ def ai_whatsapp_reply(payload: dict, db: Session = Depends(get_db), user=Depends
     )
     if account is None:
         raise HTTPException(status_code=404, detail="account not found")
-    try:
-        draft = ai_chain.draft_whatsapp_reply(_wa_blocks(messages), person_name=person_name)
-    except ai_chain.AIChainError as e:
-        return _ai_error(e)
-    return JSONResponse({"ok": True, "draft": draft, "ai": True})
+    blocks = _wa_blocks(messages)
+    customer_text = " ".join(
+        b["body"] for b in blocks if b["direction"] == "incoming"
+    )
+    return _guarded(
+        db, user, "whatsapp", wa_id if (wa_id := payload.get("wa_id")) else "",
+        customer_text,
+        lambda sources: ai_chain.draft_whatsapp_reply(
+            blocks, person_name=person_name
+        ),
+    )
 
 
 @router.post("/api/ai/messenger-reply")
@@ -233,11 +266,13 @@ def ai_messenger_reply(payload: dict, db: Session = Depends(get_db), user=Depend
         {"direction": m.direction, "body": (m.body_text or "").strip()}
         for m in messages
     ]
-    try:
-        draft = ai_chain.draft_messenger_reply(blocks)
-    except ai_chain.AIChainError as e:
-        return _ai_error(e)
-    return JSONResponse({"ok": True, "draft": draft, "ai": True})
+    customer_text = " ".join(
+        b["body"] for b in blocks if b["direction"] == "incoming"
+    )
+    return _guarded(
+        db, user, "messenger", psid, customer_text,
+        lambda sources: ai_chain.draft_messenger_reply(blocks),
+    )
 
 
 @router.post("/api/ai/webchat-reply")
@@ -267,11 +302,13 @@ def ai_webchat_reply(payload: dict, db: Session = Depends(get_db), user=Depends(
         for m in messages
         if m.sender in ("visitor", "ai", "agent")
     ]
-    try:
-        draft = ai_chain.draft_webchat_reply(blocks)
-    except ai_chain.AIChainError as e:
-        return _ai_error(e)
-    return JSONResponse({"ok": True, "draft": draft, "ai": True})
+    customer_text = " ".join(
+        b["body"] for b in blocks if b["direction"] == "incoming"
+    )
+    return _guarded(
+        db, user, "webchat", str(conv.id), customer_text,
+        lambda sources: ai_chain.draft_webchat_reply(blocks),
+    )
 
 
 @router.post("/api/ai/template-wording")
