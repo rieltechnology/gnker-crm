@@ -35,6 +35,7 @@ from app.models.note import NoteType
 from app.models.opportunity import OpportunityStage
 from app.models.quote_request import (
     STATUS_APPROVED,
+    ExactModel,
     STATUS_PENDING,
     STATUS_QUOTED,
     STATUS_REJECTED,
@@ -69,32 +70,125 @@ COMPETITOR_HINT_WORDS = (
     "all-in-one", "computer factory", "electronics factory",
 )
 
+# Canonical exact models (19, verified against gnker.com product pages
+# 2026-12-22; same list as the owner price-table template). AIO series
+# share one page slug, so the series slug must NEVER price a request:
+# prime-slim-27 must not match a prime-slim-24 (or prime-slim) tier.
+# (exact_slug, display_name, series_slug, series_name)
+DEFAULT_EXACT_MODELS = [
+    ("k400", "K400", "k400", "Presentation Remotes"),
+    ("k500", "K500", "k500", "Presentation Remotes"),
+    ("k801", "K801", "k801", "Presentation Remotes"),
+    ("rf039", "RF039", "rf039", "Presentation Remotes"),
+    ("prime-slim-24", "Prime Slim 24", "prime-slim", "Prime Slim"),
+    ("prime-slim-27", "Prime Slim 27", "prime-slim", "Prime Slim"),
+    ("prime-studio-24", "Prime Studio 24", "prime-studio", "Prime Studio"),
+    ("prime-studio-27", "Prime Studio 27", "prime-studio", "Prime Studio"),
+    ("prime-pro-24", "Prime Pro 24", "prime-pro", "Prime Pro"),
+    ("prime-pro-27", "Prime Pro 27", "prime-pro", "Prime Pro"),
+    ("core-24", "Core 24", "core", "Core"),
+    ("core-27", "Core 27", "core", "Core"),
+    ("core-30", "Core 30", "core", "Core"),
+    ("core-home-22", "Core Home 22", "core-home", "Core Home"),
+    ("core-home-24", "Core Home 24", "core-home", "Core Home"),
+    ("core-business-22", "Core Business 22", "core-business", "Core Business"),
+    ("core-business-24", "Core Business 24", "core-business", "Core Business"),
+    ("go-22", "Go 22", "go", "Go"),
+    ("go-24", "Go 24", "go", "Go"),
+]
+
+EXACT_MISMATCH_HINT = "型号未精确匹配：批准后待定价，不会自动发价"
+
+
+def _norm_slug(value: str) -> str:
+    return (value or "").strip().lower()
+
+
+def ensure_exact_models(db: Session) -> list[ExactModel]:
+    """Seed the 19 default exact models once (idempotent)."""
+    existing = db.query(ExactModel).all()
+    if existing:
+        return existing
+    rows = [
+        ExactModel(
+            exact_slug=slug, display_name=name,
+            series_slug=series, series_name=series_name,
+            is_active=True, sort_order=i,
+        )
+        for i, (slug, name, series, series_name)
+        in enumerate(DEFAULT_EXACT_MODELS)
+    ]
+    db.add_all(rows)
+    db.commit()
+    return rows
+
+
+def list_exact_models(db: Session, active_only: bool = True) -> list[ExactModel]:
+    ensure_exact_models(db)
+    query = db.query(ExactModel)
+    if active_only:
+        query = query.filter(ExactModel.is_active == True)  # noqa: E712
+    return query.order_by(
+        ExactModel.sort_order.asc(), ExactModel.exact_slug.asc()
+    ).all()
+
+
+def series_slugs(db: Session) -> set[str]:
+    """Series page slugs that are NOT exact models (never priceable)."""
+    models = list_exact_models(db, active_only=False)
+    exact = {_norm_slug(m.exact_slug) for m in models}
+    return {
+        _norm_slug(m.series_slug) for m in models
+        if _norm_slug(m.series_slug) and _norm_slug(m.series_slug) not in exact
+    }
+
+
+def resolve_exact_model(
+    db: Session, slug: str, name: str = ""
+) -> ExactModel | None:
+    """Exact model by exact slug, or by exact display name. A series
+    slug (prime-slim) or series name (Prime Slim) resolves to None."""
+    models = list_exact_models(db)
+    slug_n = _norm_slug(slug)
+    if slug_n:
+        for model in models:
+            if _norm_slug(model.exact_slug) == slug_n:
+                return model
+        return None
+    name_n = (name or "").strip().lower()
+    if name_n:
+        for model in models:
+            if (model.display_name or "").strip().lower() == name_n:
+                return model
+    return None
+
 
 def _digits(value: str) -> str:
     return re.sub(r"\D", "", value or "")
 
 
 def find_product(db: Session, slug: str, name: str) -> Product | None:
-    slug = (slug or "").strip()
-    name = (name or "").strip()
-    if slug:
-        product = (
-            db.query(Product)
-            .filter(
-                (func.lower(Product.wp_slug) == slug.lower())
-                | (func.lower(Product.sku) == slug.lower())
-            )
-            .first()
-        )
+    """Catalogue link for an EXACT model only.
+
+    Never match on Product.wp_slug: AIO sizes share one series page
+    slug, so a wp_slug hit would silently pick the wrong size. Link by
+    exact-model product_id, exact SKU, or exact display name only.
+    """
+    model = resolve_exact_model(db, slug, name)
+    if model is None:
+        return None
+    if model.product_id:
+        product = db.get(Product, model.product_id)
         if product is not None:
             return product
-    if name:
-        return (
-            db.query(Product)
-            .filter(func.lower(Product.name) == name.lower())
-            .first()
+    return (
+        db.query(Product)
+        .filter(
+            (func.lower(Product.sku) == model.exact_slug.lower())
+            | (func.lower(Product.name) == model.display_name.lower())
         )
-    return None
+        .first()
+    )
 
 
 def compute_hints(db: Session, req: QuoteRequest) -> list[str]:
@@ -123,6 +217,8 @@ def compute_hints(db: Session, req: QuoteRequest) -> list[str]:
             hints.append(
                 f"数量 {req.quantity} 低于产品 MOQ {product.moq}"
             )
+    if resolve_exact_model(db, req.product_slug, req.product_name) is None:
+        hints.append(EXACT_MISMATCH_HINT)
     if not req.whatsapp:
         hints.append("未留 WhatsApp")
     if not req.company_name:
@@ -153,6 +249,15 @@ def find_duplicate(db: Session, email: str, product_key: str) -> QuoteRequest | 
 
 def create_request(db: Session, data: dict) -> tuple[QuoteRequest, bool]:
     """Create request + company/person/opportunity. Returns (row, is_dup)."""
+    model = resolve_exact_model(
+        db, data.get("product_slug", ""), data.get("product_name", "")
+    )
+    if model is not None:
+        # Canonicalize to the exact model so dedup/pricing key on it.
+        data = dict(data)
+        data["product_slug"] = model.exact_slug
+        if not data.get("product_name"):
+            data["product_name"] = model.display_name
     product = find_product(
         db, data.get("product_slug", ""), data.get("product_name", "")
     )
@@ -271,23 +376,39 @@ def create_request(db: Session, data: dict) -> tuple[QuoteRequest, bool]:
 
 
 def find_price_tier(db: Session, req: QuoteRequest) -> PriceTier | None:
-    """Best tier for product+quantity, or None. No tier = no auto price."""
+    """Best tier for the EXACT model + quantity, or None.
+
+    Lookup is by exact-model slug only — never by product_id (catalogue
+    products can be series-shared) and never by series slug. A series
+    slug (prime-slim), an unknown model, or another size's tier
+    (prime-slim-24 for a prime-slim-27 request) can never match.
+    No tier = no auto price.
+    """
     if not req.quantity:
         return None
-    query = db.query(PriceTier).filter(
-        PriceTier.is_active == True,  # noqa: E712
-        PriceTier.min_qty <= req.quantity,
+    model = resolve_exact_model(db, req.product_slug, req.product_name)
+    if model is None:
+        return None
+    tiers = (
+        db.query(PriceTier)
+        .filter(
+            PriceTier.is_active == True,  # noqa: E712
+            PriceTier.min_qty <= req.quantity,
+            func.lower(PriceTier.product_slug) == model.exact_slug.lower(),
+        )
+        .all()
     )
-    tiers: list[PriceTier] = []
-    if req.product_id:
-        tiers = query.filter(PriceTier.product_id == req.product_id).all()
-    if not tiers and req.product_slug:
-        tiers = query.filter(
-            func.lower(PriceTier.product_slug) == req.product_slug.lower()
-        ).all()
     if not tiers:
         return None
     return max(tiers, key=lambda t: (t.min_qty, t.id))
+
+
+def exact_match_status(db: Session, req: QuoteRequest) -> str:
+    """Human-readable exact-match state for the review detail page."""
+    model = resolve_exact_model(db, req.product_slug, req.product_name)
+    if model is None:
+        return EXACT_MISMATCH_HINT
+    return f"型号已精确匹配：{model.display_name}（{model.exact_slug}）"
 
 
 def _sales_account(db: Session) -> MailAccount | None:
@@ -496,7 +617,14 @@ def approve_request(
                 related_id=req.opportunity_id,
                 notes=(
                     f"[quote-request:approved] 申请 #{req.id} 已批准，"
-                    f"无价格表条目，草稿报价 {quote.quote_number} "
+                    + (
+                        "型号未精确匹配，"
+                        if resolve_exact_model(
+                            db, req.product_slug, req.product_name
+                        ) is None
+                        else "无价格表条目，"
+                    )
+                    + f"草稿报价 {quote.quote_number} "
                     "待老板填价后发送。客户已收到准备中邮件。"
                 ),
             )
@@ -561,4 +689,128 @@ def pending_count(db: Session) -> int:
         .filter(QuoteRequest.status == STATUS_PENDING)
         .scalar()
         or 0
+    )
+
+
+def _slugify_name(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")
+
+
+def derive_exact_slug(name: str, wp_slug: str) -> str | None:
+    """Exact slug from product name + page slug, or None if unsure.
+
+    Confident only when the name slug equals the page slug (single
+    model page, e.g. K400/k400) or extends it with a size number
+    (Prime Slim 27 on prime-slim -> prime-slim-27). Anything else is
+    NOT guessed; it goes to the pending-confirmation list.
+    """
+    name_slug = _slugify_name(name)
+    page = _norm_slug(wp_slug)
+    if not name_slug or not page:
+        return None
+    if name_slug == page:
+        return name_slug
+    if name_slug.startswith(page + "-"):
+        suffix = name_slug[len(page) + 1:]
+        if suffix.isdigit():
+            return name_slug
+    return None
+
+
+def sync_exact_models(db: Session, items: list[dict]) -> dict:
+    """Registry auto-sync from the hourly product catalogue sync.
+
+    New products with a confidently derivable exact slug enter the
+    registry active (so they appear in the quote-form dropdown and
+    price template automatically). Underivable ones land in the
+    pending list for one-click owner confirmation — never guessed.
+    Products no longer listed are marked delisted/inactive; their
+    price tiers are kept, never deleted.
+    """
+    ensure_exact_models(db)
+    models = { _norm_slug(m.exact_slug): m
+               for m in db.query(ExactModel).all() }
+    seen_skus: set[str] = set()
+    added = pending = delisted = reactivated = 0
+    max_order = max([m.sort_order for m in models.values()], default=0)
+    for item in items:
+        sku = (item.get("sku") or "").strip()
+        if sku:
+            seen_skus.add(sku.upper())
+        name = (item.get("name") or "").strip()
+        page = _norm_slug(item.get("wp_slug") or "")
+        exact = derive_exact_slug(name, page)
+        product = (
+            db.query(Product).filter(Product.sku == sku).first()
+            if sku else None
+        )
+        if exact is None:
+            # Pending candidate keyed by name slug; owner confirms.
+            key = _slugify_name(name)
+            if key and key not in models and key not in series_slugs(db):
+                max_order += 1
+                row = ExactModel(
+                    exact_slug=key, display_name=name,
+                    series_slug=page, series_name=name,
+                    product_id=product.id if product else None,
+                    is_active=False, source="auto-pending",
+                    sort_order=max_order,
+                )
+                db.add(row)
+                models[key] = row
+                pending += 1
+            continue
+        row = models.get(exact)
+        if row is None:
+            max_order += 1
+            row = ExactModel(
+                exact_slug=exact, display_name=name,
+                series_slug=page,
+                series_name=(name.rsplit(" ", 1)[0]
+                             if exact != page else name),
+                product_id=product.id if product else None,
+                is_active=True, source="auto", sort_order=max_order,
+            )
+            db.add(row)
+            models[exact] = row
+            added += 1
+        else:
+            if product is not None and not row.product_id:
+                row.product_id = product.id
+            if row.source == "auto-delisted" and not row.is_active:
+                row.is_active = True
+                row.source = "auto"
+                reactivated += 1
+    # Delisted: registry model whose catalogue product exists but was
+    # not in this fetch. Keep tiers; just stop matching.
+    for row in list(models.values()):
+        if not row.is_active or row.source not in ("auto", "seed"):
+            continue
+        product = None
+        if row.product_id:
+            product = db.get(Product, row.product_id)
+        if product is None:
+            product = (
+                db.query(Product)
+                .filter(func.lower(Product.sku) == row.exact_slug.lower())
+                .first()
+            )
+        if product is None or not (product.wp_slug or "").strip():
+            continue
+        if product.sku.upper() not in seen_skus:
+            row.is_active = False
+            row.source = "auto-delisted"
+            delisted += 1
+    db.commit()
+    return {"added": added, "pending": pending,
+            "delisted": delisted, "reactivated": reactivated}
+
+
+def pending_exact_models(db: Session) -> list[ExactModel]:
+    ensure_exact_models(db)
+    return (
+        db.query(ExactModel)
+        .filter(ExactModel.source == "auto-pending")
+        .order_by(ExactModel.sort_order.asc())
+        .all()
     )

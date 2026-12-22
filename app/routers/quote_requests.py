@@ -12,7 +12,7 @@ import time
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from sqlalchemy import case
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,7 @@ from app.database import get_db
 from app.models import Product, User
 from app.models.quote_request import (
     STATUS_LABELS,
+    ExactModel,
     STATUS_PENDING,
     PriceTier,
     QuoteRequest,
@@ -184,6 +185,7 @@ def detail_page(
             request, "quote_requests",
             req=req,
             tier=tier,
+            exact_status=qr_service.exact_match_status(db, req),
             profile_rail=build_profile_rail(
                 db, req.company_id, req.person_id,
                 phone_hint=req.whatsapp,
@@ -249,30 +251,37 @@ def price_tables_page(
         .all()
     )
     products = db.query(Product).order_by(Product.name.asc()).all()
+    models = qr_service.list_exact_models(db, active_only=False)
     return templates.TemplateResponse(
         request,
         "settings/price_tables.html",
         page_ctx(
             request, "price_tables",
-            tiers=tiers, products=products, msg=msg,
+            tiers=tiers, products=products, models=models, msg=msg,
+            pending_models=qr_service.pending_exact_models(db),
         ),
     )
 
 
 def _tier_from_values(db, product_id, product_slug, product_name,
                       min_qty, unit_price, currency, oem_note):
-    product = db.get(Product, product_id) if product_id else None
-    if product is None and (product_slug or product_name):
-        product = qr_service.find_product(db, product_slug, product_name)
+    """Build a tier only for a registered EXACT model.
+
+    Series slugs (prime-slim) and unknown slugs return None so they can
+    never enter the price table and cross-price another size.
+    """
+    model = qr_service.resolve_exact_model(db, product_slug, product_name)
+    if model is None:
+        return None
     price = parse_decimal(unit_price)
     qty = parse_int(min_qty)
     if price is None or price < 0 or not qty or qty < 1:
         return None
+    product = qr_service.find_product(db, model.exact_slug, model.display_name)
     return PriceTier(
         product_id=product.id if product else None,
-        product_slug=(product_slug or (product.wp_slug if product else "")
-                      or (product.sku if product else "")).strip(),
-        product_name=(product_name or (product.name if product else "")).strip(),
+        product_slug=model.exact_slug,
+        product_name=model.display_name,
         min_qty=qty,
         unit_price=price,
         currency=(currency or "USD").strip().upper()[:3] or "USD",
@@ -299,7 +308,7 @@ def price_tier_new(
     )
     if tier is None:
         return RedirectResponse(
-            url="/settings/price-tables?msg=数量或单价不正确，未保存",
+            url="/settings/price-tables?msg=型号未精确匹配或数量/单价不正确，未保存（系列 slug 不能定价）",
             status_code=303,
         )
     db.add(tier)
@@ -338,11 +347,14 @@ async def price_tiers_import(
         raw = await csv_file.read()
         text = raw.decode("utf-8-sig", errors="replace")
     added = skipped = 0
+    rejected: list[str] = []
     rows = list(csv.reader(io.StringIO(text.strip())))
     for row in rows:
         if not row or not any(c.strip() for c in row):
             continue
         cells = [c.strip() for c in row]
+        if cells[0].startswith("#"):
+            continue  # template instruction/example lines
         if cells[0].lower() in ("product_slug", "slug", "sku", "product"):
             continue  # header
         while len(cells) < 6:
@@ -352,6 +364,10 @@ async def price_tiers_import(
             Decimal(unit_price)
         except (InvalidOperation, ValueError):
             skipped += 1
+            continue
+        if qr_service.resolve_exact_model(db, slug, name) is None:
+            skipped += 1
+            rejected.append(slug or name or "?")
             continue
         tier = _tier_from_values(
             db, None, slug, name, min_qty, unit_price,
@@ -363,7 +379,172 @@ async def price_tiers_import(
         db.add(tier)
         added += 1
     db.commit()
+    msg = f"CSV 导入完成：新增 {added} 档，跳过 {skipped} 行"
+    if rejected:
+        shown = "、".join(rejected[:8])
+        msg += f"；型号未精确匹配已拒绝：{shown}"
+        if len(rejected) > 8:
+            msg += f" 等 {len(rejected)} 行"
     return RedirectResponse(
-        url=f"/settings/price-tables?msg=CSV 导入完成：新增 {added} 档，跳过 {skipped} 行",
+        url=f"/settings/price-tables?msg={msg}",
         status_code=303,
     )
+
+
+@router.post("/settings/price-tables/models/new")
+def exact_model_new(
+    exact_slug: str = Form(""),
+    display_name: str = Form(""),
+    series_slug: str = Form(""),
+    series_name: str = Form(""),
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    """Owner adds an exact model row to the registry."""
+    import re as _re
+
+    slug = (exact_slug or "").strip().lower()
+    if not _re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug) or not display_name.strip():
+        return RedirectResponse(
+            url="/settings/price-tables?msg=型号 slug 格式或名称不正确，未保存",
+            status_code=303,
+        )
+    if slug in qr_service.series_slugs(db):
+        return RedirectResponse(
+            url="/settings/price-tables?msg=这是系列 slug，不能登记为 exact 型号",
+            status_code=303,
+        )
+    if qr_service.resolve_exact_model(db, slug) is not None:
+        return RedirectResponse(
+            url="/settings/price-tables?msg=该 exact 型号已存在",
+            status_code=303,
+        )
+    models = qr_service.list_exact_models(db, active_only=False)
+    db.add(ExactModel(
+        exact_slug=slug,
+        display_name=display_name.strip(),
+        series_slug=(series_slug or slug).strip().lower(),
+        series_name=(series_name or display_name).strip(),
+        is_active=True, source="owner",
+        sort_order=max([m.sort_order for m in models], default=0) + 1,
+    ))
+    db.commit()
+    return RedirectResponse(
+        url="/settings/price-tables?msg=已添加 exact 型号", status_code=303
+    )
+
+
+@router.post("/settings/price-tables/models/{model_id}/delete")
+def exact_model_delete(
+    model_id: int,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    """Deactivate an exact model: it stops matching immediately."""
+    qr_service.ensure_exact_models(db)
+    model = db.get(ExactModel, model_id)
+    if model is not None:
+        model.is_active = False
+        model.source = "owner-inactive"
+        db.commit()
+    return RedirectResponse(
+        url="/settings/price-tables?msg=已停用该 exact 型号", status_code=303
+    )
+
+
+@router.get("/settings/price-tables/template.csv")
+def price_template_download(
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    """CSV template generated from the exact-model registry.
+
+    One row per active exact model (MOQ 10 prefilled, USD price blank),
+    existing tiers carried in so the owner can edit prices in place.
+    Fill unit_price and upload on the same page to import.
+    """
+    models = qr_service.list_exact_models(db)
+    tiers = (
+        db.query(PriceTier)
+        .filter(PriceTier.is_active == True)  # noqa: E712
+        .order_by(PriceTier.min_qty.asc())
+        .all()
+    )
+    by_slug: dict[str, list[PriceTier]] = {}
+    for tier in tiers:
+        by_slug.setdefault((tier.product_slug or "").lower(), []).append(tier)
+    out = io.StringIO()
+    out.write("# GNKER 审核报价价格表模板：只填 unit_price（USD 单价）；"
+              "留空行导入时自动跳过，不会生成 0 元档。\n")
+    out.write("# 分档示例：复制该型号行改 min_qty，如 "
+              "prime-slim-27,Prime Slim 27,100,350.00,USD,Logo included\n")
+    out.write("# product_slug 是 exact 型号，不要改成系列 slug（如 prime-slim）。\n")
+    writer = csv.writer(out)
+    writer.writerow(["product_slug", "product_name", "min_qty",
+                     "unit_price", "currency", "oem_note"])
+    for model in models:
+        rows = by_slug.get(model.exact_slug.lower()) or []
+        if rows:
+            for tier in rows:
+                writer.writerow([model.exact_slug, model.display_name,
+                                 tier.min_qty, f"{float(tier.unit_price):.2f}",
+                                 tier.currency, tier.oem_note or ""])
+        else:
+            writer.writerow([model.exact_slug, model.display_name,
+                             10, "", "USD", ""])
+    return PlainTextResponse(
+        content="\ufeff" + out.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition":
+                 'attachment; filename="gnker-price-table-template.csv"'},
+    )
+
+
+@router.post("/settings/price-tables/models/{model_id}/confirm")
+def exact_model_confirm(
+    model_id: int,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    """One-click confirm a pending auto-detected exact model."""
+    qr_service.ensure_exact_models(db)
+    model = db.get(ExactModel, model_id)
+    if model is not None and model.source == "auto-pending":
+        model.is_active = True
+        model.source = "auto"
+        db.commit()
+    return RedirectResponse(
+        url="/settings/price-tables?msg=已确认 exact 型号", status_code=303
+    )
+
+
+@router.post("/settings/price-tables/models/{model_id}/reject")
+def exact_model_reject(
+    model_id: int,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    qr_service.ensure_exact_models(db)
+    model = db.get(ExactModel, model_id)
+    if model is not None and model.source == "auto-pending":
+        db.delete(model)
+        db.commit()
+    return RedirectResponse(
+        url="/settings/price-tables?msg=已忽略待确认型号", status_code=303
+    )
+
+
+@router.get("/api/quote-models")
+def quote_models_api(db: Session = Depends(get_db)):
+    """Public exact-model list for the website quote form dropdown.
+
+    Model names/slugs only — never prices. New registry models appear
+    here automatically after the hourly product sync.
+    """
+    groups: dict[str, list[dict]] = {}
+    for model in qr_service.list_exact_models(db):
+        groups.setdefault(model.series_name or model.display_name, []).append(
+            {"slug": model.exact_slug, "name": model.display_name}
+        )
+    return {"groups": [{"series": k, "models": v}
+                        for k, v in groups.items()]}

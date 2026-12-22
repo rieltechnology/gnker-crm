@@ -21,7 +21,7 @@ class Quote(Base):
     opportunity_id: Mapped[int | None] = mapped_column(
         ForeignKey("opportunities.id"), nullable=True, index=True
     )
-    # Human-readable quote number, e.g. Q-2026-001.
+    # Human-readable quote number, e.g. RL-2026-001.
     quote_number: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
     # Header amount, used when the quote has no line items.
     amount: Mapped[float | None] = mapped_column(Numeric(14, 2))

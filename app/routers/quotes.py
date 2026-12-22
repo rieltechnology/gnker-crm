@@ -31,6 +31,7 @@ from app.services.quote_options import (
 )
 from app.services import product_assets as asset_service
 from app.services.mail_send import send_mail
+from app.services.pipeline import _next_quote_number
 from app.services.quote_pdf import build_quote_pdf
 
 router = APIRouter(tags=["quotes"])
@@ -126,7 +127,7 @@ def _quote_asset_groups(db, quote=None):
 
 
 def _form_ctx(request, *, db=None, quote=None, opportunities=None, companies=None,
-              products=None, preselect_opportunity="", error=""):
+              products=None, preselect_opportunity="", error="", suggested_number=""):
     """Template context for the quote form: the usual page context
     plus the trade-field option lists and the guidance sections."""
     return page_ctx(
@@ -138,6 +139,7 @@ def _form_ctx(request, *, db=None, quote=None, opportunities=None, companies=Non
         products=products if products is not None else [],
         preselect_opportunity=preselect_opportunity,
         error=error,
+        suggested_number=suggested_number,
         incoterms_list=INCOTERMS_2020,
         shipping_methods=SHIPPING_METHODS,
         shipping_method_values=[v for v, _ in SHIPPING_METHODS],
@@ -152,7 +154,7 @@ def _form_ctx(request, *, db=None, quote=None, opportunities=None, companies=Non
 
 
 def _form_error(request, *, db=None, quote=None, opportunities=None, companies=None,
-                products=None, preselect_opportunity="", error=""):
+                products=None, preselect_opportunity="", error="", suggested_number=""):
     """Re-render the quote form with an error (HTTP 400), for the
     duplicate-number and invalid-option cases."""
     return templates.TemplateResponse(
@@ -342,6 +344,7 @@ def new_page(
             products=products,
             preselect_opportunity=opportunity_id or "",
             error="",
+            suggested_number=_next_quote_number(db),
         ),
     )
 

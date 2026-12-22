@@ -22,8 +22,86 @@ prices manually — no price is ever invented).
 | AR | طلب عرض سعر | أرسل للمراجعة — الطلبات المعتمدة تتلقى عرض سعر تلقائيًا. | إرسال للمراجعة |
 
 Field labels (EN; translate per language page): Company, Country,
-Your name, Business email, WhatsApp (optional), Product, Quantity,
+Your name, Business email, WhatsApp (optional), Model, Quantity,
 Customization / OEM notes (optional).
+
+## Exact model selector (required — do not use the page/series slug)
+
+AIO series share one page slug (Prime Slim 24 and 27 both live on
+`prime-slim`). The form MUST let the customer pick the exact model and
+send its exact slug (`prime-slim-27`); a series slug (`prime-slim`)
+never matches a price tier and goes to manual pricing. Selector label
+per language: EN "Select model", DE "Modell wählen", FR "Choisir le
+modèle", ES "Seleccionar modelo", IT "Seleziona modello",
+PT "Selecionar modelo", AR "اختر الطراز". Grouped options (values are
+exact slugs; keep in sync with 工作台 → 设置 → 价格表 → Exact 型号注册表）:
+
+```html
+<select name="product_slug" required>
+  <option value="">Select model</option>
+  <optgroup label="Presentation Remotes">
+    <option value="k400">K400</option>
+    <option value="k500">K500</option>
+    <option value="k801">K801</option>
+    <option value="rf039">RF039</option>
+  </optgroup>
+  <optgroup label="Prime Slim">
+    <option value="prime-slim-24">Prime Slim 24</option>
+    <option value="prime-slim-27">Prime Slim 27</option>
+  </optgroup>
+  <optgroup label="Prime Studio">
+    <option value="prime-studio-24">Prime Studio 24</option>
+    <option value="prime-studio-27">Prime Studio 27</option>
+  </optgroup>
+  <optgroup label="Prime Pro">
+    <option value="prime-pro-24">Prime Pro 24</option>
+    <option value="prime-pro-27">Prime Pro 27</option>
+  </optgroup>
+  <optgroup label="Core">
+    <option value="core-24">Core 24</option>
+    <option value="core-27">Core 27</option>
+    <option value="core-30">Core 30</option>
+  </optgroup>
+  <optgroup label="Core Home">
+    <option value="core-home-22">Core Home 22</option>
+    <option value="core-home-24">Core Home 24</option>
+  </optgroup>
+  <optgroup label="Core Business">
+    <option value="core-business-22">Core Business 22</option>
+    <option value="core-business-24">Core Business 24</option>
+  </optgroup>
+  <optgroup label="Go">
+    <option value="go-22">Go 22</option>
+    <option value="go-24">Go 24</option>
+  </optgroup>
+</select>
+```
+
+On a series page, preselect nothing (customer must choose the size);
+on a remote page the single exact model may be preselected.
+
+The dropdown populates itself from the registry — new products appear
+automatically after the workbench hourly product sync, no form edit
+needed (static options above are the no-JS fallback):
+
+```js
+fetch("https://crm.gnker.com/api/quote-models")
+  .then(function (r) { return r.json(); })
+  .then(function (data) {
+    var sel = document.querySelector('#gnker-quote-form select[name="product_slug"]');
+    if (!sel || !data.groups) return;
+    var first = sel.options[0];
+    sel.innerHTML = ""; sel.appendChild(first);
+    data.groups.forEach(function (g) {
+      var og = document.createElement("optgroup"); og.label = g.series;
+      g.models.forEach(function (m) {
+        var o = document.createElement("option");
+        o.value = m.slug; o.textContent = m.name; og.appendChild(o);
+      });
+      sel.appendChild(og);
+    });
+  }).catch(function () { /* keep static fallback options */ });
+```
 
 Success message (EN): "Thank you. Your request has been received and
 will be reviewed; approved requests receive a quotation automatically."
@@ -32,8 +110,9 @@ will be reviewed; approved requests receive a quotation automatically."
 
 Replace `REPLACE_WITH_WEBSITE_TOKEN` with the website API token (same
 token family as the inquiry form; create a dedicated one in
-工作台 → API 令牌 named `website-quote-request` if preferred) and set
-`product_slug` per product page (e.g. `k400`).
+工作台 → API 令牌 named `website-quote-request` if preferred). The
+exact-model `<select>` above goes inside the form; never hardcode a
+series slug as `product_slug`.
 
 ```html
 <form id="gnker-quote-form">
@@ -44,6 +123,7 @@ token family as the inquiry form; create a dedicated one in
   <input name="name" placeholder="Your name" required>
   <input name="email" type="email" placeholder="Business email" required>
   <input name="whatsapp" placeholder="WhatsApp (optional)">
+  <!-- exact-model <select name="product_slug"> from the section above -->
   <input name="quantity" type="number" min="1" placeholder="Quantity" required>
   <textarea name="customization" placeholder="Customization / OEM notes (optional)"></textarea>
   <!-- honeypot: keep hidden, bots fill it -->
@@ -59,7 +139,6 @@ token family as the inquiry form; create a dedicated one in
     e.preventDefault();
     var msg = form.querySelector(".gnker-quote-msg");
     var data = Object.fromEntries(new FormData(form).entries());
-    data.product_slug = "k400"; // <-- per product page
     data.source_page = window.location.href;
     msg.textContent = "Sending…";
     fetch("https://crm.gnker.com/api/quote-requests", {
@@ -86,7 +165,7 @@ token family as the inquiry form; create a dedicated one in
 
 API: `POST https://crm.gnker.com/api/quote-requests`, header
 `X-Api-Token`, JSON or form body. Fields: company, country, name,
-email, whatsapp, product_slug (or product_name), quantity,
+email, whatsapp, product_slug (EXACT model slug, e.g. prime-slim-27; series slugs never auto-price), quantity,
 customization, source_page, _honey. Response 201
 `{quoteRequestId, status, duplicate, message}`; duplicate = same
 email + product within 7 days (no second request created).

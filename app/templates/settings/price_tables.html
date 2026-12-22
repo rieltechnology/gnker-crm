@@ -7,7 +7,7 @@
   <div class="card-head"><h2>自动报价价格表（数量阶梯）</h2><a href="/quote-requests">报价审核队列 →</a></div>
   <p class="text-muted">
     这里的价格是审核报价自动发价的唯一来源。价格表为空时，批准的申请只会收到“报价准备中”邮件，
-    系统绝不自动编价。匹配规则：产品 + 数量达到的最高档位（min_qty 最大且不超过申请数量）。
+    系统绝不自动编价。匹配规则：只按 exact 型号（如 prime-slim-27）+ 数量达到的最高档位。系列 slug（如 prime-slim）永不命中，防止 27 寸按 24 寸报价。
   </p>
   {% if tiers %}
   <table class="table">
@@ -38,14 +38,16 @@
   <div class="card-head"><h2>新增价格档</h2></div>
   <form method="post" action="/settings/price-tables/new">
     <div class="form-grid">
-      <div class="field"><label>产品（目录）</label>
-        <select name="product_id">
-          <option value="">— 按 Slug/名称匹配 —</option>
-          {% for p in products %}<option value="{{ p.id }}">{{ p.name }}{% if p.wp_slug %}（{{ p.wp_slug }}）{% endif %}</option>{% endfor %}
+      <div class="field"><label>Exact 型号 <span class="req">*</span></label>
+        <select name="product_slug" required>
+          <option value="">— 选择 exact 型号 —</option>
+          {% for series, group in models|selectattr("is_active")|groupby("series_name") %}
+          <optgroup label="{{ series }}">
+            {% for m in group %}<option value="{{ m.exact_slug }}">{{ m.display_name }}（{{ m.exact_slug }}）</option>{% endfor %}
+          </optgroup>
+          {% endfor %}
         </select>
       </div>
-      <div class="field"><label>产品 Slug/SKU</label><input type="text" name="product_slug" placeholder="如 k400"></div>
-      <div class="field"><label>产品名称</label><input type="text" name="product_name" placeholder="如 K400 Wireless Presenter"></div>
       <div class="field"><label>起订数量 <span class="req">*</span></label><input type="number" min="1" name="min_qty" required placeholder="如 100"></div>
       <div class="field"><label>单价 <span class="req">*</span></label><input type="number" step="0.01" min="0" name="unit_price" required placeholder="如 12.50"></div>
       <div class="field"><label>币种</label><input type="text" name="currency" value="USD" maxlength="3"></div>
@@ -55,9 +57,59 @@
   </form>
 </section>
 
+{% if pending_models %}
+<section class="card">
+  <div class="card-head"><h2>待确认型号（{{ pending_models|length }}）</h2></div>
+  <p class="text-muted">产品同步发现的新产品无法自动确定 exact 型号（不自动猜）。确认后进入报价表单下拉和价格模板；忽略则不登记。</p>
+  <table class="table">
+    <thead><tr><th>候选 exact slug</th><th>名称</th><th>产品页 slug</th><th></th></tr></thead>
+    <tbody>
+    {% for m in pending_models %}
+      <tr><td>{{ m.exact_slug }}</td><td>{{ m.display_name }}</td><td>{{ m.series_slug or "—" }}</td>
+      <td>
+        <form method="post" action="/settings/price-tables/models/{{ m.id }}/confirm" style="display:inline"><button class="btn btn-sm btn-primary" type="submit">一键确认</button></form>
+        <form method="post" action="/settings/price-tables/models/{{ m.id }}/reject" style="display:inline"><button class="btn-ghost" type="submit">忽略</button></form>
+      </td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+<section class="card">
+  <div class="card-head"><h2>Exact 型号注册表</h2></div>
+  <p class="text-muted">自动报价只认这里的 exact 型号。系列页 slug（如 prime-slim）不在表内、永不命中；新尺寸先在这里登记再定价。</p>
+  <table class="table">
+    <thead><tr><th>Exact 型号</th><th>名称</th><th>系列</th><th>状态</th><th></th></tr></thead>
+    <tbody>
+    {% for m in models %}
+      <tr>
+        <td>{{ m.exact_slug }}</td><td>{{ m.display_name }}</td>
+        <td>{{ m.series_name }}（{{ m.series_slug }}）</td>
+        <td>{{ "启用" if m.is_active else "已停用" }}</td>
+        <td>{% if m.is_active %}
+          <form method="post" action="/settings/price-tables/models/{{ m.id }}/delete" style="display:inline" onsubmit="return confirm('停用后该型号不再自动报价，确定吗？')">
+            <button class="btn-ghost" type="submit" style="color:#b91c1c">停用</button>
+          </form>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <form method="post" action="/settings/price-tables/models/new">
+    <div class="form-grid">
+      <div class="field"><label>新 exact slug</label><input type="text" name="exact_slug" placeholder="如 prime-slim-32" required></div>
+      <div class="field"><label>显示名称</label><input type="text" name="display_name" placeholder="如 Prime Slim 32" required></div>
+      <div class="field"><label>系列 slug</label><input type="text" name="series_slug" placeholder="如 prime-slim"></div>
+      <div class="field"><label>系列名称</label><input type="text" name="series_name" placeholder="如 Prime Slim"></div>
+    </div>
+    <button class="btn" type="submit">添加 exact 型号</button>
+  </form>
+</section>
+
 <section class="card form-card">
-  <div class="card-head"><h2>CSV 导入</h2></div>
-  <p class="text-muted">列顺序：product_slug,product_name,min_qty,unit_price,currency,oem_note（可带表头）。粘贴或上传文件二选一。</p>
+  <div class="card-head"><h2>CSV 导入</h2><a class="btn btn-sm" href="/settings/price-tables/template.csv">⬇ 下载模板</a></div>
+  <p class="text-muted">模板按 exact 型号注册表生成（新产品自动进模板），已填价格会带出现价方便改价；填好单价后在下面上传导入。</p>
+  <p class="text-muted">列顺序：product_slug,product_name,min_qty,unit_price,currency,oem_note（可带表头）。product_slug 必须是 exact 型号（如 prime-slim-27），系列 slug/未知型号行会被拒绝并在结果里列出。粘贴或上传文件二选一。</p>
   <form method="post" action="/settings/price-tables/import" enctype="multipart/form-data">
     <div class="field"><label>粘贴 CSV</label>
       <textarea name="csv_text" rows="6" placeholder="k400,K400 Wireless Presenter,100,12.50,USD,Logo printing extra"></textarea>

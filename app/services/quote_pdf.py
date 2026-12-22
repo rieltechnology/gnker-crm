@@ -97,13 +97,17 @@ _FONT_CANDIDATES = [
 FONT_NAME = "CJK"
 FONT_BOLD = "CJK-Bold"
 
-# GNKER "G" mark, stored base64 (the snapshot push only accepts UTF-8
-# text, so the PNG itself cannot live in the repo). 270x270, ~8.7 KB.
+# Real GNKER header wordmark (deep-navy G + GNKER + A RIELTECH BRAND,
+# from gnker.com wp-content/uploads/2026/12/gnker-logo-header.png),
+# stored base64 (snapshot push only accepts UTF-8 text). Source
+# 2523x704, stored 900x251 quantized PNG. Aspect 2523:704 — always
+# scale proportionally, never stretch.
+LOGO_ASPECT = 704 / 2523
 _LOGO_B64_PATH = (
     Path(__file__).resolve().parent.parent
     / "static"
     / "img"
-    / "gnker-logo-g.png.b64"
+    / "gnker-logo-header.png.b64"
 )
 
 # Company e-seal (chop), stored base64 the same way. Transparent PNG,
@@ -754,14 +758,15 @@ def build_quote_pdf(
     ]
     logo_bytes = _load_logo()
     if logo_bytes is not None:
-        brand = Image(BytesIO(logo_bytes), width=20 * mm, height=20 * mm)
-        brand_col_w = 24 * mm
+        logo_w = 54 * mm
+        brand = Image(
+            BytesIO(logo_bytes), width=logo_w, height=logo_w * LOGO_ASPECT
+        )
     else:
         brand = Paragraph("GNKER", st_brand)
-        brand_col_w = 30 * mm
     inner = Table(
-        [[brand, company_paras]],
-        colWidths=[brand_col_w, 108 * mm - brand_col_w],
+        [[brand], [company_paras]],
+        colWidths=[108 * mm],
     )
     inner.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),

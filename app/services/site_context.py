@@ -41,7 +41,7 @@ def _load_scoped():
         "SalesContract", "Sample", "Product", "ProductAsset", "Message",
         "MailAccount", "WhatsappAccount", "WhatsappConversation",
         "WhatsappBroadcast", "MessengerAccount", "MessengerConversation",
-        "WebChatConversation", "QuoteRequest", "PriceTier",
+        "WebChatConversation", "QuoteRequest", "PriceTier", "ExactModel",
         "AcquisitionCandidate", "AcquisitionLead", "OutreachTemplate",
         "OutreachSequence", "OutreachSend", "Task", "Note", "Document",
         "ExternalLinkPlatform", "Workflow", "CustomerTag", "ApiToken",

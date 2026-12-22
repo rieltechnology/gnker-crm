@@ -61,6 +61,7 @@ from app.services.quote_pdf import (
     _fmt_money,
     _fmt_number,
     _is_valued,
+    LOGO_ASPECT,
     _load_logo,
     _load_seal,
     _numbered_canvas_factory,
@@ -404,14 +405,15 @@ def build_contract_pdf(contract, settings) -> bytes:
     ]
     logo_bytes = _load_logo()
     if logo_bytes is not None:
-        brand = Image(BytesIO(logo_bytes), width=20 * mm, height=20 * mm)
-        brand_col_w = 24 * mm
+        logo_w = 54 * mm
+        brand = Image(
+            BytesIO(logo_bytes), width=logo_w, height=logo_w * LOGO_ASPECT
+        )
     else:
         brand = Paragraph("GNKER", ParagraphStyle("brand", fontName=bold, fontSize=20, leading=24, textColor=T["primary"]))
-        brand_col_w = 30 * mm
     inner = Table(
-        [[brand, company_paras]],
-        colWidths=[brand_col_w, 108 * mm - brand_col_w],
+        [[brand], [company_paras]],
+        colWidths=[108 * mm],
     )
     inner.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),

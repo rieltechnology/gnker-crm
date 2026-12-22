@@ -31,6 +31,7 @@
     {% endif %}
     {% if req.status == 'pending' %}
     <h3 class="console-profile-h">审核</h3>
+    <p class="card-hint">{{ exact_status }}</p>
     {% if tier %}
     <p class="card-hint">价格表命中：{{ tier.min_qty }}+ 档，{{ tier.currency }} {{ "%.2f"|format(tier.unit_price) }}/件。批准后自动生成报价单（有效期 15 天）并邮件发送{% if req.whatsapp %}，WhatsApp 在 24 小时窗口内时同步通知{% endif %}。</p>
     {% else %}

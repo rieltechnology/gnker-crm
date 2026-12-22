@@ -250,4 +250,15 @@ def sync_products(db, fetch=None) -> dict:
         if changed:
             updated += 1
     db.commit()
-    return {"fetched": len(seen), "added": added, "updated": updated}
+    # Exact-model registry follows the catalogue automatically:
+    # new models enter the quote dropdown/template, delisted ones
+    # deactivate (tiers kept). Never blocks the catalogue sync.
+    try:
+        from app.services.quote_requests import sync_exact_models
+
+        registry = sync_exact_models(db, items)
+    except Exception:
+        db.rollback()
+        registry = {}
+    return {"fetched": len(seen), "added": added, "updated": updated,
+            "exact_models": registry}

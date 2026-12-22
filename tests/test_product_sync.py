@@ -65,7 +65,7 @@ def test_parse_ignores_non_card_content():
 def test_sync_inserts_new_products_with_no_price():
     db = SessionLocal()
     stats = sync_products(db, fetch=lambda: _rows())
-    assert stats == {"fetched": 2, "added": 2, "updated": 0}
+    assert {k: stats[k] for k in {"fetched": 2, "added": 2, "updated": 0}} == {"fetched": 2, "added": 2, "updated": 0}  # + exact_models registry stats
     saved = db.query(Product).order_by(Product.sku).all()
     assert [p.sku for p in saved] == ["K400", "PRIME-SLIM-24"]
     assert saved[0].default_price is None  # site publishes no prices
@@ -79,11 +79,11 @@ def test_sync_updates_changed_name_and_counts_only_changes():
     renamed = _rows()
     renamed[0] = dict(renamed[0], name="K400 Pro")
     stats = sync_products(db, fetch=lambda: renamed)
-    assert stats == {"fetched": 2, "added": 0, "updated": 1}
+    assert {k: stats[k] for k in {"fetched": 2, "added": 0, "updated": 1}} == {"fetched": 2, "added": 0, "updated": 1}  # + exact_models registry stats
     assert db.query(Product).filter(Product.sku == "K400").first().name == "K400 Pro"
     # Re-running the same feed is a no-op.
     stats = sync_products(db, fetch=lambda: renamed)
-    assert stats == {"fetched": 2, "added": 0, "updated": 0}
+    assert {k: stats[k] for k in {"fetched": 2, "added": 0, "updated": 0}} == {"fetched": 2, "added": 0, "updated": 0}  # + exact_models registry stats
     db.close()
 
 
@@ -91,7 +91,7 @@ def test_sync_never_deletes_products_missing_from_the_feed():
     db = SessionLocal()
     sync_products(db, fetch=lambda: _rows())
     stats = sync_products(db, fetch=lambda: [_rows()[0]])
-    assert stats == {"fetched": 1, "added": 0, "updated": 0}
+    assert {k: stats[k] for k in {"fetched": 1, "added": 0, "updated": 0}} == {"fetched": 1, "added": 0, "updated": 0}  # + exact_models registry stats
     assert db.query(Product).filter(Product.sku == "PRIME-SLIM-24").first() is not None
     db.close()
 
@@ -119,7 +119,7 @@ def test_sync_empty_feed_raises_and_changes_nothing():
 def test_sync_dedups_repeated_skus_in_one_feed():
     db = SessionLocal()
     stats = sync_products(db, fetch=lambda: _rows() + [_rows()[0]])
-    assert stats == {"fetched": 2, "added": 2, "updated": 0}
+    assert {k: stats[k] for k in {"fetched": 2, "added": 2, "updated": 0}} == {"fetched": 2, "added": 2, "updated": 0}  # + exact_models registry stats
     db.close()
 
 

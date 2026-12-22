@@ -338,9 +338,9 @@ def ensure_stuck_followup_tasks(db: Session, now: datetime | None = None) -> dic
 
 
 def _next_quote_number(db: Session) -> str:
-    """Q-YYYY-NNN, sequential within the year, skipping taken numbers."""
+    """RL-YYYY-NNN (owner ruling 2026-12-22; old Q- numbers kept)."""
     year = datetime.utcnow().year
-    prefix = f"Q-{year}-"
+    prefix = f"RL-{year}-"
     n = (
         db.query(func.count(Quote.id))
         .filter(Quote.quote_number.like(prefix + "%"))

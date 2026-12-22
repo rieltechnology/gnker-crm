@@ -12,7 +12,7 @@ never invented anywhere in this flow.
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, Numeric, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -121,6 +121,45 @@ class PriceTier(Base):
     # OEM add-on note printed on the auto-generated quote remarks.
     oem_note: Mapped[str] = mapped_column(Text, default="")
     is_active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+    product = relationship("Product")
+
+
+class ExactModel(Base):
+    """Canonical exact-model registry for auto-quote price matching.
+
+    AIO series share one website page slug (Prime Slim 24 and 27 both
+    live on ``prime-slim``), so price tiers must key on the EXACT model
+    slug (``prime-slim-27``), never the series slug — otherwise a 27"
+    request could quote at the 24" price. Seeded with the 19 current
+    models; owner-editable in price-table settings. No prices here.
+    """
+
+    __tablename__ = "exact_models"
+    __table_args__ = (
+        UniqueConstraint("site_id", "exact_slug", name="uq_exact_models_site_slug"),
+        Index("ix_exact_models_series", "series_slug"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
+    exact_slug: Mapped[str] = mapped_column(String(255), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(255), default="")
+    series_slug: Mapped[str] = mapped_column(String(255), default="")
+    series_name: Mapped[str] = mapped_column(String(255), default="")
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id"))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # seed / owner / auto / auto-pending / auto-delisted / owner-inactive
+    source: Mapped[str] = mapped_column(String(30), default="seed")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow
     )

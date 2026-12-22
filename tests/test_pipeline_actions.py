@@ -90,16 +90,16 @@ def test_one_click_quote_advances_stage_and_numbers():
 
     quote = create_quote_for_opportunity(db, opp)
     year = datetime.utcnow().year
-    assert quote.quote_number == f"Q-{year}-001"
+    assert quote.quote_number == f"RL-{year}-001"
     assert quote.opportunity_id == opp.id
     assert float(quote.amount) == 1200
     db.refresh(opp)
     assert opp.stage == OpportunityStage.QUOTE_SENT
-    assert f"一键生成报价 Q-{year}-001" in opp.notes
+    assert f"一键生成报价 RL-{year}-001" in opp.notes
 
     # A second quote numbers sequentially and keeps the stage.
     quote2 = create_quote_for_opportunity(db, opp)
-    assert quote2.quote_number == f"Q-{year}-002"
+    assert quote2.quote_number == f"RL-{year}-002"
     db.refresh(opp)
     assert opp.stage == OpportunityStage.QUOTE_SENT
     db.close()
