@@ -2209,3 +2209,32 @@ html[data-theme="dark"] .stat-chip b { color: var(--text); }
   .timeline-when { flex-basis: 74px; }
   .stat-chip { flex: 1 1 42%; }
 }
+
+/* Mobile mail reply (owner 2026-12-23): phone mail != desktop.
+   Reply textarea was crushed to 44px by generic composer rule and
+   the always-open attach box ate the rest. Mobile: big multi-line
+   input (auto-grow), attach collapsed behind a summary row,
+   fullscreen edit toggle, actions pinned visible above keyboard. */
+.mail-expand-btn { display: none; }
+.mail-attach-summary { display: none; }
+@media (max-width: 900px) {
+  .mail-inline-reply textarea {
+    height: auto; min-height: 132px; max-height: 38dvh;
+    font-size: 16px; line-height: 1.5; padding: 12px;
+  }
+  .mail-attach-summary {
+    display: block; cursor: pointer; font-size: 13px; color: var(--muted);
+    padding: 8px 2px; min-height: 36px;
+  }
+  .mail-attach-details .mail-attach-box { margin-top: 2px; }
+  .mail-expand-btn { display: inline-flex; }
+  .mail-reply-actions .btn-primary { flex: 1; min-height: 44px; }
+  /* Fullscreen edit: composer takes the whole console pane. */
+  .console-chat.mail-editing .console-thread,
+  .console-chat.mail-editing .mail-head-meta { display: none; }
+  .console-chat.mail-editing .mail-inline-reply { flex: 1 1 auto; min-height: 0; }
+  .console-chat.mail-editing .mail-inline-reply form { height: 100%; }
+  .console-chat.mail-editing .mail-inline-reply textarea {
+    flex: 1 1 auto; min-height: 200px; max-height: none;
+  }
+}

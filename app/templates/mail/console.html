@@ -45,6 +45,35 @@
       root.classList.toggle("console--profile-open");
     });
   }
+  // Mobile mail reply: attach collapsed by default, fullscreen edit,
+  // auto-grow textarea, keep send visible when keyboard opens.
+  var isMobile = window.matchMedia("(max-width: 900px)").matches;
+  var attachDetails = document.querySelector(".mail-attach-details");
+  if (attachDetails && isMobile) attachDetails.removeAttribute("open");
+  var expandBtn = document.getElementById("mail-expand-btn");
+  var chatPane = document.querySelector(".console-chat");
+  if (expandBtn && chatPane) {
+    expandBtn.addEventListener("click", function () {
+      var on = chatPane.classList.toggle("mail-editing");
+      expandBtn.textContent = on ? "收起编辑" : "全屏编辑";
+      var body = document.getElementById("mail-reply-body");
+      if (on && body) body.focus();
+    });
+  }
+  var replyBox = document.getElementById("mail-reply-body");
+  if (replyBox && isMobile) {
+    var grow = function () {
+      replyBox.style.height = "auto";
+      replyBox.style.height = Math.min(replyBox.scrollHeight, window.innerHeight * 0.38) + "px";
+    };
+    replyBox.addEventListener("input", grow);
+    replyBox.addEventListener("focus", function () {
+      setTimeout(function () {
+        var actions = document.querySelector(".mail-reply-actions");
+        if (actions) actions.scrollIntoView({ block: "nearest" });
+      }, 300);
+    });
+  }
   var aiBtn = document.getElementById("mail-ai-draft-btn");
   var replyBody = document.getElementById("mail-reply-body");
   if (aiBtn && replyBody) {

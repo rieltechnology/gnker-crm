@@ -78,8 +78,9 @@
       <summary>引用原文</summary>
       <pre class="mail-body-text">{{ message.body_text or '' }}</pre>
     </details>
+    <details class="mail-attach-details" open>
+    <summary class="mail-attach-summary">附件（本地文件 / 报价单 PDF / 产品资料）</summary>
     <div class="mail-attach-box">
-      <span class="attach-title">附件</span>
       <input type="file" name="files" multiple aria-label="添加本地附件">
       <span class="attach-hint">本地文件：最多 10 个，单个 ≤10MB，合计 ≤20MB；发送失败草稿保留</span>
       <div class="mail-attach-list"></div>
@@ -94,7 +95,9 @@
       {% endfor %}
       {% endfor %}
     </div>
+    </details>
     <p class="mail-reply-actions">
+      <button class="btn mail-expand-btn" type="button" id="mail-expand-btn">全屏编辑</button>
       {% if agnes_enabled %}
       <button class="btn" type="button" id="mail-ai-draft-btn">AI 起草回复</button>
       {% else %}

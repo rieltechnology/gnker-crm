@@ -218,3 +218,24 @@ def test_translate_button_in_mail_head_always_visible(client):
     assert "翻译成中文" in head or "显示中文译文" in head
     # Exactly one translate button (not duplicated in reply actions).
     assert resp.text.count('id="mail-translate-btn"') == 1
+
+
+def test_mobile_mail_reply_big_input_collapsed_attach(client):
+    """Owner 2026-12-23: phone mail reply input too small; mobile mail
+    need not mirror desktop. Attach collapses, fullscreen edit exists,
+    mobile textarea min-height is large."""
+    db = SessionLocal()
+    _seed(db)
+    msg_id = db.query(Message).first().id
+    db.close()
+    resp = client.get(f"/mail/{msg_id}")
+    assert resp.status_code == 200, resp.text
+    assert 'class="mail-attach-details"' in resp.text
+    assert "附件（本地文件" in resp.text
+    assert 'id="mail-expand-btn"' in resp.text
+    css = (
+        Path(__file__).resolve().parent.parent
+        / "app" / "static" / "css" / "style.css"
+    ).read_text(encoding="utf-8")
+    assert ".mail-inline-reply textarea {\n    height: auto; min-height: 132px" in css
+    assert ".console-chat.mail-editing" in css
