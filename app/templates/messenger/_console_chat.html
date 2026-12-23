@@ -1,6 +1,7 @@
 {# Center pane: chat header + thread + composer. #}
 <div class="console-chat-head">
   <a class="btn btn-sm console-back" href="/messenger{% if status_filter or mine_filter or search_q or filter_account %}?{% if filter_account %}account_id={{ filter_account.id }}&{% endif %}{% if search_q %}q={{ search_q }}&{% endif %}{% if status_filter %}status={{ status_filter }}{% elif mine_filter %}mine=1{% endif %}{% endif %}">← 返回</a>
+  <span class="chat-avatar" aria-hidden="true">{{ (customer_name or 'M')[:1] | upper }}</span>
   <div class="console-chat-title">
     <strong>{{ customer_name or ('Messenger 客户 ' ~ psid[-4:]) }}</strong>
     <span class="sub">{{ account.page_name or account.page_id }}{% if company %} · {{ company.name }}{% endif %}</span>
@@ -40,7 +41,7 @@
   <form method="post" action="/messenger/{{ account.id }}/{{ psid }}/send">
     <div class="field">
       <label>回复{% if not window_open %}（窗口已关闭，不可用）{% endif %}</label>
-      <textarea name="body" id="msg-body" rows="3" style="width:100%" {% if not window_open %}disabled{% endif %} placeholder="{% if window_open %}在 24 小时窗口内回复客户…{% else %}窗口已关闭：客户超过 24 小时没发消息，等客户再发消息后才能回复{% endif %}"></textarea>
+      <textarea name="body" id="msg-body" rows="3" style="width:100%" {% if not window_open %}disabled{% endif %} placeholder="{% if window_open %}回复客户…（打 / 选模板）{% else %}窗口已关闭，等客户再发消息后回复{% endif %}"></textarea>
     </div>
     <p>
       {% if agnes_enabled %}

@@ -1,6 +1,7 @@
 {# Center pane: chat header + thread + composer (all send flows kept). #}
 <div class="console-chat-head">
   <a class="btn btn-sm console-back" href="/whatsapp{% if status_filter or mine_filter or search_q or filter_account %}?{% if filter_account %}account_id={{ filter_account.id }}&{% endif %}{% if search_q %}q={{ search_q }}&{% endif %}{% if status_filter %}status={{ status_filter }}{% elif mine_filter %}mine=1{% endif %}{% endif %}">← 返回</a>
+  <span class="chat-avatar" aria-hidden="true">{{ (person.name if person else (messages and messages[-1].customer_name) or wa_id)[:1] | upper }}</span>
   <div class="console-chat-title">
     <strong>{{ person.name if person else (messages and messages[-1].customer_name) or wa_id }}</strong>
     <span class="sub">{{ wa_id }}{% if company %} · {{ company.name }}{% endif %}</span>
@@ -58,7 +59,7 @@
       <label>自由文本{% if not window_open %}（窗口已关闭，不可用）{% endif %}</label>
       <div class="wa-composer">
         <button class="wa-emoji-btn" type="button" id="emoji-btn" title="表情" {% if not window_open %}disabled{% endif %}>😊</button>
-        <textarea name="body" id="msg-body" rows="3" style="width:100%" {% if not window_open %}disabled{% endif %} placeholder="{% if window_open %}在 24 小时窗口内回复客户…（可直接输入或粘贴 emoji）{% else %}窗口已关闭：超过 24 小时未收到客户消息，只能发送已批准的模板消息{% endif %}"></textarea>
+        <textarea name="body" id="msg-body" rows="3" style="width:100%" {% if not window_open %}disabled{% endif %} placeholder="{% if window_open %}回复客户…（打 / 选模板）{% else %}窗口已关闭，只能发模板消息（点＋）{% endif %}"></textarea>
       </div>
       <div class="wa-emoji-panel" id="emoji-panel">{% for e in ['😀','😁','😂','🤣','😊','😍','😘','😎','🤔','😅','😢','😭','😡','👍','👎','🙏','👏','👋','🤝','💪','🎉','🎊','❤️','💛','💚','💙','💜','🧡','🖤','🤍','','⭐','🔥','💯','✅','❌','❓','❗','💡','📦','🚚','💰','📅','🕐','👀','🙌','🤗','😉','😌','😴','🤯','🥳','😇','🤠'] %}<button type="button" data-emoji="{{ e }}">{{ e }}</button>{% endfor %}</div>
     </div>

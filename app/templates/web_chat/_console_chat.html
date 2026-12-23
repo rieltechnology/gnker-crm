@@ -1,5 +1,6 @@
 <div class="console-chat-head">
   <a class="btn btn-sm console-back" href="/web-chat{% if status_filter or mine_filter or search_q %}?{% if search_q %}q={{ search_q }}&{% endif %}{% if status_filter %}status={{ status_filter }}{% elif mine_filter %}mine=1{% endif %}{% endif %}">← 返回</a>
+  <span class="chat-avatar" aria-hidden="true">{{ customer_name[:1] | upper }}</span>
   <div class="console-chat-title">
     <strong>{{ customer_name }}</strong>
     <span class="sub">网站聊天 #{{ conv.id }} · {{ lang_name }}{% if company %} · {{ company.name }}{% endif %}</span>
@@ -46,7 +47,7 @@
   <form method="post" action="/web-chat/{{ conv.id }}/reply">
     <div class="field">
       <label>回复{% if visitor_offline and conv.visitor_email %}（访客离线，回复同时邮件同步）{% endif %}</label>
-      <textarea name="body" id="msg-body" rows="3" maxlength="2000" style="width:100%" placeholder="回复访客…可写中文，发送时自动译成{{ lang_name }}（回复后 AI 不再自动回复）">{{ draft or '' }}</textarea>
+      <textarea name="body" id="msg-body" rows="3" maxlength="2000" style="width:100%" placeholder="回复访客…可写中文自动翻译（打 / 选模板）">{{ draft or '' }}</textarea>
     </div>
     <p>
       <label style="font-weight:400"><input type="checkbox" name="auto_translate" value="1" checked> 自动翻译</label>

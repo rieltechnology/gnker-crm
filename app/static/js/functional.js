@@ -69,7 +69,8 @@
         setTimeout(function () {
           document.addEventListener("click", function close(e) {
             if (!menu.contains(e.target) && e.target !== btn) {
-              menu.remove(); document.removeEventListener("click", close);
+              menu.remove(); if (backdrop) backdrop.remove();
+              document.removeEventListener("click", close);
             }
           });
         }, 0);
@@ -241,52 +242,277 @@
     });
   });
 
-  /* ---------- reply-template insertion ---------- */
-  $$(".console-reply textarea, #mail-reply-body, #msg-body").forEach(function (box) {
-    if (box.dataset.tplBound) return; box.dataset.tplBound = "1";
-    var channel = location.pathname.indexOf("whatsapp") >= 0 ? "whatsapp" :
-      location.pathname.indexOf("messenger") >= 0 ? "messenger" :
-      location.pathname.indexOf("web-chat") >= 0 ? "web_chat" : "mail";
-    var btn = document.createElement("button");
-    btn.type = "button"; btn.className = "btn btn-sm"; btn.textContent = "模板";
-    btn.title = "插入快捷回复模板";
-    box.parentNode.insertBefore(btn, box.nextSibling);
-    btn.addEventListener("click", function () {
-      fetch("/api/reply-templates?channel=" + channel).then(function (r) { return r.json(); })
-      .then(function (data) {
-        if (!data.items.length) {
+  /* ---------- reply templates: / search + drawer (4 channels) ----------
+     Type / in any reply box -> grouped template search popup
+     (filter, arrow keys, Enter inserts). Template button / + menu
+     opens a drawer: category tabs + search + frequent-first.
+     Mobile = bottom sheet, desktop = right side drawer.
+     {name}/{company} auto-replaced; cursor lands on the first
+     remaining {placeholder} selected for typing over. */
+  (function () {
+    var cache = {};
+    function channelOf() {
+      return location.pathname.indexOf("whatsapp") >= 0 ? "whatsapp" :
+        location.pathname.indexOf("messenger") >= 0 ? "messenger" :
+        location.pathname.indexOf("web-chat") >= 0 ? "web_chat" : "mail";
+    }
+    function load(channel) {
+      if (!cache[channel]) {
+        cache[channel] = fetch("/api/reply-templates?channel=" + channel)
+          .then(function (r) { return r.json(); })
+          .then(function (d) { return d.items || []; })
+          .catch(function () { return []; });
+      }
+      return cache[channel];
+    }
+    function freq() {
+      try { return JSON.parse(localStorage.getItem("crm-tpl-freq") || "{}"); }
+      catch (e) { return {}; }
+    }
+    function bump(id) {
+      var f = freq(); f[id] = (f[id] || 0) + 1;
+      try { localStorage.setItem("crm-tpl-freq", JSON.stringify(f)); } catch (e) {}
+    }
+    function insert(box, t, slashLen) {
+      bump(t.id);
+      var title = (($(".console-chat-title strong") || {}).textContent || "").trim();
+      var body = t.body.replace(/\{name\}/g, title).replace(/\{company\}/g, title);
+      var pos = box.selectionStart == null ? box.value.length : box.selectionStart;
+      var before = box.value.slice(0, pos - (slashLen || 0));
+      var after = box.value.slice(pos);
+      var sep = before && !/\s$/.test(before) ? "\n" : "";
+      box.value = before + sep + body + after;
+      box.dispatchEvent(new Event("input", {bubbles: true}));
+      box.focus();
+      var start = before.length + sep.length;
+      var m = /\{[^{}]+\}/.exec(body);
+      if (m) box.setSelectionRange(start + m.index, start + m.index + m[0].length);
+      else box.setSelectionRange(start + body.length, start + body.length);
+      if (box.dispatchEvent) box.dispatchEvent(new Event("input", {bubbles: true}));
+    }
+    function grouped(items, q) {
+      q = (q || "").trim().toLowerCase();
+      var f = freq();
+      var list = items.filter(function (t) {
+        return !q || (t.name + " " + (t.category || "") + " " + t.body)
+          .toLowerCase().indexOf(q) >= 0;
+      }).sort(function (a, b) { return (f[b.id] || 0) - (f[a.id] || 0); });
+      var groups = [], seen = {};
+      list.forEach(function (t) {
+        var cat = t.category || "其他";
+        if (!seen[cat]) { seen[cat] = {cat: cat, items: []}; groups.push(seen[cat]); }
+        seen[cat].items.push(t);
+      });
+      return groups;
+    }
+    function itemHtml(t, i) {
+      return '<button type="button" class="tpl-item" data-i="' + i + '">' +
+        '<span class="tpl-name">' + esc(t.name) + "</span>" +
+        '<span class="tpl-preview">' + esc(t.body.slice(0, 60)) + "</span></button>";
+    }
+
+    /* Drawer: category tabs + search + frequent pinned. */
+    function openDrawer(box) {
+      load(channelOf()).then(function (items) {
+        if (!items.length) {
           if (window.showToast) showToast("还没有模板，去「快捷回复模板库」新建");
           return;
         }
-        var menu = document.createElement("div");
-        menu.className = "columns-menu card tpl-menu";
-        menu.innerHTML = data.items.map(function (t, i) {
-          return '<button type="button" class="tpl-item" data-i="' + i + '">' +
-            esc(t.name) + (t.category ? ' <span class="sub">' + esc(t.category) + "</span>" : "") +
-            "</button>";
-        }).join("");
-        document.body.appendChild(menu);
-        var r = btn.getBoundingClientRect();
-        menu.style.top = (r.bottom + window.scrollY + 6) + "px";
-        menu.style.left = Math.max(8, r.left) + "px";
-        menu.addEventListener("click", function (e) {
-          var item = e.target.closest(".tpl-item"); if (!item) return;
-          var body = data.items[+item.dataset.i].body;
-          var title = ($(".console-chat-title strong") || {}).textContent || "";
-          body = body.replace(/\{name\}/g, title).replace(/\{company\}/g, title);
-          box.value = box.value ? box.value + "\n" + body : body;
-          box.dispatchEvent(new Event("input")); box.focus(); menu.remove();
+        var mobile = window.matchMedia("(max-width: 900px)").matches;
+        var backdrop = document.createElement("div");
+        backdrop.className = "sheet-backdrop";
+        var drawer = document.createElement("div");
+        drawer.className = "tpl-drawer" + (mobile ? " tpl-drawer-sheet" : " tpl-drawer-side");
+        var cats = ["全部", "常用"];
+        items.forEach(function (t) {
+          var c = t.category || "其他";
+          if (cats.indexOf(c) < 0) cats.push(c);
         });
-        setTimeout(function () {
-          document.addEventListener("click", function close(e) {
-            if (!menu.contains(e.target) && e.target !== btn) {
-              menu.remove(); document.removeEventListener("click", close);
-            }
+        drawer.innerHTML =
+          (mobile ? '<div class="sheet-grab" aria-hidden="true"></div>' : "") +
+          '<div class="tpl-drawer-head"><span class="sheet-title">快捷回复模板</span>' +
+          '<button type="button" class="tpl-drawer-close" aria-label="关闭">✕</button></div>' +
+          '<input type="search" class="tpl-search" placeholder="搜索模板…（或在输入框打 /）">' +
+          '<div class="tpl-tabs">' + cats.map(function (c, i) {
+            return '<button type="button" class="tpl-tab' + (i === 0 ? " active" : "") +
+              '" data-cat="' + esc(c) + '">' + esc(c) + "</button>";
+          }).join("") + "</div>" +
+          '<div class="tpl-list"></div>';
+        document.body.appendChild(backdrop);
+        document.body.appendChild(drawer);
+        var listEl = $(".tpl-list", drawer), searchEl = $(".tpl-search", drawer);
+        var activeCat = "全部", flat = [];
+        function render() {
+          var pool = items;
+          if (activeCat === "常用") {
+            var f = freq();
+            pool = items.filter(function (t) { return f[t.id]; })
+              .sort(function (a, b) { return f[b.id] - f[a.id]; });
+          } else if (activeCat !== "全部") {
+            pool = items.filter(function (t) { return (t.category || "其他") === activeCat; });
+          }
+          var groups = grouped(pool, searchEl.value);
+          flat = [];
+          listEl.innerHTML = groups.length ? groups.map(function (g) {
+            return '<div class="tpl-group">' + esc(g.cat) + "</div>" +
+              g.items.map(function (t) { flat.push(t); return itemHtml(t, flat.length - 1); }).join("");
+          }).join("") : '<p class="empty">没有匹配的模板</p>';
+        }
+        render();
+        searchEl.addEventListener("input", render);
+        $$(".tpl-tab", drawer).forEach(function (tab) {
+          tab.addEventListener("click", function () {
+            $$(".tpl-tab", drawer).forEach(function (x) { x.classList.remove("active"); });
+            tab.classList.add("active"); activeCat = tab.dataset.cat; render();
           });
-        }, 0);
-      }).catch(function () {});
+        });
+        function close() { drawer.remove(); backdrop.remove(); }
+        backdrop.addEventListener("click", close);
+        $(".tpl-drawer-close", drawer).addEventListener("click", close);
+        listEl.addEventListener("click", function (e) {
+          var item = e.target.closest(".tpl-item"); if (!item) return;
+          var t = flat[+item.dataset.i]; close(); insert(box, t, 0);
+        });
+        if (!mobile) searchEl.focus();
+      });
+    }
+
+    /* Slash popup above the composer. */
+    function slashPopup(box) {
+      var pop = null, flat = [], sel = 0, slashLen = 0;
+      function close() { if (pop) { pop.remove(); pop = null; } }
+      function render(q) {
+        load(channelOf()).then(function (items) {
+          var groups = grouped(items, q);
+          flat = [];
+          if (!groups.length) { close(); return; }
+          if (!pop) {
+            pop = document.createElement("div");
+            pop.className = "tpl-slash-pop";
+            document.body.appendChild(pop);
+            pop.addEventListener("mousedown", function (e) {
+              var item = e.target.closest(".tpl-item"); if (!item) return;
+              e.preventDefault();
+              var t = flat[+item.dataset.i]; close(); insert(box, t, slashLen);
+            });
+          }
+          pop.innerHTML = groups.map(function (g) {
+            return '<div class="tpl-group">' + esc(g.cat) + "</div>" +
+              g.items.map(function (t) { flat.push(t); return itemHtml(t, flat.length - 1); }).join("");
+          }).join("");
+          sel = Math.min(sel, flat.length - 1);
+          $$(".tpl-item", pop).forEach(function (el, i) {
+            el.classList.toggle("active", i === sel);
+          });
+          var r = box.getBoundingClientRect();
+          pop.style.left = Math.max(8, r.left) + "px";
+          pop.style.width = Math.min(r.width, window.innerWidth - 16) + "px";
+          pop.style.bottom = (window.innerHeight - r.top + 6) + "px";
+        });
+      }
+      box.addEventListener("input", function () {
+        var pos = box.selectionStart == null ? box.value.length : box.selectionStart;
+        var m = /(?:^|\s)\/([^\s\/]*)$/.exec(box.value.slice(0, pos));
+        if (!m) { close(); return; }
+        slashLen = m[1].length + 1; sel = 0; render(m[1]);
+      });
+      box.addEventListener("keydown", function (e) {
+        if (!pop) return;
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + flat.length) % flat.length;
+          $$(".tpl-item", pop).forEach(function (el, i) {
+            el.classList.toggle("active", i === sel);
+            if (i === sel) el.scrollIntoView({block: "nearest"});
+          });
+        } else if (e.key === "Enter" && flat[sel]) {
+          e.preventDefault();
+          var t = flat[sel]; close(); insert(box, t, slashLen);
+        } else if (e.key === "Escape") { close(); }
+      });
+      box.addEventListener("blur", function () { setTimeout(close, 150); });
+    }
+
+    $$(".console-reply textarea, #mail-reply-body, #msg-body").forEach(function (box) {
+      if (box.dataset.tplBound) return; box.dataset.tplBound = "1";
+      var btn = document.createElement("button");
+      btn.type = "button"; btn.className = "btn btn-sm tpl-btn"; btn.textContent = "模板";
+      btn.title = "插入快捷回复模板（或在输入框打 /）";
+      box.parentNode.insertBefore(btn, box.nextSibling);
+      btn.addEventListener("click", function () { openDrawer(box); });
+      slashPopup(box);
     });
-  });
+  })();
+
+  /* ---------- mobile native chat: + menu drawer ----------
+     WhatsApp/Messenger/web-chat detail on phones: AI draft, reply
+     templates, template message, shortcuts etc. live in a bottom
+     sheet behind a round + button, like native chat apps. The
+     original buttons stay in the DOM (desktop unchanged); drawer
+     items just click them. */
+  (function () {
+    var root = $("#wa-console.console--selected, #msgr-console.console--selected, #wc-console.console--selected");
+    if (!root) return;
+    var composer = $(".console-composer", root);
+    var form = composer && composer.querySelector("form");
+    if (!form) return;
+    var plus = document.createElement("button");
+    plus.type = "button"; plus.className = "chat-plus-btn";
+    plus.textContent = "+"; plus.setAttribute("aria-label", "更多功能");
+    form.insertBefore(plus, form.firstChild);
+    function closeSheet(sheet, backdrop) { sheet.remove(); backdrop.remove(); }
+    plus.addEventListener("click", function () {
+      var items = [];
+      var ai = $("#ai-reply-btn", root);
+      if (ai && !ai.disabled) items.push(["AI 起草回复", function () { ai.click(); }]);
+      var tpl = $(".tpl-btn", root);
+      if (tpl) items.push(["快捷回复模板", function () { tpl.click(); }]);
+      var tplBox = $(".console-template-box", root);
+      if (tplBox) items.push(["模板消息（窗口外可用）", function () {
+        tplBox.open = true;
+        var sel = $("#template-select", tplBox); if (sel) sel.focus();
+      }]);
+      $$(".webchat-shortcut", root).forEach(function (sc) {
+        items.push(["快捷回复：" + sc.textContent.trim(), function () { sc.click(); }]);
+      });
+      var summary = $$(".console-composer details", root).filter(function (d) {
+        return d !== tplBox;
+      })[0];
+      if (summary) items.push(["会话摘要邮件", function () { summary.open = true; summary.scrollIntoView(); }]);
+      var closeBtn = $('button[form="webchat-close-form"]', root);
+      if (closeBtn) items.push(["关闭会话", function () { closeBtn.click(); }]);
+      if (!items.length) return;
+      var backdrop = document.createElement("div");
+      backdrop.className = "sheet-backdrop";
+      var sheet = document.createElement("div");
+      sheet.className = "chat-plus-sheet";
+      sheet.innerHTML = '<div class="sheet-grab" aria-hidden="true"></div>';
+      items.forEach(function (it) {
+        var b = document.createElement("button");
+        b.type = "button"; b.className = "chat-plus-item"; b.textContent = it[0];
+        b.addEventListener("click", function () { closeSheet(sheet, backdrop); it[1](); });
+        sheet.appendChild(b);
+      });
+      var cancel = document.createElement("button");
+      cancel.type = "button"; cancel.className = "chat-plus-item chat-plus-cancel";
+      cancel.textContent = "取消";
+      cancel.addEventListener("click", function () { closeSheet(sheet, backdrop); });
+      sheet.appendChild(cancel);
+      backdrop.addEventListener("click", function () { closeSheet(sheet, backdrop); });
+      document.body.appendChild(backdrop);
+      document.body.appendChild(sheet);
+    });
+    /* Auto-grow the reply box like native chat (mobile + desktop). */
+    var box = $("#msg-body", root);
+    if (box) {
+      box.rows = 1;
+      var grow = function () {
+        box.style.height = "auto";
+        box.style.height = Math.min(box.scrollHeight, 120) + "px";
+      };
+      box.addEventListener("input", grow); grow();
+    }
+  })();
 
   /* ---------- undo toast (?undo=token) ---------- */
   var params = new URLSearchParams(location.search);
