@@ -2727,3 +2727,93 @@ html[data-theme="dark"] .sidebar .nav-item:hover { background: rgba(255,255,255,
   }
   .quick-chip { min-height: 34px; padding: 5px 14px; background: #fff; }
 }
+
+/* ===== List-crush regression fix (owner 2026-12-23 17:50) =====
+   Mail list vanished: short/zoomed viewport + tall list tools
+   (account/search/tabs/read-all/link rows/sync/pagination) left
+   .console-rows almost no height after min-height floors were
+   removed. Rows never shrink, rows box keeps a real floor, list
+   tools compact to single scrollable rows, mail rows compact
+   (meta/snippet one line) so several rows always show. */
+.console-rows > .console-row { flex: none; }
+.console-row-main > * { flex: none; }
+@media (min-width: 901px) {
+  .console-list { overflow: hidden; gap: 7px; }
+  .console-list > *:not(.console-rows) { flex: none; }
+  .console-rows { flex: 1 1 auto; min-height: 240px; overflow-y: auto; }
+  .console-thread { min-height: 200px; }
+  .console-list-tools { gap: 6px; }
+  .console-list-tools input[type="search"],
+  .console-list-tools select { min-height: 36px; padding: 6px 10px; }
+  .console-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .console-tabs::-webkit-scrollbar { display: none; }
+  .console-tab { flex: none; padding: 5px 11px; }
+  .console-list-links { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .console-list-links::-webkit-scrollbar { display: none; }
+  .console-list-links .btn, .console-list-links form { flex: none; }
+  .mail-readall-bar { margin: 0; }
+  .mail-readall-btn { min-height: 34px; font-size: 13px; }
+  .mail-sync-line { margin: 0; font-size: 11px; }
+  .console-list .pagination { margin: 0; }
+}
+@media (max-width: 1100px) and (min-width: 901px) {
+  .content:has(.console) { padding-top: 10px; padding-bottom: 10px; }
+  .console { height: calc(100dvh - 80px); min-height: 0; }
+  .console > .console-list, .console > .console-chat {
+    height: 100%; max-height: 100%; min-height: 0; overflow: hidden;
+  }
+  .console-rows { height: auto; }
+  .console-thread { height: auto; flex: 1 1 auto; }
+  .console-profile { max-height: none; }
+}
+@media (max-width: 900px) {
+  .console-rows { min-height: 200px; }
+  .console-list-links { flex-wrap: nowrap; overflow-x: auto; }
+}
+/* Compact mail rows: one-line snippet + one-line meta. */
+.console-row .mail-row-subject {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.console-row-meta {
+  flex-wrap: nowrap; overflow: hidden; white-space: nowrap;
+}
+.console-row-meta > * { flex: none; }
+@media (min-width: 901px) {
+  .console-row { padding: 8px 10px; }
+}
+/* Laptop fluid fit: 901-1100 profile becomes overlay drawer so
+   list+chat fit viewport with no page scroll at any window size. */
+@media (max-width: 1100px) and (min-width: 901px) {
+  .console { grid-template-columns: 300px minmax(0, 1fr); }
+  .console-profile { display: none; }
+  .console--profile-open .console-profile {
+    display: flex; position: fixed; top: 0; right: 0; bottom: 0;
+    width: min(360px, 92vw); z-index: 60; overflow-y: auto;
+    box-shadow: var(--shadow-lg); border-radius: 0;
+  }
+  .console-chat-head .console-profile-btn { display: inline-flex; }
+}
+/* Short laptop heights: controls compress further, list keeps room. */
+@media (min-width: 901px) and (max-height: 820px) {
+  .console-list { padding: 10px; gap: 6px; }
+  .console-list-tools input[type="search"],
+  .console-list-tools select { min-height: 32px; font-size: 13px; }
+  .console-tab { padding: 4px 10px; font-size: 12px; }
+  .console-list-links .btn { padding: 3px 8px; font-size: 12px; min-height: 28px; }
+  .mail-readall-btn { min-height: 30px; }
+  .mail-sync-line { display: none; }
+  .console-row { padding: 7px 9px; }
+  .console-chat { padding: 10px; gap: 6px; }
+  .console-composer textarea { min-height: 44px; }
+}
+@media (max-width: 1100px) and (min-width: 901px) {
+  .content:has(.console) { padding: 8px 12px; }
+  body:has(.console) .page-head, body:has(.console) .breadcrumb { display: none; }
+  .console { height: calc(100dvh - 76px); }
+}
+@media (min-width: 901px) {
+  .sidebar { height: calc(100dvh - 60px); top: 60px; }
+}
+@media (max-width: 1100px) and (min-width: 901px) {
+  .console { height: calc(100dvh - 80px); }
+}

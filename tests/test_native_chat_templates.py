@@ -50,3 +50,13 @@ def test_webchat_quick_chips_one_strip_and_console_fits():
     assert ".quick-chip {" in CSS and "flex: none" in CSS
     assert ".console { min-height: 0; }" in CSS
     assert ".console-thread, .console-rows { min-height: 0; }" in CSS
+
+
+def test_list_rows_never_crush_laptop_fit():
+    """Owner 2026-12-23: mail list vanished on laptop (24" fine).
+    Rows flex:none, rows box floor, compact tools, fluid heights."""
+    css = Path("app/static/css/style.css").read_text(encoding="utf-8")
+    assert ".console-rows > .console-row { flex: none; }" in css
+    assert ".console-rows { flex: 1 1 auto; min-height: 240px;" in css
+    assert "@media (min-width: 901px) and (max-height: 820px)" in css
+    assert ".sidebar { height: calc(100dvh - 60px); top: 60px; }" in css
