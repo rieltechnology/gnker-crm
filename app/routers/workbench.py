@@ -2,44 +2,63 @@
 重复客户检测 / 经营洞察. See app/services/workbench.py."""
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Company
+from app.models import Company, Task
+from app.models.task import TaskStatus
 from app.rendering import templates
 from app.routers.common import page_ctx
 from app.services import quote_requests as qr_service
 from app.services import web_chat as web_chat_service
 from app.services import insights_today, whatsapp_stats, workbench
+from app.services.auth import get_current_user, get_manager_or_admin
+from app.services.permissions import owner_visible
 
 router = APIRouter(tags=["workbench"])
 
 
 @router.get("/today")
 def today_page(request: Request, db: Session = Depends(get_db), msg: str = ""):
+    # whatsapp_stats is the expensive aggregate; compute it once and
+    # share it with the insight card instead of computing twice.
+    stats = whatsapp_stats.whatsapp_stats(db)
     return templates.TemplateResponse(
         request,
         "workbench/today.html",
         page_ctx(
             request, "today",
             overview=workbench.today_overview(db),
-            whatsapp=whatsapp_stats.whatsapp_stats(db),
+            whatsapp=stats,
             quote_requests_pending=qr_service.pending_count(db),
             webchat_high_intent_pending=web_chat_service.high_intent_pending_count(db),
-            insight=insights_today.today_insight(db),
+            insight=insights_today.today_insight(db, whatsapp=stats),
             msg=msg,
         ),
     )
 
 
 @router.post("/today/cadence")
-def today_cadence(db: Session = Depends(get_db)):
-    result = workbench.generate_cadence_tasks(db)
+def today_cadence(db: Session = Depends(get_db),
+                  user=Depends(get_manager_or_admin)):
+    result = workbench.generate_cadence_tasks(db, owner_user_id=user.id)
     return RedirectResponse(
         url=f"/today?msg=已生成 {result['created']} 条跟进任务",
         status_code=303,
     )
+
+
+@router.post("/today/tasks/{task_id}/complete")
+def today_task_complete(task_id: int, db: Session = Depends(get_db),
+                        user=Depends(get_current_user)):
+    task = db.get(Task, task_id)
+    if task is None or not owner_visible(task, user):
+        return PlainTextResponse("任务不存在或无权查看", status_code=404)
+    task.status = TaskStatus.DONE
+    db.add(task)
+    db.commit()
+    return RedirectResponse(url="/today?msg=任务已完成", status_code=303)
 
 
 @router.get("/workbench/scores")
@@ -62,10 +81,11 @@ def save_tags(
     company_id: int,
     tags: str = Form(""),
     db: Session = Depends(get_db),
+    user=Depends(get_current_user),
 ):
     company = db.get(Company, company_id)
-    if company is None:
-        return RedirectResponse(url="/workbench/scores", status_code=303)
+    if company is None or company.deleted_at or not owner_visible(company, user):
+        return PlainTextResponse("公司不存在或无权查看", status_code=404)
     workbench.set_company_tags(
         db, company_id, [t for t in tags.replace("，", ",").split(",")]
     )

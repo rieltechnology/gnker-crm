@@ -64,7 +64,7 @@
       </div>
     </div>
     <div class="form-actions">
-      <button class="btn btn-primary" type="submit">发送报价（含 PDF 附件）</button>
+      <button class="btn btn-primary" type="submit">{% if error %}重发报价邮件{% else %}发送报价（含 PDF 附件）{% endif %}</button>
     </div>
   </form>
   {% else %}
@@ -76,6 +76,7 @@
   <div class="card-head"><h2>形式发票 / 销售合同</h2><span class="card-hint">从这张报价单生成，内容冻结，报价单再改也不影响已开的单据</span></div>
   <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:flex-end">
     <form method="post" action="/quotes/{{ quote.id }}/generate-pi" style="display:flex; gap:8px; align-items:flex-end">
+      {% if proforma_invoices %}<label><input type="checkbox" name="confirm_duplicate" value="1"> 已有形式发票，确认再生成</label>{% endif %}
       <button class="btn btn-primary" type="submit">生成形式发票</button>
       <span class="hint">按当前报价单内容冻结生成，编号自动编 PI-年份-序号。</span>
     </form>
@@ -84,6 +85,7 @@
         <label>签订日期</label>
         <input type="date" name="sign_date" value="{{ today }}">
       </div>
+      {% if sales_contracts %}<label><input type="checkbox" name="confirm_duplicate" value="1"> 已有销售合同，确认再生成</label>{% endif %}
       <button class="btn btn-primary" type="submit">生成销售合同</button>
       <span class="hint">中英双语，签订日期默认当天，可改。</span>
     </form>

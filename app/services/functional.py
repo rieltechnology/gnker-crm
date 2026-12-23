@@ -69,12 +69,41 @@ def notify_users(db, user_ids, kind, title, body="", url="", dedupe_prefix=""):
                    dedupe_key=f"{dedupe_prefix}:{uid}" if dedupe_prefix else "")
 
 
-def scan_notifications(db, user):
+KIND_LABELS = {
+    "task_due": "任务到期",
+    "quote_request": "待审核报价",
+    "message": "客户消息",
+    "mention": "有人@你",
+    "internal_chat": "内部消息",
+    "assignment": "分配",
+}
+
+
+def kind_label(kind: str) -> str:
+    return KIND_LABELS.get(kind or "", kind or "通知")
+
+
+# Per-user scan throttle: the bell polls every minute; a full scan
+# per poll per user is wasted work. One scan per user per 5 minutes
+# is plenty (dedupe keys make repeats idempotent anyway).
+SCAN_THROTTLE_SECONDS = 300
+_last_scan_at: dict[int, datetime] = {}
+
+
+def scan_notifications(db, user, force: bool = False) -> bool:
     """Lazy event scan: inquiries/quote requests pending, tasks due,
-    unread assigned conversations. Deduped, so safe on every bell hit.
-    Queries run under site+ownership filters of the request."""
+    unread assigned conversations. Deduped and throttled per user
+    (5 minutes) so bell polling stays cheap. Queries run under
+    site+ownership filters of the request. Returns True when a
+    scan actually ran."""
     if user is None:
-        return
+        return False
+    now = datetime.utcnow()
+    if not force:
+        last = _last_scan_at.get(user.id)
+        if last is not None and (now - last).total_seconds() < SCAN_THROTTLE_SECONDS:
+            return False
+    _last_scan_at[user.id] = now
     from app.models import (
         MessengerConversation, QuoteRequest, Task, User,
         WebChatConversation, WhatsappConversation,
@@ -109,7 +138,12 @@ def scan_notifications(db, user):
             (MessengerConversation, "Messenger", "/messenger"),
             (WebChatConversation, "网站聊天", "/web-chat"),
         ):
-            rows = db.query(model).order_by(model.id.desc()).limit(50).all()
+            order_col = getattr(
+                model, "last_inbound_at", None
+            ) or model.last_visitor_at
+            rows = (db.query(model)
+                    .order_by(order_col.desc().nulls_last(), model.id.desc())
+                    .limit(50).all())
             for conv in rows:
                 assigned = getattr(conv, "assigned_user_id", None)
                 if user.sees_own_only and assigned not in (None, user.id):
@@ -131,6 +165,8 @@ def scan_notifications(db, user):
             db.rollback()
         except Exception:
             pass
+        return False
+    return True
 
 
 def make_undo(db, user, kind, payload, label, seconds=30):

@@ -19,6 +19,8 @@ from app.models import (Company, Message, MessengerConversation,
                         WebChatMessage, WhatsappConversation, WhatsappMessage)
 from app.rendering import templates
 from app.routers.common import page_ctx
+from app.services.auth import get_current_user
+from app.services.permissions import current_user_ctx
 from app.services.warmup_mail import is_warmup_message
 
 router = APIRouter(tags=["search"])
@@ -31,9 +33,33 @@ def _like(q: str) -> str:
     return f"%{escaped}%"
 
 
-def search_all(db: Session, q: str) -> dict:
+def _viewer(db: Session, user):
+    """(user_id, sees_own_only) from the explicit user or the
+    request ownership context. Quote/Sample/etc. are already
+    ownership-filtered by loader criteria; mail and cross-record
+    name matches need the explicit check below."""
+    if user is not None:
+        return user.id, bool(getattr(user, "sees_own_only", False))
+    ctx = current_user_ctx()
+    if ctx is not None:
+        return ctx[0], ctx[1] in ("sales", "readonly")
+    return None, False
+
+
+def _visible_name(obj, user_id, own_only) -> str:
+    if obj is None:
+        return ""
+    if own_only:
+        owner = getattr(obj, "owner_user_id", None)
+        if owner is not None and owner != user_id:
+            return ""
+    return obj.name or ""
+
+
+def search_all(db: Session, q: str, user=None) -> dict:
     """Grouped search results for a query string. Empty dict groups
     mean "no hits", so the template can render uniformly."""
+    user_id, own_only = _viewer(db, user)
     q = (q or "").strip()
     groups = {
         "companies": [],
@@ -78,29 +104,40 @@ def search_all(db: Session, q: str) -> dict:
             or_(
                 Person.name.ilike(like, escape="\\"),
                 Person.email.ilike(like, escape="\\"),
+                Person.phone.ilike(like, escape="\\"),
             )
         )
         .order_by(Person.name.asc())
         .limit(GROUP_LIMIT)
         .all()
     ):
-        company = person.company.name if person.company else ""
+        company = _visible_name(person.company, user_id, own_only)
         groups["people"].append(
             {
                 "label": person.name,
-                "detail": " · ".join(x for x in [person.email, company] if x),
+                "detail": " · ".join(
+                    x for x in [person.email, person.phone, company] if x
+                ),
                 "url": f"/companies/{person.company_id}",
             }
         )
 
+    company_match_ids = db.query(Company.id).filter(
+        Company.name.ilike(like, escape="\\")
+    )
     for opp in (
         db.query(Opportunity)
-        .filter(Opportunity.title.ilike(like, escape="\\"))
+        .filter(
+            or_(
+                Opportunity.title.ilike(like, escape="\\"),
+                Opportunity.company_id.in_(company_match_ids),
+            )
+        )
         .order_by(Opportunity.id.desc())
         .limit(GROUP_LIMIT)
         .all()
     ):
-        company = opp.company.name if opp.company else ""
+        company = _visible_name(opp.company, user_id, own_only)
         groups["opportunities"].append(
             {
                 "label": opp.title,
@@ -109,20 +146,46 @@ def search_all(db: Session, q: str) -> dict:
             }
         )
 
+    person_match_ids = db.query(Person.id).filter(
+        Person.name.ilike(like, escape="\\")
+    )
+    opp_match_ids = db.query(Opportunity.id).filter(
+        or_(
+            Opportunity.company_id.in_(company_match_ids),
+            Opportunity.person_id.in_(person_match_ids),
+        )
+    )
     for quote in (
         db.query(Quote)
-        .filter(Quote.quote_number.ilike(like, escape="\\"))
+        .filter(
+            or_(
+                Quote.quote_number.ilike(like, escape="\\"),
+                Quote.opportunity_id.in_(opp_match_ids),
+            )
+        )
         .order_by(Quote.id.desc())
         .limit(GROUP_LIMIT)
         .all()
     ):
+        customer = ""
+        if quote.opportunity is not None:
+            customer = _visible_name(
+                quote.opportunity.company, user_id, own_only
+            ) or _visible_name(
+                quote.opportunity.person, user_id, own_only
+            )
         groups["quotes"].append(
             {
                 "label": quote.quote_number,
-                "detail": (
-                    f"{quote.currency} {float(quote.amount):,.2f}"
-                    if quote.amount is not None
-                    else ""
+                "detail": " · ".join(
+                    x
+                    for x in [
+                        customer,
+                        f"{quote.currency} {float(quote.amount):,.2f}"
+                        if quote.amount is not None
+                        else "",
+                    ]
+                    if x
                 ),
                 "url": f"/quotes/{quote.id}",
             }
@@ -148,16 +211,32 @@ def search_all(db: Session, q: str) -> dict:
             }
         )
 
-    messages = (
-        db.query(Message)
-        .filter(
-            Message.is_deleted == False,  # noqa: E712
+    mail_query = db.query(Message).filter(
+        Message.is_deleted == False,  # noqa: E712
+        or_(
+            Message.subject.ilike(like, escape="\\"),
+            Message.sender.ilike(like, escape="\\"),
+            Message.body_text.ilike(like, escape="\\"),
+        ),
+    )
+    if own_only:
+        # Sales only see mail linked to a visible company/person,
+        # or mail with no CRM link at all (shared pool). Company /
+        # Person subqueries run under the ownership loader criteria.
+        from sqlalchemy import and_
+
+        mail_query = mail_query.filter(
             or_(
-                Message.subject.ilike(like, escape="\\"),
-                Message.sender.ilike(like, escape="\\"),
-                Message.body_text.ilike(like, escape="\\"),
-            ),
+                and_(
+                    Message.company_id.is_(None),
+                    Message.person_id.is_(None),
+                ),
+                Message.company_id.in_(db.query(Company.id)),
+                Message.person_id.in_(db.query(Person.id)),
+            )
         )
+    messages = (
+        mail_query
         .order_by(Message.id.desc())
         .limit(GROUP_LIMIT * 3)
         .all()
@@ -252,8 +331,9 @@ def _chat_groups(db, q, like, groups):
 
 
 @router.get("/search")
-def search_page(request: Request, q: str = "", db: Session = Depends(get_db)):
-    groups = search_all(db, q)
+def search_page(request: Request, q: str = "", db: Session = Depends(get_db),
+                user=Depends(get_current_user)):
+    groups = search_all(db, q, user)
     total = sum(len(items) for items in groups.values())
     return templates.TemplateResponse(
         request,
@@ -277,10 +357,11 @@ GROUP_LABELS = {
 
 
 @router.get("/api/search")
-def search_api(q: str = "", db: Session = Depends(get_db)):
+def search_api(q: str = "", db: Session = Depends(get_db),
+               user=Depends(get_current_user)):
     """Ctrl+K palette feed: grouped, permission-filtered (loader
     criteria), snippet included for highlight."""
-    groups = search_all(db, q)
+    groups = search_all(db, q, user)
     return {
         "q": q.strip(),
         "groups": [

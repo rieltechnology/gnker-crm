@@ -7,10 +7,143 @@ so they are unit-testable with fixture messages.
 import email
 import email.policy
 import email.utils
+import html as _html
 import re
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 
 SUBJECT_PREFIX_RE = re.compile(r"^(re|fw|fwd)\s*:\s*", re.IGNORECASE)
+
+# ---- HTML body sanitising (stored XSS guard) ----
+# Inbound mail HTML is attacker-controlled and rendered with |safe in
+# the console, so it goes through a stdlib whitelist sanitiser both
+# at parse time (new mail) and at render time (legacy rows).
+
+_ALLOWED_TAGS = {
+    "a", "b", "strong", "i", "em", "u", "s", "strike", "small", "sub",
+    "sup", "br", "p", "div", "span", "ul", "ol", "li", "dl", "dt", "dd",
+    "table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption",
+    "blockquote", "pre", "code", "h1", "h2", "h3", "h4", "h5", "h6",
+    "img", "hr",
+}
+_VOID_TAGS = {"br", "hr", "img"}
+# Tags whose *contents* are dropped too (not just unwrapped).
+_DROP_CONTENT_TAGS = {
+    "script", "style", "iframe", "object", "embed", "form", "noscript",
+    "template", "svg", "math", "title", "head", "link", "meta", "base",
+    "frame", "frameset", "applet", "audio", "video", "source", "track",
+    "input", "button", "select", "textarea", "option",
+}
+# Drop-listed tags that never have an end tag / contents.
+_DROP_VOID_TAGS = {
+    "embed", "link", "meta", "base", "frame", "source", "track", "input",
+}
+_ALLOWED_ATTRS = {
+    "a": {"href", "title"},
+    "img": {"src", "alt", "title", "width", "height"},
+    "td": {"colspan", "rowspan"},
+    "th": {"colspan", "rowspan"},
+    "ol": {"start"},
+    "li": {"value"},
+}
+_SAFE_SCHEMES = {"http", "https", "mailto", "tel"}
+_SAFE_DATA_IMAGE = re.compile(
+    r"^data:image/(png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$", re.IGNORECASE
+)
+
+
+def _safe_url(value: str, *, image: bool = False) -> str | None:
+    """Return the URL if its scheme is safe, else None.
+
+    Control/whitespace characters are stripped first so tricks like
+    ``java\\tscript:`` or leading spaces cannot smuggle a scheme past
+    the check. Relative URLs (``/path``, ``#frag``, ``?q``) are kept.
+    """
+    url = re.sub(r"[\x00-\x20\x7f]", "", value or "")
+    if not url:
+        return None
+    if image and _SAFE_DATA_IMAGE.match(url):
+        return url
+    m = re.match(r"^([a-z][a-z0-9+.-]*):", url, re.IGNORECASE)
+    if m:
+        return url if m.group(1).lower() in _SAFE_SCHEMES else None
+    if url.startswith("//"):
+        return "https:" + url
+    return url
+
+
+class _Sanitiser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out: list[str] = []
+        self._drop_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        if tag in _DROP_CONTENT_TAGS:
+            if tag not in _VOID_TAGS and tag not in _DROP_VOID_TAGS:
+                self._drop_depth += 1
+            return
+        if self._drop_depth or tag not in _ALLOWED_TAGS:
+            return
+        allowed = _ALLOWED_ATTRS.get(tag, set())
+        parts = []
+        for name, value in attrs:
+            name = (name or "").lower()
+            if name not in allowed or value is None:
+                continue
+            if name in ("href", "src"):
+                value = _safe_url(value, image=(tag == "img"))
+                if value is None:
+                    continue
+            parts.append(
+                f' {name}="{_html.escape(str(value), quote=True)}"'
+            )
+        if tag == "a":
+            parts.append(' rel="noopener noreferrer" target="_blank"')
+        self.out.append(f"<{tag}{''.join(parts)}>")
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag.lower() in _ALLOWED_TAGS and tag.lower() not in _VOID_TAGS:
+            self.out.append(f"</{tag.lower()}>")
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if tag in _DROP_CONTENT_TAGS:
+            if self._drop_depth and tag not in _DROP_VOID_TAGS:
+                self._drop_depth -= 1
+            return
+        if self._drop_depth or tag not in _ALLOWED_TAGS or tag in _VOID_TAGS:
+            return
+        self.out.append(f"</{tag}>")
+
+    def handle_data(self, data):
+        if not self._drop_depth:
+            self.out.append(_html.escape(data))
+
+    # Comments, doctypes, PIs: dropped by default (no handlers).
+
+
+def sanitize_html(raw: str | None) -> str:
+    """Whitelist-clean an HTML mail body for ``|safe`` rendering.
+
+    Drops script/style/iframe/... (with contents), every ``on*``
+    handler, ``style`` and other non-whitelisted attributes, and
+    ``javascript:``/``vbscript:``/unsafe ``data:`` URLs. Unknown
+    tags are unwrapped, keeping their text.
+    """
+    if not raw:
+        return ""
+    parser = _Sanitiser()
+    try:
+        parser.feed(str(raw))
+        parser.close()
+    except Exception:
+        # Never let a malformed body break the inbox: fall back to
+        # fully escaped text.
+        return _html.escape(re.sub(r"<[^>]+>", " ", str(raw)))
+    return "".join(parser.out)
 
 
 def normalize_subject(subject: str) -> str:
@@ -88,7 +221,7 @@ def parse_mime(raw: bytes) -> dict:
         "in_reply_to": _decode_header(msg.get("In-Reply-To")),
         "references": references,
         "body_text": body_text or "",
-        "body_html": body_html or "",
+        "body_html": sanitize_html(body_html or ""),
         "attachments": attachments,
     }
 

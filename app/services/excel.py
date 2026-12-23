@@ -9,6 +9,8 @@ from io import BytesIO
 
 from openpyxl import Workbook, load_workbook
 
+from app.services.security_guards import sanitize_spreadsheet_row
+
 COMPANY_HEADERS = ["公司名", "类型", "国家", "网站", "邮箱", "电话", "备注"]
 OPPORTUNITY_HEADERS = ["商机", "公司", "阶段", "金额", "货币", "预计成交日", "备注"]
 SOURCING_HEADERS = [
@@ -21,9 +23,10 @@ SOURCING_HEADERS = [
 def _workbook(rows: list[list], headers: list[str]) -> bytes:
     wb = Workbook()
     ws = wb.active
-    ws.append(headers)
+    # Formula-injection guard: =/+/-/@-leading strings become text.
+    ws.append(sanitize_spreadsheet_row(headers))
     for row in rows:
-        ws.append(row)
+        ws.append(sanitize_spreadsheet_row(row))
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()

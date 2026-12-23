@@ -5,6 +5,8 @@
 
 {% block content %}
 <section class="card form-card">
+  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  {% if warning %}<div class="alert">{{ warning }}</div>{% endif %}
   <form method="post" action="{% if person %}/people/{{ person.id }}/edit{% else %}/people/new{% endif %}">
     <div class="form-grid">
       <div class="field full">
@@ -18,21 +20,22 @@
       </div>
       <div class="field">
         <label>姓名 <span class="req">*</span></label>
-        <input type="text" name="name" required value="{{ person.name if person else '' }}">
+        <input type="text" name="name" required value="{{ values.name if values else (person.name if person else '') }}">
       </div>
       <div class="field">
         <label>职位</label>
-        <input type="text" name="title" placeholder="如：采购经理" value="{{ person.title if person else '' }}">
+        <input type="text" name="title" placeholder="如：采购经理" value="{{ values.title if values else (person.title if person else '') }}">
       </div>
       <div class="field">
         <label>邮箱</label>
-        <input type="email" name="email" value="{{ person.email if person else '' }}">
+        <input type="email" name="email" value="{{ values.email if values else (person.email if person else '') }}">
       </div>
       <div class="field">
         <label>电话</label>
-        <input type="text" name="phone" value="{{ person.phone if person else '' }}">
+        <input type="text" name="phone" value="{{ values.phone if values else (person.phone if person else '') }}">
       </div>
     </div>
+    {% if warning %}<label><input type="checkbox" name="confirm_duplicate" value="1"> 我确认仍要保存</label>{% endif %}
     <div class="form-actions">
       <button class="btn btn-primary" type="submit">保存</button>
       <a class="btn" href="{% if person %}/companies/{{ person.company_id }}{% else %}/people{% endif %}">取消</a>

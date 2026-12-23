@@ -35,7 +35,7 @@ from app.rendering import templates
 from app.routers.common import page_ctx, paginate_query, parse_date, parse_int
 from app.services import product_assets as asset_service
 from app.services import wp_sync
-from app.services.auth import get_admin_user, get_current_user
+from app.services.auth import get_admin_user, get_current_user, get_manager_or_admin
 
 router = APIRouter(tags=["product-assets"])
 
@@ -129,7 +129,7 @@ async def update_specs(
     request: Request,
     product_id: int,
     db: Session = Depends(get_db),
-    user=Depends(get_current_user),
+    user=Depends(get_manager_or_admin),
 ):
     product = db.get(Product, product_id)
     if product is None:
@@ -189,7 +189,7 @@ async def upload_asset(
     expiry_date: str = Form(""),
     notes: str = Form(""),
     db: Session = Depends(get_db),
-    user=Depends(get_current_user),
+    user=Depends(get_manager_or_admin),
 ):
     product = db.get(Product, product_id)
     if product is None:
@@ -235,12 +235,23 @@ async def upload_asset(
 @router.get("/product-assets/assets/{asset_id}/download")
 def download_asset(
     asset_id: int,
+    confirm_expired: str = "",
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
     asset = db.get(ProductAsset, asset_id)
     if asset is None:
         raise HTTPException(status_code=404, detail="not found")
+    # Expired certificates: manager/admin may download directly;
+    # everyone else must explicitly confirm (confirm_expired=1,
+    # set by the detail page after a confirm dialog).
+    if (getattr(asset.asset_type, "value", asset.asset_type) == "certificate"
+            and asset.expiry_status() == "expired"
+            and not user.is_manager_or_admin
+            and confirm_expired not in ("1", "true", "yes")):
+        raise HTTPException(
+            status_code=409,
+            detail="该证书已过期，确认仍要下载请加 confirm_expired=1")
     try:
         path = asset_service.asset_path(asset)
     except ValueError:

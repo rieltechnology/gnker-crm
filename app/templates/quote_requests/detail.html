@@ -21,7 +21,12 @@
       <dt>提交时间</dt><dd>{{ req.created_at | shanghai('%Y-%m-%d %H:%M') }}</dd>
       {% if req.quote_id %}<dt>报价单</dt><dd><a href="/quotes/{{ req.quote_id }}">打开报价 #{{ req.quote_id }}</a></dd>{% endif %}
       {% if req.opportunity_id %}<dt>商机</dt><dd><a href="/opportunities/{{ req.opportunity_id }}">打开商机</a></dd>{% endif %}
-      {% if req.email_status %}<dt>邮件</dt><dd>{{ req.email_status }}</dd>{% endif %}
+      {% if req.email_status %}<dt>邮件</dt><dd>{{ req.email_status }}
+        {% if req.email_status.startswith('failed') %}
+        <form method="post" action="/quote-requests/{{ req.id }}/resend-email" style="display:inline">
+          <button class="btn btn-primary" type="submit">重发报价邮件</button>
+        </form>
+        {% endif %}</dd>{% endif %}
       {% if req.whatsapp_status %}<dt>WhatsApp 通知</dt><dd>{{ req.whatsapp_status }}</dd>{% endif %}
       {% if req.review_note %}<dt>审核备注</dt><dd>{{ req.review_note }}</dd>{% endif %}
     </dl>

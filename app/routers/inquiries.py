@@ -22,7 +22,9 @@ Dedup (fixes the old chain creating a duplicate Company per inquiry):
   creates one new Opportunity — an inquiry is a deal, not a duplicate.
 """
 
+import hashlib
 import time
+from datetime import datetime, timedelta
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Request
@@ -31,7 +33,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Company, Note, Opportunity, Person, Task
+from app.models import Company, Note, Opportunity, Person, Task, User
 from app.models.note import NoteType
 from app.models.opportunity import OpportunityStage
 from app.services.api_tokens import verify_token
@@ -195,6 +197,25 @@ def _full_text(data: dict) -> str:
     return "\n".join(lines)
 
 
+# Idempotency: the same inquiry (email + message + model + category)
+# re-submitted within 10 minutes returns the original record instead
+# of creating a duplicate opportunity/note/task. The fingerprint is
+# stored as a marker on the Note so dedup survives restarts; model /
+# category are part of it so a genuinely different inquiry from the
+# same buyer with the same message text still creates a new deal.
+DEDUP_WINDOW = timedelta(minutes=10)
+
+
+def _dedup_fingerprint(clean: dict) -> str:
+    raw = "\x00".join([
+        (clean.get("email") or "").strip().lower(),
+        (clean.get("message") or "").strip(),
+        (clean.get("model") or "").strip(),
+        (clean.get("category") or "").strip(),
+    ])
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 @router.post("/api/inquiries", status_code=201)
 async def create_inquiry(request: Request, db: Session = Depends(get_db)):
     token = verify_token(db, request.headers.get("X-Api-Token"))
@@ -237,6 +258,28 @@ async def create_inquiry(request: Request, db: Session = Depends(get_db)):
         )
     company_name = clean["company"] or clean["name"]
     email_lower = clean["email"].lower()
+    fingerprint = _dedup_fingerprint(clean)
+    recent_note = (
+        db.query(Note)
+        .join(Person, Note.person_id == Person.id)
+        .filter(
+            func.lower(Person.email) == email_lower,
+            Note.content.like(f"%[inquiry-dedup:{fingerprint}]%"),
+            Note.created_at >= datetime.utcnow() - DEDUP_WINDOW,
+        )
+        .order_by(Note.id.desc())
+        .first()
+    )
+    if recent_note is not None and recent_note.opportunity_id:
+        opp = db.get(Opportunity, recent_note.opportunity_id)
+        if opp is not None:
+            return {
+                "opportunityId": opp.id,
+                "companyId": recent_note.company_id,
+                "personId": recent_note.person_id,
+                "companyName": opp.company.name if opp.company else company_name,
+                "duplicate": True,
+            }
     person = (
         db.query(Person)
         .filter(func.lower(Person.email) == email_lower)
@@ -300,7 +343,7 @@ async def create_inquiry(request: Request, db: Session = Depends(get_db)):
             person_id=person.id,
             opportunity_id=opportunity.id,
             type=NoteType.NOTE,
-            content=_full_text(clean),
+            content=_full_text(clean) + f"\n[inquiry-dedup:{fingerprint}]",
         )
     )
     # A new inquiry must never sit unanswered: same-day reply task,
@@ -308,9 +351,15 @@ async def create_inquiry(request: Request, db: Session = Depends(get_db)):
     # stuck-deal rule takes over after 7 quiet days).
     from datetime import date
 
+    _assignee_user = db.get(User, _assignee) if _assignee else None
     db.add(
         Task(
             title=f"回复网站询盘：{company_name}",
+            owner_user_id=_assignee,
+            owner=(
+                (_assignee_user.display_name or _assignee_user.email)
+                if _assignee_user else ""
+            ),
             due_date=date.today(),
             related_type="opportunity",
             related_id=opportunity.id,

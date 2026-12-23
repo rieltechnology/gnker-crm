@@ -229,8 +229,18 @@ def resolve_anchor(keywords, anchor_keyword, anchor_volume):
 
 def build_csv(data):
     """Time series + related Top/Rising + regions as one CSV text."""
+    from app.services.security_guards import sanitize_spreadsheet_row
+
     out = io.StringIO(newline="")
-    writer = csv.writer(out)
+    _writer = csv.writer(out)
+
+    class _SafeWriter:
+        # Formula-injection guard on every row (keywords / related
+        # queries are user- and Google-controlled strings).
+        def writerow(self, row):
+            _writer.writerow(sanitize_spreadsheet_row(row))
+
+    writer = _SafeWriter()
     keywords = data.get("keywords") or []
     writer.writerow(["日期"] + keywords)
     for point in data.get("timeline") or []:

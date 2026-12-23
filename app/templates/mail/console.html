@@ -4,6 +4,7 @@
 {% block page_title %}邮件{% endblock %}
 
 {% block content %}
+{% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
 {% if not accounts %}
 <section class="card">
   <p>还没有连接任何邮箱。先去<a href="/mail/accounts">邮箱设置</a>连接 Gmail 或 IMAP 账号，同步后邮件会出现在这里。</p>

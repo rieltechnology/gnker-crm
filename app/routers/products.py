@@ -9,11 +9,12 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Product
+from app.models import Product, QuoteLineItem
 from app.rendering import templates
 from app.models.product import SPEC_FIELDS
-from app.routers.common import page_ctx, parse_decimal, parse_int
-from app.services.product_assets import delete_product_asset_files
+from app.routers.common import page_ctx, paginate_query, parse_decimal, parse_int
+from app.services.auth import get_manager_or_admin
+from app.services.product_assets import delete_files, product_asset_file_paths
 
 router = APIRouter(tags=["products"])
 
@@ -74,9 +75,11 @@ def list_page(
     request: Request,
     q: str | None = None,
     category: str | None = None,
+    error: str = "",
     db: Session = Depends(get_db),
 ):
-    products = _apply_filters(db, q, category).all()
+    pagination = paginate_query(_apply_filters(db, q, category), request)
+    products = pagination.items
     categories = sorted({p.category for p in db.query(Product).all() if p.category})
     return templates.TemplateResponse(
         request,
@@ -85,15 +88,22 @@ def list_page(
             request,
             "products",
             products=products,
+            pagination=pagination,
             categories=categories,
             q=q or "",
             category=category or "",
+            error=error,
         ),
     )
 
 
+def _quote_ref_count(db, product_id) -> int:
+    return (db.query(QuoteLineItem)
+            .filter(QuoteLineItem.product_id == product_id).count())
+
+
 @router.get("/products/new")
-def new_page(request: Request):
+def new_page(request: Request, _mgr=Depends(get_manager_or_admin)):
     return templates.TemplateResponse(
         request, "products/form.html", page_ctx(request, "products", product=None, error="")
     )
@@ -111,6 +121,7 @@ def create_page(
     currency: str = Form("USD"),
     notes: str = Form(""),
     db: Session = Depends(get_db),
+    _mgr=Depends(get_manager_or_admin),
 ):
     sku = sku.strip()
     if db.query(Product).filter(Product.sku == sku).first():
@@ -136,7 +147,8 @@ def create_page(
 
 
 @router.get("/products/{product_id}/edit")
-def edit_page(request: Request, product_id: int, db: Session = Depends(get_db)):
+def edit_page(request: Request, product_id: int, db: Session = Depends(get_db),
+              _mgr=Depends(get_manager_or_admin)):
     product = db.get(Product, product_id)
     if product is None:
         return RedirectResponse(url="/products", status_code=303)
@@ -149,6 +161,7 @@ def edit_page(request: Request, product_id: int, db: Session = Depends(get_db)):
 
 @router.post("/products/{product_id}/edit")
 def update_page(
+    request: Request,
     product_id: int,
     name: str = Form(...),
     sku: str = Form(...),
@@ -159,12 +172,23 @@ def update_page(
     currency: str = Form("USD"),
     notes: str = Form(""),
     db: Session = Depends(get_db),
+    _mgr=Depends(get_manager_or_admin),
 ):
     product = db.get(Product, product_id)
     if product is None:
         return RedirectResponse(url="/products", status_code=303)
+    sku = sku.strip()
+    dup = (db.query(Product)
+           .filter(Product.sku == sku, Product.id != product_id).first())
+    if dup is not None:
+        return templates.TemplateResponse(
+            request, "products/form.html",
+            page_ctx(request, "products", product=product,
+                     error=f"SKU {sku} 已存在"),
+            status_code=400,
+        )
     product.name = name.strip()
-    product.sku = sku.strip()
+    product.sku = sku
     product.category = category.strip()
     product.spec = spec.strip()
     product.unit = (unit or "pc").strip()[:20]
@@ -176,12 +200,22 @@ def update_page(
 
 
 @router.post("/products/{product_id}/delete")
-def delete_page(product_id: int, db: Session = Depends(get_db)):
+def delete_page(product_id: int, db: Session = Depends(get_db),
+                _mgr=Depends(get_manager_or_admin)):
+    from urllib.parse import quote as _uq
+
     product = db.get(Product, product_id)
     if product is not None:
-        delete_product_asset_files(product)
+        refs = _quote_ref_count(db, product_id)
+        if refs:
+            return RedirectResponse(
+                url="/products?error=" + _uq(
+                    f"产品「{product.name}」已被 {refs} 条报价明细引用，不能删除"),
+                status_code=303)
+        paths = product_asset_file_paths(product)
         db.delete(product)
         db.commit()
+        delete_files(paths)
     return RedirectResponse(url="/products", status_code=303)
 
 
@@ -205,7 +239,8 @@ def api_get(product_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/api/products", status_code=201)
-def api_create(payload: dict, db: Session = Depends(get_db)):
+def api_create(payload: dict, db: Session = Depends(get_db),
+               _mgr=Depends(get_manager_or_admin)):
     if not (payload.get("name") or "").strip():
         raise HTTPException(status_code=400, detail="name is required")
     if not (payload.get("sku") or "").strip():
@@ -230,10 +265,17 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
 
 
 @router.put("/api/products/{product_id}")
-def api_update(product_id: int, payload: dict, db: Session = Depends(get_db)):
+def api_update(product_id: int, payload: dict, db: Session = Depends(get_db),
+               _mgr=Depends(get_manager_or_admin)):
     product = db.get(Product, product_id)
     if product is None:
         raise HTTPException(status_code=404, detail="not found")
+    if "sku" in payload:
+        sku = (payload["sku"] or "").strip()
+        dup = (db.query(Product)
+               .filter(Product.sku == sku, Product.id != product_id).first())
+        if dup is not None:
+            raise HTTPException(status_code=400, detail=f"SKU {sku} 已存在")
     if "name" in payload:
         product.name = (payload["name"] or "").strip()
     if "sku" in payload:
@@ -256,11 +298,18 @@ def api_update(product_id: int, payload: dict, db: Session = Depends(get_db)):
 
 
 @router.delete("/api/products/{product_id}")
-def api_delete(product_id: int, db: Session = Depends(get_db)):
+def api_delete(product_id: int, db: Session = Depends(get_db),
+               _mgr=Depends(get_manager_or_admin)):
     product = db.get(Product, product_id)
     if product is None:
         raise HTTPException(status_code=404, detail="not found")
-    delete_product_asset_files(product)
+    refs = _quote_ref_count(db, product_id)
+    if refs:
+        raise HTTPException(
+            status_code=400,
+            detail=f"产品已被 {refs} 条报价明细引用，不能删除")
+    paths = product_asset_file_paths(product)
     db.delete(product)
     db.commit()
+    delete_files(paths)
     return {"deleted": product_id}

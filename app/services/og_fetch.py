@@ -10,8 +10,11 @@ around bot protection.
 """
 
 from html.parser import HTMLParser
+from urllib.parse import urljoin
 
 import httpx
+
+from app.services.security_guards import validate_public_http_url
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -71,29 +74,43 @@ def fetch_og(url: str) -> dict:
     Returns an empty dict on any failure (network error, timeout, non-HTML,
     blocked page). The caller treats that as "could not prefill".
     """
-    if not url or not url.lower().startswith(("http://", "https://")):
+    # SSRF guard: only public http/https targets, and every redirect
+    # hop is re-validated before it is followed (a public page must
+    # not be able to bounce us onto a private/loopback address).
+    try:
+        current = validate_public_http_url(url or "")
+    except ValueError:
         return {}
     try:
         with httpx.Client(
             headers={"User-Agent": USER_AGENT},
             timeout=TIMEOUT,
-            follow_redirects=True,
-            max_redirects=3,
+            follow_redirects=False,
         ) as client:
-            with client.stream("GET", url) as resp:
-                if resp.status_code >= 400:
-                    return {}
-                content_type = resp.headers.get("content-type", "")
-                if "text/html" not in content_type and "text/" not in content_type:
-                    return {}
-                chunks = []
-                size = 0
-                for chunk in resp.iter_bytes(8192):
-                    size += len(chunk)
-                    chunks.append(chunk)
-                    if size >= MAX_BYTES:
-                        break
-                html = b"".join(chunks).decode("utf-8", errors="ignore")
+            for _hop in range(4):
+                with client.stream("GET", current) as resp:
+                    if resp.status_code in (301, 302, 303, 307, 308):
+                        location = resp.headers.get("location", "")
+                        if not location:
+                            return {}
+                        current = validate_public_http_url(
+                            urljoin(current, location)
+                        )
+                        continue
+                    if resp.status_code >= 400:
+                        return {}
+                    content_type = resp.headers.get("content-type", "")
+                    if "text/html" not in content_type and "text/" not in content_type:
+                        return {}
+                    chunks = []
+                    size = 0
+                    for chunk in resp.iter_bytes(8192):
+                        size += len(chunk)
+                        chunks.append(chunk)
+                        if size >= MAX_BYTES:
+                            break
+                    html = b"".join(chunks).decode("utf-8", errors="ignore")
+                    return parse_og_html(html)
+            return {}
     except Exception:
         return {}
-    return parse_og_html(html)

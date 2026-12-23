@@ -152,19 +152,41 @@ def window_status(
 
 # ---- Conversations ----
 
-def get_or_create_conversation(
-    db: Session, account_id: int, psid: str
-) -> MessengerConversation:
-    """The management row for (account, psid), created on first use.
-    Commits when it creates the row (same pattern as WhatsApp)."""
-    row = (
+def find_conversation(db: Session, account_id: int, psid: str):
+    """Existing row regardless of ownership filtering (see WhatsApp
+    find_conversation: avoids unique-constraint crashes when the row
+    is assigned to another salesperson)."""
+    return (
         db.query(MessengerConversation)
+        .execution_options(skip_ownership_filter=True)
         .filter(
             MessengerConversation.account_id == account_id,
             MessengerConversation.psid == psid,
         )
         .first()
     )
+
+
+def conversation_visible_to(db: Session, account_id: int, psid: str, user) -> bool:
+    """Sales/readonly only see own + unassigned conversations."""
+    if user is None or not getattr(user, "sees_own_only", False):
+        return True
+    row = find_conversation(db, account_id, psid)
+    if row is None:
+        return True
+    return row.assigned_user_id is None or row.assigned_user_id == user.id
+
+
+def get_or_create_conversation(
+    db: Session, account_id: int, psid: str
+) -> MessengerConversation:
+    """The management row for (account, psid), created on first use.
+    Commits when it creates the row (same pattern as WhatsApp). The
+    lookup bypasses ownership filtering; user-facing callers check
+    conversation_visible_to() first."""
+    from sqlalchemy.exc import IntegrityError
+
+    row = find_conversation(db, account_id, psid)
     if row is None:
         acct = db.get(MessengerAccount, account_id)
         row = MessengerConversation(
@@ -172,7 +194,14 @@ def get_or_create_conversation(
             site_id=getattr(acct, "site_id", 1) or 1,
         )
         db.add(row)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            row = find_conversation(db, account_id, psid)
+            if row is None:
+                raise
+            return row
         db.refresh(row)
     return row
 

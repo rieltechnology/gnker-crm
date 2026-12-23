@@ -11,7 +11,8 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Company, Opportunity, Task
+from app.models import Company, Opportunity, Task, User
+from app.services.auth import get_current_user
 from app.models.task import TaskStatus
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_query, parse_date, parse_int
@@ -28,6 +29,7 @@ def _serialize(t: Task) -> dict:
         "related_type": t.related_type,
         "related_id": t.related_id,
         "owner": t.owner,
+        "owner_user_id": t.owner_user_id,
         "notes": t.notes,
         "overdue": bool(
             t.status == TaskStatus.OPEN
@@ -59,6 +61,31 @@ def _related_label(db: Session, t: Task) -> str:
         company = db.get(Company, t.related_id)
         return f"公司：{company.name}" if company else "公司（已删除）"
     return "—"
+
+
+def _staff(db):
+    return (db.query(User).filter(User.is_active == True)  # noqa: E712
+            .order_by(User.id).all())
+
+
+def _resolve_owner(db, owner_user_id_raw, fallback_id):
+    """(owner_user_id, owner_text) from a submitted staff id.
+
+    Blank/invalid staff id falls back to fallback_id (creator on
+    create, current owner on edit when field absent is handled by
+    caller). Owner text mirrors the staff display name for legacy
+    displays that still read Task.owner.
+    """
+    uid = parse_int(owner_user_id_raw)
+    if uid:
+        user = db.get(User, uid)
+        if user is not None and user.is_active:
+            return user.id, (user.display_name or user.email)
+    if fallback_id:
+        user = db.get(User, fallback_id)
+        if user is not None:
+            return user.id, (user.display_name or user.email)
+    return None, ""
 
 
 # ---- Pages ----
@@ -115,6 +142,9 @@ def new_page(
             companies=companies,
             preselect_type=related_type or "",
             preselect_id=related_id or "",
+            staff=_staff(db),
+            current_user_id=getattr(request.state, "user", None).id
+            if getattr(request.state, "user", None) else "",
         ),
     )
 
@@ -126,15 +156,19 @@ def create_page(
     related_type: str = Form(""),
     related_id: str = Form(""),
     owner: str = Form(""),
+    owner_user_id: str = Form(""),
     notes: str = Form(""),
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
+    uid, owner_text = _resolve_owner(db, owner_user_id, current_user.id)
     task = Task(
         title=title.strip(),
         due_date=parse_date(due_date),
         related_type=related_type.strip(),
         related_id=parse_int(related_id),
-        owner=owner.strip(),
+        owner=owner_text or owner.strip(),
+        owner_user_id=uid,
         notes=notes.strip(),
     )
     db.add(task)
@@ -160,6 +194,9 @@ def edit_page(request: Request, task_id: int, db: Session = Depends(get_db)):
             companies=companies,
             preselect_type=task.related_type,
             preselect_id=task.related_id or "",
+            staff=_staff(db),
+            current_user_id=getattr(request.state, "user", None).id
+            if getattr(request.state, "user", None) else "",
         ),
     )
 
@@ -172,6 +209,7 @@ def update_page(
     related_type: str = Form(""),
     related_id: str = Form(""),
     owner: str = Form(""),
+    owner_user_id: str | None = Form(None),
     notes: str = Form(""),
     db: Session = Depends(get_db),
 ):
@@ -182,7 +220,16 @@ def update_page(
     task.due_date = parse_date(due_date)
     task.related_type = related_type.strip()
     task.related_id = parse_int(related_id)
-    task.owner = owner.strip()
+    if owner_user_id is not None:
+        if owner_user_id.strip() == "":
+            task.owner_user_id = None
+            task.owner = owner.strip()
+        else:
+            uid, owner_text = _resolve_owner(db, owner_user_id, task.owner_user_id)
+            task.owner_user_id = uid
+            task.owner = owner_text or owner.strip()
+    elif owner.strip():
+        task.owner = owner.strip()
     task.notes = notes.strip()
     db.commit()
     return RedirectResponse(url="/tasks", status_code=303)
@@ -228,15 +275,19 @@ def api_get(task_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/api/tasks", status_code=201)
-def api_create(payload: dict, db: Session = Depends(get_db)):
+def api_create(payload: dict, db: Session = Depends(get_db),
+               current_user=Depends(get_current_user)):
     if not (payload.get("title") or "").strip():
         raise HTTPException(status_code=400, detail="title is required")
+    uid, owner_text = _resolve_owner(
+        db, payload.get("owner_user_id"), current_user.id)
     task = Task(
         title=payload["title"].strip(),
         due_date=parse_date(payload.get("due_date")),
         related_type=(payload.get("related_type") or "").strip(),
         related_id=parse_int(payload.get("related_id")),
-        owner=(payload.get("owner") or "").strip(),
+        owner=owner_text or (payload.get("owner") or "").strip(),
+        owner_user_id=uid,
         notes=(payload.get("notes") or "").strip(),
     )
     db.add(task)
@@ -263,7 +314,16 @@ def api_update(task_id: int, payload: dict, db: Session = Depends(get_db)):
         task.related_type = (payload["related_type"] or "").strip()
     if "related_id" in payload:
         task.related_id = parse_int(payload.get("related_id"))
-    if "owner" in payload:
+    if "owner_user_id" in payload:
+        if payload.get("owner_user_id") in (None, ""):
+            task.owner_user_id = None
+        else:
+            uid, owner_text = _resolve_owner(
+                db, payload.get("owner_user_id"), task.owner_user_id)
+            task.owner_user_id = uid
+            if owner_text:
+                task.owner = owner_text
+    if "owner" in payload and "owner_user_id" not in payload:
         task.owner = (payload["owner"] or "").strip()
     if "notes" in payload:
         task.notes = (payload["notes"] or "").strip()

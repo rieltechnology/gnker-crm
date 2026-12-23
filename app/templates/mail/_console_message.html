@@ -34,8 +34,8 @@
 </p>
 {% endif %}
 <div class="console-thread mail-body-scroll" id="mail-original">
-  {% if message.body_html %}
-  <div class="mail-body-html">{{ message.body_html | safe }}</div>
+  {% if body_html_safe %}
+  <div class="mail-body-html">{{ body_html_safe | safe }}</div>
   {% elif message.body_text %}
   <pre class="mail-body-text">{{ message.body_text }}</pre>
   {% else %}

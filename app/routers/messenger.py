@@ -37,6 +37,7 @@ from app.services.auth import get_admin_user, get_current_user
 from app.services.messenger_sync import (
     WAITING_ALERT_HOURS,
     WindowClosedError,
+    conversation_visible_to,
     ensure_verify_token,
     get_or_create_conversation,
     get_verify_token,
@@ -53,6 +54,10 @@ from app.services.messenger_sync import (
 from app.services.whatsapp_sync import resolve_app_secret
 
 router = APIRouter(tags=["messenger"])
+
+
+def _not_visible():
+    return PlainTextResponse("会话不存在或无权查看", status_code=404)
 
 
 # ---- Webhook (public) ----
@@ -202,12 +207,14 @@ def _detail_context(
         .order_by(
             func.coalesce(
                 MessengerMessage.sent_at, MessengerMessage.created_at
-            ),
-            MessengerMessage.id,
+            ).desc(),
+            MessengerMessage.id.desc(),
         )
         .limit(100)
         .all()
     )
+    # Latest 100, shown oldest -> newest.
+    messages.reverse()
     person = (
         db.get(Person, conversation.person_id)
         if conversation.person_id
@@ -332,6 +339,8 @@ def chat_detail_page(
     account = db.get(MessengerAccount, account_id)
     if account is None:
         return RedirectResponse(url="/messenger", status_code=303)
+    if not conversation_visible_to(db, account.id, psid, user):
+        return _not_visible()
     # Opening a conversation marks it read (counter + flags).
     mark_conversation_read(db, account.id, psid)
     return templates.TemplateResponse(
@@ -353,6 +362,8 @@ def send_message(
     account = db.get(MessengerAccount, account_id)
     if account is None:
         return RedirectResponse(url="/messenger", status_code=303)
+    if not conversation_visible_to(db, account.id, psid, user):
+        return _not_visible()
 
     def _error(message: str):
         return templates.TemplateResponse(
@@ -374,10 +385,12 @@ def send_message(
 # ---- Conversation management (assign / status / note / link) ----
 
 def _management_conversation(
-    db: Session, account_id: int, psid: str
+    db: Session, account_id: int, psid: str, user=None
 ):
     account = db.get(MessengerAccount, account_id)
     if account is None:
+        return None
+    if not conversation_visible_to(db, account.id, psid, user):
         return None
     return get_or_create_conversation(db, account.id, psid)
 
@@ -390,9 +403,9 @@ def assign_conversation(
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    conversation = _management_conversation(db, account_id, psid)
+    conversation = _management_conversation(db, account_id, psid, user)
     if conversation is None:
-        return PlainTextResponse("主页不存在", status_code=404)
+        return PlainTextResponse("会话不存在或无权查看", status_code=404)
     raw = (assigned_user_id or "").strip()
     if raw in ("", "0"):
         conversation.assigned_user_id = None
@@ -421,9 +434,9 @@ def set_conversation_status(
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    conversation = _management_conversation(db, account_id, psid)
+    conversation = _management_conversation(db, account_id, psid, user)
     if conversation is None:
-        return PlainTextResponse("主页不存在", status_code=404)
+        return PlainTextResponse("会话不存在或无权查看", status_code=404)
     if status not in CONVERSATION_STATUSES:
         return PlainTextResponse("状态无效", status_code=400)
     conversation.status = status
@@ -443,9 +456,9 @@ def save_conversation_note(
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    conversation = _management_conversation(db, account_id, psid)
+    conversation = _management_conversation(db, account_id, psid, user)
     if conversation is None:
-        return PlainTextResponse("主页不存在", status_code=404)
+        return PlainTextResponse("会话不存在或无权查看", status_code=404)
     conversation.internal_note = internal_note or ""
     conversation.updated_at = datetime.utcnow()
     db.add(conversation)
@@ -463,9 +476,9 @@ def link_conversation(
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    conversation = _management_conversation(db, account_id, psid)
+    conversation = _management_conversation(db, account_id, psid, user)
     if conversation is None:
-        return PlainTextResponse("主页不存在", status_code=404)
+        return PlainTextResponse("会话不存在或无权查看", status_code=404)
     person = db.get(Person, person_id)
     if person is not None:
         conversation.person_id = person.id

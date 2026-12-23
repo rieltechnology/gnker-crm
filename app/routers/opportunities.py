@@ -15,8 +15,9 @@ from app.rendering import templates
 from app.services.pipeline import (
     create_quote_for_opportunity,
     create_sample_for_opportunity,
-    ensure_stuck_followup_tasks,
 )
+from app.services.auth import get_current_user
+from app.services.permissions import log_audit
 from app.routers.common import (
     page_ctx,
     paginate_query,
@@ -46,15 +47,27 @@ def _serialize(o: Opportunity) -> dict:
             o.expected_close_date.isoformat() if o.expected_close_date else None
         ),
         "notes": o.notes,
+        "owner_user_id": o.owner_user_id,
         "created_at": o.created_at.isoformat() if o.created_at else None,
     }
 
 
+def _validate(amount, probability) -> str:
+    """Server-side amount/probability guard; '' when valid."""
+    if amount is not None and amount < 0:
+        return "商机金额不能为负数"
+    if probability is not None and not (0 <= probability <= 100):
+        return "成交概率必须在 0–100 之间"
+    return ""
+
+
 def _apply_filters(db: Session, q: str | None, stage: str | None, company_id: int | None):
-    query = db.query(Opportunity)
+    query = db.query(Opportunity).filter(Opportunity.deleted_at.is_(None))
     if q:
         like = f"%{q}%"
-        query = query.filter(Opportunity.title.ilike(like))
+        query = query.join(Company, Opportunity.company_id == Company.id).filter(
+            Opportunity.title.ilike(like) | Company.name.ilike(like)
+        )
     if stage:
         try:
             query = query.filter(Opportunity.stage == OpportunityStage(stage))
@@ -99,12 +112,15 @@ def list_page(
 
 @router.get("/opportunities/board")
 def board_page(request: Request, db: Session = Depends(get_db)):
-    # Stuck deals become follow-up tasks (idempotent; see pipeline.py).
-    try:
-        ensure_stuck_followup_tasks(db)
-    except Exception:
-        db.rollback()
-    opportunities = db.query(Opportunity).order_by(Opportunity.id.desc()).all()
+    # Read-only: stuck-task upkeep runs from the dashboard (manager/
+    # admin) and the daily workflow, never from a board GET — a
+    # sales/readonly view must not write or retire others' tasks.
+    opportunities = (
+        db.query(Opportunity)
+        .filter(Opportunity.deleted_at.is_(None))
+        .order_by(Opportunity.id.desc())
+        .all()
+    )
     companies = db.query(Company).order_by(Company.name.asc()).all()
     company_map = {c.id: c.name for c in companies}
     columns = {stage: [] for stage in STAGES}
@@ -143,12 +159,14 @@ def new_page(
             stages=STAGES,
             sources=OPPORTUNITY_SOURCES,
             preselect_company=company_id or "",
+            error="",
         ),
     )
 
 
 @router.post("/opportunities/new")
 def create_page(
+    request: Request,
     company_id: int = Form(...),
     title: str = Form(...),
     person_id: str = Form(""),
@@ -160,11 +178,26 @@ def create_page(
     source: str = Form(""),
     notes: str = Form(""),
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
     try:
         stage_value = OpportunityStage(stage)
     except ValueError:
         stage_value = OpportunityStage.INQUIRY
+    prob = parse_int(probability, 0)
+    prob = 0 if prob is None else prob
+    err = _validate(parse_decimal(amount), prob)
+    if err:
+        companies = db.query(Company).order_by(Company.name.asc()).all()
+        people = db.query(Person).order_by(Person.name.asc()).all()
+        return templates.TemplateResponse(
+            request, "opportunities/form.html",
+            page_ctx(request, "opportunities", opportunity=None,
+                     companies=companies, people=people, stages=STAGES,
+                     sources=OPPORTUNITY_SOURCES,
+                     preselect_company=company_id, error=err),
+            status_code=400,
+        )
     opp = Opportunity(
         company_id=company_id,
         person_id=parse_int(person_id),
@@ -172,10 +205,11 @@ def create_page(
         stage=stage_value,
         amount=parse_decimal(amount),
         currency=(currency or "USD").strip().upper()[:3],
-        probability=parse_int(probability, 0) or 0,
+        probability=prob,
         expected_close_date=parse_date(expected_close_date),
         source=source.strip()[:50],
         notes=notes.strip(),
+        owner_user_id=current_user.id,
     )
     db.add(opp)
     db.commit()
@@ -185,7 +219,7 @@ def create_page(
 @router.get("/opportunities/{opp_id}")
 def detail_page(request: Request, opp_id: int, db: Session = Depends(get_db)):
     opp = db.get(Opportunity, opp_id)
-    if opp is None:
+    if opp is None or opp.deleted_at:
         return RedirectResponse(url="/opportunities", status_code=303)
     company = db.get(Company, opp.company_id)
     person = db.get(Person, opp.person_id) if opp.person_id else None
@@ -213,7 +247,7 @@ def detail_page(request: Request, opp_id: int, db: Session = Depends(get_db)):
 @router.get("/opportunities/{opp_id}/edit")
 def edit_page(request: Request, opp_id: int, db: Session = Depends(get_db)):
     opp = db.get(Opportunity, opp_id)
-    if opp is None:
+    if opp is None or opp.deleted_at:
         return RedirectResponse(url="/opportunities", status_code=303)
     companies = db.query(Company).order_by(Company.name.asc()).all()
     people = db.query(Person).order_by(Person.name.asc()).all()
@@ -229,12 +263,14 @@ def edit_page(request: Request, opp_id: int, db: Session = Depends(get_db)):
             stages=STAGES,
             sources=OPPORTUNITY_SOURCES,
             preselect_company=opp.company_id,
+            error="",
         ),
     )
 
 
 @router.post("/opportunities/{opp_id}/edit")
 def update_page(
+    request: Request,
     opp_id: int,
     company_id: int = Form(...),
     title: str = Form(...),
@@ -249,19 +285,33 @@ def update_page(
     db: Session = Depends(get_db),
 ):
     opp = db.get(Opportunity, opp_id)
-    if opp is None:
+    if opp is None or opp.deleted_at:
         return RedirectResponse(url="/opportunities", status_code=303)
     try:
         stage_value = OpportunityStage(stage)
     except ValueError:
         stage_value = opp.stage
+    prob = parse_int(probability, 0)
+    prob = 0 if prob is None else prob
+    err = _validate(parse_decimal(amount), prob)
+    if err:
+        companies = db.query(Company).order_by(Company.name.asc()).all()
+        people = db.query(Person).order_by(Person.name.asc()).all()
+        return templates.TemplateResponse(
+            request, "opportunities/form.html",
+            page_ctx(request, "opportunities", opportunity=opp,
+                     companies=companies, people=people, stages=STAGES,
+                     sources=OPPORTUNITY_SOURCES,
+                     preselect_company=opp.company_id, error=err),
+            status_code=400,
+        )
     opp.company_id = company_id
     opp.person_id = parse_int(person_id)
     opp.title = title.strip()
     opp.stage = stage_value
     opp.amount = parse_decimal(amount)
     opp.currency = (currency or "USD").strip().upper()[:3]
-    opp.probability = parse_int(probability, 0) or 0
+    opp.probability = prob
     opp.expected_close_date = parse_date(expected_close_date)
     opp.source = source.strip()[:50]
     opp.notes = notes.strip()
@@ -270,11 +320,15 @@ def update_page(
 
 
 @router.post("/opportunities/{opp_id}/delete")
-def delete_page(opp_id: int, db: Session = Depends(get_db)):
+def delete_page(opp_id: int, db: Session = Depends(get_db),
+                current_user=Depends(get_current_user)):
+    from datetime import datetime
+
     opp = db.get(Opportunity, opp_id)
-    if opp is not None:
-        db.delete(opp)
+    if opp is not None and not opp.deleted_at:
+        opp.deleted_at = datetime.utcnow()
         db.commit()
+        log_audit(db, current_user, "delete", "opportunity", opp.id, opp.title)
     return RedirectResponse(url="/opportunities", status_code=303)
 
 
@@ -305,26 +359,28 @@ def move_stage_page(
 
 
 @router.post("/opportunities/{opp_id}/quote")
-def one_click_quote_page(opp_id: int, db: Session = Depends(get_db)):
+def one_click_quote_page(opp_id: int, db: Session = Depends(get_db),
+                         current_user=Depends(get_current_user)):
     """一键生成报价：create a quote prefilled from the opportunity,
     advance the stage to 报价已发 when still before it, and land on
     the quote edit page to fill in lines and prices."""
     opp = db.get(Opportunity, opp_id)
     if opp is None:
         return RedirectResponse(url="/opportunities", status_code=303)
-    quote = create_quote_for_opportunity(db, opp)
+    quote = create_quote_for_opportunity(db, opp, creator_id=current_user.id)
     return RedirectResponse(url=f"/quotes/{quote.id}/edit", status_code=303)
 
 
 @router.post("/opportunities/{opp_id}/sample")
-def one_click_sample_page(opp_id: int, db: Session = Depends(get_db)):
+def one_click_sample_page(opp_id: int, db: Session = Depends(get_db),
+                          current_user=Depends(get_current_user)):
     """一键生成样品：create a sample linked to the opportunity,
     advance the stage to 样品已发 when still before it, and land on
     the sample edit page to fill in product and tracking."""
     opp = db.get(Opportunity, opp_id)
     if opp is None:
         return RedirectResponse(url="/opportunities", status_code=303)
-    sample = create_sample_for_opportunity(db, opp)
+    sample = create_sample_for_opportunity(db, opp, creator_id=current_user.id)
     return RedirectResponse(url=f"/samples/{sample.id}/edit", status_code=303)
 
 
@@ -343,13 +399,14 @@ def api_list(
 @router.get("/api/opportunities/{opp_id}")
 def api_get(opp_id: int, db: Session = Depends(get_db)):
     opp = db.get(Opportunity, opp_id)
-    if opp is None:
+    if opp is None or opp.deleted_at:
         raise HTTPException(status_code=404, detail="not found")
     return _serialize(opp)
 
 
 @router.post("/api/opportunities", status_code=201)
-def api_create(payload: dict, db: Session = Depends(get_db)):
+def api_create(payload: dict, db: Session = Depends(get_db),
+               current_user=Depends(get_current_user)):
     if not (payload.get("title") or "").strip():
         raise HTTPException(status_code=400, detail="title is required")
     if not parse_int(payload.get("company_id")):
@@ -360,6 +417,11 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
             stage_value = OpportunityStage(payload["stage"])
         except ValueError:
             pass
+    prob = parse_int(payload.get("probability"), 0)
+    prob = 0 if prob is None else prob
+    err = _validate(parse_decimal(payload.get("amount")), prob)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
     opp = Opportunity(
         company_id=int(payload["company_id"]),
         person_id=parse_int(payload.get("person_id")),
@@ -367,10 +429,11 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
         stage=stage_value,
         amount=parse_decimal(payload.get("amount")),
         currency=(payload.get("currency") or "USD").strip().upper()[:3],
-        probability=parse_int(payload.get("probability"), 0) or 0,
+        probability=prob,
         expected_close_date=parse_date(payload.get("expected_close_date")),
         source=(payload.get("source") or "").strip()[:50],
         notes=(payload.get("notes") or "").strip(),
+        owner_user_id=current_user.id,
     )
     db.add(opp)
     db.commit()
@@ -381,8 +444,16 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
 @router.put("/api/opportunities/{opp_id}")
 def api_update(opp_id: int, payload: dict, db: Session = Depends(get_db)):
     opp = db.get(Opportunity, opp_id)
-    if opp is None:
+    if opp is None or opp.deleted_at:
         raise HTTPException(status_code=404, detail="not found")
+    if "amount" in payload or "probability" in payload:
+        prob = parse_int(payload.get("probability"), opp.probability)
+        prob = opp.probability if prob is None else prob
+        amt = (parse_decimal(payload.get("amount"))
+               if "amount" in payload else opp.amount)
+        err = _validate(amt, prob)
+        if err:
+            raise HTTPException(status_code=400, detail=err)
     if "company_id" in payload and parse_int(payload.get("company_id")):
         opp.company_id = int(payload["company_id"])
     if "person_id" in payload:
@@ -399,7 +470,8 @@ def api_update(opp_id: int, payload: dict, db: Session = Depends(get_db)):
     if "currency" in payload:
         opp.currency = (payload["currency"] or "USD").strip().upper()[:3]
     if "probability" in payload:
-        opp.probability = parse_int(payload.get("probability"), 0) or 0
+        prob = parse_int(payload.get("probability"), 0)
+        opp.probability = 0 if prob is None else prob
     if "expected_close_date" in payload:
         opp.expected_close_date = parse_date(payload.get("expected_close_date"))
     if "source" in payload:
@@ -411,10 +483,14 @@ def api_update(opp_id: int, payload: dict, db: Session = Depends(get_db)):
 
 
 @router.delete("/api/opportunities/{opp_id}")
-def api_delete(opp_id: int, db: Session = Depends(get_db)):
+def api_delete(opp_id: int, db: Session = Depends(get_db),
+               current_user=Depends(get_current_user)):
+    from datetime import datetime
+
     opp = db.get(Opportunity, opp_id)
-    if opp is None:
+    if opp is None or opp.deleted_at:
         raise HTTPException(status_code=404, detail="not found")
-    db.delete(opp)
+    opp.deleted_at = datetime.utcnow()
     db.commit()
+    log_audit(db, current_user, "delete", "opportunity", opp.id, opp.title)
     return {"deleted": opp_id}

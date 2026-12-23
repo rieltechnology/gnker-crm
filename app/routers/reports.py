@@ -96,8 +96,12 @@ def _funnel_data(db: Session) -> dict:
     for quote in (
         db.query(Quote)
         .filter(Quote.valid_until.isnot(None))
+        # Lower bound too: long-expired quotes are not "expiring soon",
+        # and cap the list so the page cannot grow unbounded.
+        .filter(Quote.valid_until >= date.today())
         .filter(Quote.valid_until <= horizon)
         .order_by(Quote.valid_until.asc())
+        .limit(50)
         .all()
     ):
         expiring.append(
@@ -150,7 +154,7 @@ def _funnel_data(db: Session) -> dict:
     }
 
 
-def _extra_reports(db, start, end):
+def _extra_reports(db, start, end, current_user=None):
     """Staff workload + first-response trend within [start, end]."""
     from datetime import datetime as _dt, time as _time
 
@@ -162,7 +166,11 @@ def _extra_reports(db, start, end):
     start_dt = _dt.combine(start, _time.min)
     end_dt = _dt.combine(end, _time.max)
     staff = []
-    for user in db.query(User).filter(User.is_active == True).all():  # noqa: E712
+    staff_users = db.query(User).filter(User.is_active == True).all()  # noqa: E712
+    if current_user is not None and getattr(current_user, "sees_own_only", False):
+        # Sales/readonly see only their own row, never colleagues'.
+        staff_users = [u for u in staff_users if u.id == current_user.id]
+    for user in staff_users:
         opps = (db.query(Opportunity)
                 .filter(Opportunity.owner_user_id == user.id,
                         Opportunity.created_at >= start_dt,
@@ -173,7 +181,8 @@ def _extra_reports(db, start, end):
                               Task.status == TaskStatus.DONE).count())
         staff.append({"name": user.display_name or user.email,
                       "role": user.role_label, "opps": len(opps),
-                      "won": len(won), "tasks_done": tasks_done})
+                      "won": len(won), "tasks_done": tasks_done,
+                      "tasks_done_cumulative": True})
     # WhatsApp first-response minutes per week (honest zeros).
     weeks = []
     cursor = start
@@ -225,7 +234,10 @@ def reports_page(request: Request, start: str = "", end: str = "",
         request,
         "reports.html",
         page_ctx(request, "reports", funnel=_funnel_data(db),
-                 extra=_extra_reports(db, start_d, end_d)),
+                 extra=_extra_reports(
+                     db, start_d, end_d,
+                     current_user=getattr(request.state, "user", None),
+                 )),
     )
 
 

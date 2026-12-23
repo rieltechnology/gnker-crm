@@ -23,11 +23,14 @@ from app.models import (
 )
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_query, parse_date
+from app.services.auth import get_current_user
 from app.services.documents import (
     create_proforma_invoice,
     create_sales_contract,
     proforma_invoice_pdf,
+    quote_documents,
     sales_contract_pdf,
+    validate_quote_for_document,
 )
 
 router = APIRouter(tags=["documents"])
@@ -202,12 +205,31 @@ def contract_pdf_page(contract_id: int, db: Session = Depends(get_db)):
 # ---- Generation from a quote ----
 
 
+def _back_to_quote(quote_id, message):
+    from urllib.parse import quote as _uq
+
+    return RedirectResponse(
+        url=f"/quotes/{quote_id}?error={_uq(message)}", status_code=303)
+
+
 @router.post("/quotes/{quote_id}/generate-pi")
-def generate_pi_page(quote_id: int, db: Session = Depends(get_db)):
+def generate_pi_page(quote_id: int, confirm_duplicate: str = Form(""),
+                     db: Session = Depends(get_db),
+                     current_user=Depends(get_current_user)):
     quote = db.get(Quote, quote_id)
     if quote is None:
         return RedirectResponse(url="/quotes", status_code=303)
-    pi = create_proforma_invoice(db, quote, settings)
+    errors = validate_quote_for_document(db, quote)
+    if errors:
+        return _back_to_quote(quote_id, "；".join(errors))
+    existing = quote_documents(db, quote_id)["proforma_invoices"]
+    if existing and confirm_duplicate not in ("1", "on", "true", "yes"):
+        return _back_to_quote(
+            quote_id,
+            f"该报价已有形式发票 {existing[0].pi_number}，"
+            "如需再生成一张请勾选确认后重试")
+    pi = create_proforma_invoice(db, quote, settings,
+                                 creator_id=current_user.id)
     return RedirectResponse(url=f"/sales-docs/pi/{pi.id}", status_code=303)
 
 
@@ -215,16 +237,28 @@ def generate_pi_page(quote_id: int, db: Session = Depends(get_db)):
 def generate_contract_page(
     quote_id: int,
     sign_date: str = Form(""),
+    confirm_duplicate: str = Form(""),
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
     quote = db.get(Quote, quote_id)
     if quote is None:
         return RedirectResponse(url="/quotes", status_code=303)
+    errors = validate_quote_for_document(db, quote)
+    if errors:
+        return _back_to_quote(quote_id, "；".join(errors))
+    existing = quote_documents(db, quote_id)["sales_contracts"]
+    if existing and confirm_duplicate not in ("1", "on", "true", "yes"):
+        return _back_to_quote(
+            quote_id,
+            f"该报价已有销售合同 {existing[0].contract_number}，"
+            "如需再生成一份请勾选确认后重试")
     # Signing date defaults to today (auto-generated); the form lets
     # the user change it when the actual signing day differs.
     parsed = parse_date(sign_date)
     contract = create_sales_contract(
-        db, quote, settings, sign_date=parsed or date.today()
+        db, quote, settings, sign_date=parsed or date.today(),
+        creator_id=current_user.id,
     )
     return RedirectResponse(
         url=f"/sales-docs/contracts/{contract.id}", status_code=303

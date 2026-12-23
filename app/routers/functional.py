@@ -27,7 +27,9 @@ from app.models.functional import (
 from app.rendering import templates
 from app.routers.common import page_ctx
 from app.services.auth import get_admin_user, get_current_user
-from app.services.functional import apply_undo, make_undo, notify, scan_notifications
+from app.services.functional import (
+    apply_undo, kind_label, make_undo, notify, scan_notifications,
+)
 from app.services.permissions import log_audit, owner_visible
 
 router = APIRouter(tags=["functional"])
@@ -162,9 +164,13 @@ def notifications_api(request: Request, db: Session = Depends(get_db),
                       Notification.is_read == False)  # noqa: E712
               .count())
     return {"unread": unread, "items": [
-        {"id": n.id, "kind": n.kind, "title": n.title, "body": n.body,
+        {"id": n.id, "kind": kind_label(n.kind), "kind_key": n.kind,
+         "kind_label": kind_label(n.kind),
+         "title": n.title, "body": n.body,
          "url": n.url, "is_read": n.is_read,
-         "created_at": n.created_at.strftime("%m-%d %H:%M") if n.created_at else ""}
+         # Stored naive UTC; display Asia/Shanghai.
+         "created_at": (n.created_at + timedelta(hours=8)).strftime("%m-%d %H:%M")
+         if n.created_at else ""}
         for n in rows]}
 
 
@@ -188,6 +194,8 @@ def notifications_page(request: Request, db: Session = Depends(get_db),
     scan_notifications(db, user)
     rows = (db.query(Notification).filter(Notification.user_id == user.id)
             .order_by(Notification.id.desc()).limit(100).all())
+    for row in rows:
+        row.kind_label = kind_label(row.kind)
     return templates.TemplateResponse(
         request, "functional/notifications.html",
         page_ctx(request, "notifications", notifications=rows))

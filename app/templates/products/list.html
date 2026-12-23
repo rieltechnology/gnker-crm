@@ -4,6 +4,7 @@
 {% block page_title %}产品库{% endblock %}
 
 {% block content %}
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
 <section class="card">
   <form class="toolbar" method="get" action="/products">
     <input type="text" name="q" value="{{ q }}" placeholder="搜索名称 / SKU…">
@@ -40,5 +41,6 @@
   {% else %}
   <p class="empty">还没有产品。点右上角“新建产品”录入第一件可报价的产品。</p>
   {% endif %}
+  {% include "_pagination.html" %}
 </section>
 {% endblock %}

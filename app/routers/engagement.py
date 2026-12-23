@@ -2,7 +2,7 @@
 
 import json
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -126,6 +126,10 @@ def segments_delete(
 ):
     segment = db.get(Segment, segment_id)
     if segment is not None:
+        # Only the creator (or a manager/admin) may delete a segment;
+        # legacy rows without a creator are manager-only.
+        if not user.is_manager_or_admin and segment.created_by != user.id:
+            raise HTTPException(status_code=403, detail="只能删除自己创建的分群")
         db.delete(segment)
         db.commit()
     return RedirectResponse(url="/segments", status_code=303)

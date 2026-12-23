@@ -58,6 +58,7 @@ from app.services.whatsapp_sync import (
     WAITING_ALERT_HOURS,
     access_token,
     app_secret_source,
+    conversation_visible_to,
     download_media_for_message,
     get_app_id,
     get_credentials,
@@ -81,6 +82,10 @@ router = APIRouter(tags=["whatsapp"])
 # 180 number is the Cloud API number; the chat continues on the 188
 # phone, so the customer is told the number is changing.
 HANDOFF_TEXT = "您好，我是 GNKER，换这个号码继续跟您聊。"
+
+
+def _not_visible():
+    return PlainTextResponse("会话不存在或无权查看", status_code=404)
 
 
 # ---- Webhook (public) ----
@@ -184,12 +189,14 @@ def _detail_context(
         .order_by(
             func.coalesce(
                 WhatsappMessage.received_at, WhatsappMessage.created_at
-            ),
-            WhatsappMessage.id,
+            ).desc(),
+            WhatsappMessage.id.desc(),
         )
         .limit(100)
         .all()
     )
+    # Latest 100, shown oldest -> newest.
+    messages.reverse()
     person = None
     company = None
     for msg in reversed(messages):
@@ -1017,6 +1024,8 @@ def new_conversation(
         .first()
     )
     if existing is not None:
+        if not conversation_visible_to(db, account.id, wa_id, user):
+            return _not_visible()
         return RedirectResponse(
             url=f"/whatsapp/{account.id}/{wa_id}?existing=1", status_code=303
         )
@@ -1042,6 +1051,8 @@ def chat_detail_page(
     account = db.get(WhatsappAccount, account_id)
     if account is None:
         return RedirectResponse(url="/whatsapp", status_code=303)
+    if not conversation_visible_to(db, account.id, wa_id, user):
+        return _not_visible()
     # Opening a conversation marks its incoming messages read.
     unread = (
         db.query(WhatsappMessage)
@@ -1090,6 +1101,8 @@ def send_message(
     account = db.get(WhatsappAccount, account_id)
     if account is None:
         return RedirectResponse(url="/whatsapp", status_code=303)
+    if not conversation_visible_to(db, account.id, wa_id, user):
+        return _not_visible()
     url = f"/whatsapp/{account.id}/{wa_id}"
 
     def _error(message: str):
@@ -1243,6 +1256,8 @@ def handoff_to_phone(
     account = db.get(WhatsappAccount, account_id)
     if account is None or not wa_id.isdigit():
         return RedirectResponse(url="/whatsapp", status_code=303)
+    if not conversation_visible_to(db, account.id, wa_id, user):
+        return _not_visible()
     company_id, person_id = _match_for(db, wa_id)
     db.add(
         WhatsappMessage(
@@ -1278,6 +1293,8 @@ def mark_conversation_read(
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    if not conversation_visible_to(db, account_id, wa_id, user):
+        return _not_visible()
     unread = (
         db.query(WhatsappMessage)
         .filter(
@@ -1304,6 +1321,8 @@ def link_conversation(
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    if not conversation_visible_to(db, account_id, wa_id, user):
+        return _not_visible()
     person = db.get(Person, person_id)
     if person is not None:
         rows = (
@@ -1325,12 +1344,15 @@ def link_conversation(
 # ---- Conversation management (assign / status / internal note) ----
 
 def _management_conversation(
-    db: Session, account_id: int, wa_id: str
+    db: Session, account_id: int, wa_id: str, user=None
 ) -> WhatsappConversation | None:
     """Conversation row for a management POST, or None when the
-    account does not exist (the caller answers 404)."""
+    account does not exist / the conversation is assigned to
+    another salesperson (the caller answers 404)."""
     account = db.get(WhatsappAccount, account_id)
     if account is None:
+        return None
+    if not conversation_visible_to(db, account.id, wa_id, user):
         return None
     return get_or_create_conversation(db, account.id, wa_id)
 
@@ -1343,9 +1365,9 @@ def assign_conversation(
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    conversation = _management_conversation(db, account_id, wa_id)
+    conversation = _management_conversation(db, account_id, wa_id, user)
     if conversation is None:
-        return PlainTextResponse("号码不存在", status_code=404)
+        return PlainTextResponse("会话不存在或无权查看", status_code=404)
     raw = (assigned_user_id or "").strip()
     if raw in ("", "0"):
         conversation.assigned_user_id = None
@@ -1372,9 +1394,9 @@ def set_conversation_status(
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    conversation = _management_conversation(db, account_id, wa_id)
+    conversation = _management_conversation(db, account_id, wa_id, user)
     if conversation is None:
-        return PlainTextResponse("号码不存在", status_code=404)
+        return PlainTextResponse("会话不存在或无权查看", status_code=404)
     if status not in CONVERSATION_STATUSES:
         return PlainTextResponse("状态无效", status_code=400)
     conversation.status = status
@@ -1392,9 +1414,9 @@ def save_conversation_note(
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    conversation = _management_conversation(db, account_id, wa_id)
+    conversation = _management_conversation(db, account_id, wa_id, user)
     if conversation is None:
-        return PlainTextResponse("号码不存在", status_code=404)
+        return PlainTextResponse("会话不存在或无权查看", status_code=404)
     conversation.internal_note = internal_note or ""
     conversation.updated_at = datetime.utcnow()
     db.add(conversation)
@@ -1409,6 +1431,10 @@ def retry_media(
     user=Depends(get_current_user),
 ):
     msg = db.get(WhatsappMessage, message_id)
+    if msg is not None and not conversation_visible_to(
+        db, msg.account_id, msg.wa_id, user
+    ):
+        return _not_visible()
     if msg is not None and msg.media_id and not msg.media_path:
         account = db.get(WhatsappAccount, msg.account_id)
         if account is not None:
@@ -1465,7 +1491,7 @@ def add_account(
     waba_id: str = Form(...),
     access_token_value: str = Form(...),
     db: Session = Depends(get_db),
-    user=Depends(get_current_user),
+    user=Depends(get_admin_user),
 ):
     from app.services.whatsapp_sync import normalize_phone
 
@@ -1546,7 +1572,7 @@ def submit_display_name_page(
     account_id: int,
     new_display_name: str = Form(...),
     db: Session = Depends(get_db),
-    user=Depends(get_current_user),
+    user=Depends(get_admin_user),
 ):
     account = db.get(WhatsappAccount, account_id)
     if account is None:
@@ -1590,7 +1616,7 @@ def re_register_page(
     account_id: int,
     pin: str = Form(...),
     db: Session = Depends(get_db),
-    user=Depends(get_current_user),
+    user=Depends(get_admin_user),
 ):
     account = db.get(WhatsappAccount, account_id)
     if account is None:
@@ -1640,7 +1666,7 @@ def re_register_page(
 def delete_account(
     account_id: int,
     db: Session = Depends(get_db),
-    user=Depends(get_current_user),
+    user=Depends(get_admin_user),
 ):
     account = db.get(WhatsappAccount, account_id)
     if account is not None:
@@ -1737,7 +1763,7 @@ def create_template_page(
     category: str = Form("UTILITY"),
     body: str = Form(...),
     db: Session = Depends(get_db),
-    user=Depends(get_current_user),
+    user=Depends(get_admin_user),
 ):
     account = db.get(WhatsappAccount, account_id)
     accounts = db.query(WhatsappAccount).order_by(WhatsappAccount.id.asc()).all()
@@ -1803,3 +1829,21 @@ def create_template_page(
     db.commit()
     return _render(ok="模板已提交 Meta 审核（最长约 24 小时），审核结果会通过 webhook 更新到这里。")
 
+
+
+@router.post("/whatsapp/templates/{template_id}/delete")
+def delete_template_page(
+    template_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    """Admin-only: remove the local template record.
+
+    Meta-side template is not deleted (no delete call wired up);
+    a later status refresh may re-sync it from Meta.
+    """
+    row = db.get(WhatsappTemplate, template_id)
+    if row is not None:
+        db.delete(row)
+        db.commit()
+    return RedirectResponse(url="/whatsapp/templates", status_code=303)

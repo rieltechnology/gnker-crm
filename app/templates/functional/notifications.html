@@ -9,10 +9,10 @@
   <table class="table"><tbody>
   {% for n in notifications %}
     <tr class="{% if not n.is_read %}row-unread{% endif %}">
-      <td><span class="badge">{{ n.kind }}</span></td>
+      <td><span class="badge">{{ n.kind_label }}</span></td>
       <td>{% if n.url %}<a href="{{ n.url }}"><strong>{{ n.title }}</strong></a>{% else %}<strong>{{ n.title }}</strong>{% endif %}
       {% if n.body %}<div class="sub">{{ n.body }}</div>{% endif %}</td>
-      <td>{{ n.created_at.strftime("%Y-%m-%d %H:%M") if n.created_at else "" }}</td>
+      <td>{{ n.created_at | shanghai('%Y-%m-%d %H:%M') if n.created_at else '' }}</td>
       <td>{% if not n.is_read %}<span class="badge badge-accent">未读</span>{% endif %}</td>
     </tr>
   {% endfor %}

@@ -5,7 +5,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.services.auth import get_admin_user
+from app.services.auth import get_admin_user, get_current_user
 from app.services.permissions import log_audit
 from app.models import Company, Opportunity, Person
 from app.rendering import templates
@@ -22,6 +22,7 @@ def _serialize(p: Person) -> dict:
         "email": p.email,
         "phone": p.phone,
         "title": p.title,
+        "owner_user_id": p.owner_user_id,
         "created_at": p.created_at.isoformat() if p.created_at else None,
     }
 
@@ -34,10 +35,49 @@ def _apply_filters(db: Session, q: str | None, company_id: int | None):
             (Person.name.ilike(like))
             | (Person.email.ilike(like))
             | (Person.title.ilike(like))
+            | (Person.phone.ilike(like))
         )
     if company_id:
         query = query.filter(Person.company_id == company_id)
     return query.order_by(Person.name.asc())
+
+
+import re as _re
+
+_EMAIL_RE = _re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _email_error(email: str) -> str:
+    email = (email or "").strip()
+    if email and not _EMAIL_RE.match(email):
+        return "邮箱格式不正确，请检查后再保存"
+    return ""
+
+
+def _duplicate_email_warnings(db, email, exclude_id=None):
+    email = (email or "").strip().lower()
+    if not email:
+        return []
+    rows = (
+        db.query(Person)
+        .filter(Person.email.ilike(email), Person.deleted_at.is_(None))
+        .all()
+    )
+    return [
+        f"邮箱 {email} 已存在于联系人「{p.name}」（#{p.id}）"
+        for p in rows if not exclude_id or p.id != exclude_id
+    ]
+
+
+def _form_error(request, db, *, person, company_id, values, error="", warning=""):
+    companies = db.query(Company).order_by(Company.name.asc()).all()
+    return templates.TemplateResponse(
+        request, "people/form.html",
+        page_ctx(request, "people", person=person, companies=companies,
+                 preselect_company=company_id, error=error,
+                 warning=warning, values=values),
+        status_code=400,
+    )
 
 
 # ---- Pages ----
@@ -78,25 +118,40 @@ def new_page(request: Request, company_id: int | None = None, db: Session = Depe
         page_ctx(
             request, "people", person=None, companies=companies,
             preselect_company=company_id or "",
+            error="", warning="", values=None,
         ),
     )
 
 
 @router.post("/people/new")
 def create_page(
+    request: Request,
     company_id: int = Form(...),
     name: str = Form(...),
     email: str = Form(""),
     phone: str = Form(""),
     title: str = Form(""),
+    confirm_duplicate: str = Form(""),
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
+    values = {"name": name, "email": email, "phone": phone, "title": title}
+    err = _email_error(email)
+    if err:
+        return _form_error(request, db, person=None, company_id=company_id,
+                           values=values, error=err)
+    warnings = _duplicate_email_warnings(db, email)
+    if warnings and confirm_duplicate not in ("1", "on", "true", "yes"):
+        return _form_error(
+            request, db, person=None, company_id=company_id, values=values,
+            warning="；".join(warnings) + "。如确认仍要新建，勾选下方确认后保存。")
     person = Person(
         company_id=company_id,
         name=name.strip(),
         email=email.strip(),
         phone=phone.strip(),
         title=title.strip(),
+        owner_user_id=current_user.id,
     )
     db.add(person)
     db.commit()
@@ -115,23 +170,36 @@ def edit_page(request: Request, person_id: int, db: Session = Depends(get_db)):
         page_ctx(
             request, "people", person=person, companies=companies,
             preselect_company=person.company_id,
+            error="", warning="", values=None,
         ),
     )
 
 
 @router.post("/people/{person_id}/edit")
 def update_page(
+    request: Request,
     person_id: int,
     company_id: int = Form(...),
     name: str = Form(...),
     email: str = Form(""),
     phone: str = Form(""),
     title: str = Form(""),
+    confirm_duplicate: str = Form(""),
     db: Session = Depends(get_db),
 ):
     person = db.get(Person, person_id)
     if person is None:
         return RedirectResponse(url="/people", status_code=303)
+    values = {"name": name, "email": email, "phone": phone, "title": title}
+    err = _email_error(email)
+    if err:
+        return _form_error(request, db, person=person, company_id=company_id,
+                           values=values, error=err)
+    warnings = _duplicate_email_warnings(db, email, exclude_id=person_id)
+    if warnings and confirm_duplicate not in ("1", "on", "true", "yes"):
+        return _form_error(
+            request, db, person=person, company_id=company_id, values=values,
+            warning="；".join(warnings) + "。如确认仍要保存，勾选下方确认后保存。")
     person.company_id = company_id
     person.name = name.strip()
     person.email = email.strip()
@@ -177,22 +245,30 @@ def api_get(person_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/api/people", status_code=201)
-def api_create(payload: dict, db: Session = Depends(get_db)):
+def api_create(payload: dict, db: Session = Depends(get_db),
+               current_user=Depends(get_current_user)):
     if not (payload.get("name") or "").strip():
         raise HTTPException(status_code=400, detail="name is required")
     if not parse_int(payload.get("company_id")):
         raise HTTPException(status_code=400, detail="company_id is required")
+    err = _email_error(payload.get("email") or "")
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+    warnings = _duplicate_email_warnings(db, payload.get("email") or "")
     person = Person(
         company_id=int(payload["company_id"]),
         name=payload["name"].strip(),
         email=(payload.get("email") or "").strip(),
         phone=(payload.get("phone") or "").strip(),
         title=(payload.get("title") or "").strip(),
+        owner_user_id=current_user.id,
     )
     db.add(person)
     db.commit()
     db.refresh(person)
-    return _serialize(person)
+    out = _serialize(person)
+    out["warnings"] = warnings
+    return out
 
 
 @router.put("/api/people/{person_id}")
@@ -202,11 +278,18 @@ def api_update(person_id: int, payload: dict, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="not found")
     if "company_id" in payload and parse_int(payload.get("company_id")):
         person.company_id = int(payload["company_id"])
+    if "email" in payload:
+        err = _email_error(payload.get("email") or "")
+        if err:
+            raise HTTPException(status_code=400, detail=err)
     for field in ("name", "email", "phone", "title"):
         if field in payload:
             setattr(person, field, (payload[field] or "").strip())
     db.commit()
-    return _serialize(person)
+    out = _serialize(person)
+    out["warnings"] = _duplicate_email_warnings(
+        db, person.email, exclude_id=person.id)
+    return out
 
 
 @router.delete("/api/people/{person_id}")

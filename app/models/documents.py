@@ -51,6 +51,9 @@ class ProformaInvoice(Base):
     opportunity_id: Mapped[int | None] = mapped_column(
         ForeignKey("opportunities.id"), nullable=True
     )
+    owner_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True, index=True
+    )
     # Frozen snapshot (see module docstring): buyer, lines, commercial
     # terms, amounts, seller and bank details at generation time.
     snapshot: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
@@ -81,6 +84,9 @@ class SalesContract(Base):
     )
     opportunity_id: Mapped[int | None] = mapped_column(
         ForeignKey("opportunities.id"), nullable=True
+    )
+    owner_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True, index=True
     )
     # Signing date: defaults to the day the contract is generated;
     # editable at generation time.

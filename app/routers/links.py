@@ -5,7 +5,9 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import ExternalLinkPlatform
+from app.models import ExternalLinkPlatform, User
+from app.services.auth import get_manager_or_admin
+from app.services.security_guards import clean_http_url
 from app.models.external_link import LinkSite, LinkStatus, LinkValue
 from app.rendering import templates
 from app.routers.common import page_ctx
@@ -69,6 +71,16 @@ def _apply_filters(
             pass
     return query.order_by(ExternalLinkPlatform.name.asc())
 
+
+
+def _clean_url_or_400(raw) -> str:
+    """Only http/https URLs are stored (javascript:/data: rejected)."""
+    cleaned = clean_http_url(raw)
+    if cleaned is None:
+        raise HTTPException(
+            status_code=400, detail="链接只允许 http/https 地址"
+        )
+    return cleaned
 
 # ---- Pages ----
 
@@ -150,7 +162,7 @@ def create_page(
         value_value = LinkValue.MEDIUM
     platform = ExternalLinkPlatform(
         name=name.strip(),
-        url=url.strip(),
+        url=_clean_url_or_400(url),
         status=status_value,
         value=value_value,
         site=_parse_site(site),
@@ -200,14 +212,17 @@ def update_page(
         pass
     platform.site = _parse_site(site)
     platform.name = name.strip()
-    platform.url = url.strip()
+    platform.url = _clean_url_or_400(url)
     platform.notes = notes.strip()
     db.commit()
     return RedirectResponse(url="/links", status_code=303)
 
 
 @router.post("/links/{platform_id}/delete")
-def delete_page(platform_id: int, db: Session = Depends(get_db)):
+def delete_page(
+    platform_id: int, db: Session = Depends(get_db),
+    _manager: User = Depends(get_manager_or_admin),
+):
     platform = db.get(ExternalLinkPlatform, platform_id)
     if platform is not None:
         db.delete(platform)
@@ -254,7 +269,7 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
             pass
     platform = ExternalLinkPlatform(
         name=payload["name"].strip(),
-        url=(payload.get("url") or "").strip(),
+        url=_clean_url_or_400(payload.get("url")),
         status=status_value,
         value=value_value,
         site=_parse_site(payload.get("site")),
@@ -274,7 +289,7 @@ def api_update(platform_id: int, payload: dict, db: Session = Depends(get_db)):
     if "name" in payload:
         platform.name = (payload["name"] or "").strip()
     if "url" in payload:
-        platform.url = (payload["url"] or "").strip()
+        platform.url = _clean_url_or_400(payload["url"])
     if "status" in payload:
         try:
             platform.status = LinkStatus(payload["status"])
@@ -297,7 +312,10 @@ def api_update(platform_id: int, payload: dict, db: Session = Depends(get_db)):
 
 
 @router.delete("/api/links/{platform_id}")
-def api_delete(platform_id: int, db: Session = Depends(get_db)):
+def api_delete(
+    platform_id: int, db: Session = Depends(get_db),
+    _manager: User = Depends(get_manager_or_admin),
+):
     platform = db.get(ExternalLinkPlatform, platform_id)
     if platform is None:
         raise HTTPException(status_code=404, detail="not found")

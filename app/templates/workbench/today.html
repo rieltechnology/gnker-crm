@@ -53,15 +53,18 @@
 </section>
 <section class="card">
   <div class="card-head"><h2>一键生成跟进任务</h2><span class="card-hint">为停滞商机、到期报价、已送达样品生成任务（只建任务，不发任何消息）</span></div>
+  {% if current_user and current_user.is_manager_or_admin %}
   <form method="post" action="/today/cadence"><button class="btn btn-primary" type="submit">生成跟进任务</button></form>
+  {% else %}<p class="card-hint">生成跟进任务由主管/老板操作。</p>{% endif %}
 </section>
 <section class="grid-2">
   <div class="card">
     <div class="card-head"><h2>逾期 + 今日任务</h2><a href="/tasks">全部任务 →</a></div>
-    <table class="table"><thead><tr><th>任务</th><th>截止日</th></tr></thead><tbody>
+    <table class="table"><thead><tr><th>任务</th><th>截止日</th><th>操作</th></tr></thead><tbody>
     {% for t in overview.overdue_tasks + overview.due_today_tasks %}
-      <tr><td>{{ t.title }}</td><td>{{ t.due_date }}</td></tr>
-    {% else %}<tr><td colspan="2" class="empty">没有逾期或今日到期任务，节奏很好。</td></tr>{% endfor %}
+      <tr><td><a href="/tasks/{{ t.id }}/edit">{{ t.title }}</a></td><td>{{ t.due_date }}</td>
+      <td><form method="post" action="/today/tasks/{{ t.id }}/complete" style="display:inline"><button class="btn btn-sm" type="submit">一键完成</button></form></td></tr>
+    {% else %}<tr><td colspan="3" class="empty">没有逾期或今日到期任务，节奏很好。</td></tr>{% endfor %}
     </tbody></table>
   </div>
   <div class="card">

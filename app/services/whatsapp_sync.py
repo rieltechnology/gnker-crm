@@ -246,6 +246,39 @@ def window_status(db: Session, account_id: int, wa_id: str) -> tuple[bool, datet
 
 # ---- Conversations ----
 
+def find_conversation(db: Session, account_id: int, wa_id: str):
+    """Existing management row regardless of ownership filtering.
+
+    The ownership loader criteria hide other sales' conversations
+    from normal queries; a plain lookup would then miss the row and
+    get_or_create would crash on the unique constraint. Callers that
+    serve a user must check conversation_visible_to() first.
+    """
+    return (
+        db.query(WhatsappConversation)
+        .execution_options(skip_ownership_filter=True)
+        .filter(
+            WhatsappConversation.account_id == account_id,
+            WhatsappConversation.wa_id == wa_id,
+        )
+        .first()
+    )
+
+
+def conversation_visible_to(db: Session, account_id: int, wa_id: str, user) -> bool:
+    """Sales/readonly only see own + unassigned conversations.
+
+    No management row yet = unassigned pool = visible. Admin/manager
+    (and no user, e.g. webhook intake) see everything.
+    """
+    if user is None or not getattr(user, "sees_own_only", False):
+        return True
+    row = find_conversation(db, account_id, wa_id)
+    if row is None:
+        return True
+    return row.assigned_user_id is None or row.assigned_user_id == user.id
+
+
 def get_or_create_conversation(
     db: Session, account_id: int, wa_id: str
 ) -> WhatsappConversation:
@@ -253,16 +286,14 @@ def get_or_create_conversation(
 
     Idempotent: the unique constraint is the backstop, the lookup
     first is the normal path. Commits when it creates the row so
-    callers (webhook intake, detail page) never lose it.
+    callers (webhook intake, detail page) never lose it. The lookup
+    bypasses ownership filtering so an existing row assigned to
+    another salesperson is returned instead of crashing on the
+    unique constraint — user-facing callers check visibility first.
     """
-    row = (
-        db.query(WhatsappConversation)
-        .filter(
-            WhatsappConversation.account_id == account_id,
-            WhatsappConversation.wa_id == wa_id,
-        )
-        .first()
-    )
+    from sqlalchemy.exc import IntegrityError
+
+    row = find_conversation(db, account_id, wa_id)
     if row is None:
         acct = db.get(WhatsappAccount, account_id)
         row = WhatsappConversation(
@@ -270,7 +301,14 @@ def get_or_create_conversation(
             site_id=getattr(acct, "site_id", 1) or 1,
         )
         db.add(row)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            row = find_conversation(db, account_id, wa_id)
+            if row is None:
+                raise
+            return row
         db.refresh(row)
     return row
 
@@ -365,11 +403,37 @@ def list_conversations(
     conversations = {
         (row.account_id, row.wa_id): row for row in conv_query.all()
     }
+    # Messages are not ownership-filtered, conversations are: a
+    # sales user grouping raw messages would see previews of
+    # colleagues' conversations. Work out the invisible keys
+    # (assigned to someone else) and drop those messages entirely.
+    # No management row = unassigned pool = visible.
+    from app.services.permissions import current_user_ctx
+
+    invisible_keys = set()
+    ctx = current_user_ctx()
+    if ctx is not None and ctx[1] in ("sales", "readonly"):
+        all_conv_query = db.query(
+            WhatsappConversation.account_id,
+            WhatsappConversation.wa_id,
+            WhatsappConversation.assigned_user_id,
+        ).execution_options(skip_ownership_filter=True)
+        if account_id:
+            all_conv_query = all_conv_query.filter(
+                WhatsappConversation.account_id == account_id
+            )
+        invisible_keys = {
+            (acct_id, wa)
+            for acct_id, wa, assigned in all_conv_query.all()
+            if assigned is not None and assigned != ctx[0]
+        }
     users = {u.id: u for u in db.query(User).all()}
     now = datetime.utcnow()
     grouped: dict[tuple[int, str], dict] = {}
     for msg in query.limit(2000).all():
         key = (msg.account_id, msg.wa_id)
+        if key in invisible_keys:
+            continue
         entry = grouped.get(key)
         if entry is None:
             person = db.get(Person, msg.person_id) if msg.person_id else None

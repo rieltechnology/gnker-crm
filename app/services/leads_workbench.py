@@ -479,7 +479,9 @@ def export_csv(rows: list[dict]) -> str:
             }.get(seq.status, seq.status)
             if seq.pause_reason == "bounce":
                 seq_state += "（退信）"
-        writer.writerow(
+        from app.services.security_guards import sanitize_spreadsheet_row
+
+        writer.writerow(sanitize_spreadsheet_row(
             [
                 lead.company_name,
                 lead.country or "",
@@ -490,5 +492,5 @@ def export_csv(rows: list[dict]) -> str:
                 lead.wave or "待定",
                 lead.batch or "",
             ]
-        )
+        ))
     return buf.getvalue()

@@ -28,7 +28,7 @@ from app.models.document import Document, DocumentCategory, DocumentFolder
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_query
 from app.services import library as library_service
-from app.services.auth import get_admin_user
+from app.services.auth import get_admin_user, get_manager_or_admin
 
 router = APIRouter(tags=["library"])
 
@@ -173,11 +173,27 @@ def preview_file(doc_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="not found")
     if not path.is_file():
         raise HTTPException(status_code=404, detail="file missing")
+    # SVG can carry script: never serve it inline on our origin.
+    # Force attachment + a sandbox CSP so a crafted SVG cannot run
+    # in the CRM origin even if opened directly.
+    name = (doc.filename or doc.name or "").lower()
+    if name.endswith(".svg") or name.endswith(".svgz"):
+        return FileResponse(
+            path,
+            media_type="image/svg+xml",
+            filename=doc.name,
+            content_disposition_type="attachment",
+            headers={
+                "Content-Security-Policy": "sandbox",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
     return FileResponse(
         path,
         media_type=library_service.media_type_for(doc.filename),
         filename=doc.name,
         content_disposition_type="inline",
+        headers={"X-Content-Type-Options": "nosniff"},
     )
 
 
@@ -246,7 +262,8 @@ def list_folders(db: Session = Depends(get_db)):
 
 
 @router.post("/api/documents/folders", status_code=201)
-def create_folder(payload: dict, db: Session = Depends(get_db)):
+def create_folder(payload: dict, db: Session = Depends(get_db),
+                  _mgr: User = Depends(get_manager_or_admin)):
     parent_id = payload.get("parent_id")
     if parent_id is not None:
         try:
@@ -263,7 +280,8 @@ def create_folder(payload: dict, db: Session = Depends(get_db)):
 
 @router.post("/api/documents/folders/{folder_id}/rename")
 def rename_folder(
-    folder_id: int, payload: dict, db: Session = Depends(get_db)
+    folder_id: int, payload: dict, db: Session = Depends(get_db),
+    _mgr: User = Depends(get_manager_or_admin),
 ):
     folder = db.get(DocumentFolder, folder_id)
     if folder is None:
@@ -292,7 +310,8 @@ def delete_folder(
 
 
 @router.post("/api/documents/{doc_id}/move")
-def move_document(doc_id: int, payload: dict, db: Session = Depends(get_db)):
+def move_document(doc_id: int, payload: dict, db: Session = Depends(get_db),
+                  _mgr: User = Depends(get_manager_or_admin)):
     """Move one file into a folder; folder_id null moves it to root."""
     doc = db.get(Document, doc_id)
     if doc is None:
@@ -310,7 +329,8 @@ def move_document(doc_id: int, payload: dict, db: Session = Depends(get_db)):
 
 
 @router.post("/api/documents/move")
-def move_documents(payload: dict, db: Session = Depends(get_db)):
+def move_documents(payload: dict, db: Session = Depends(get_db),
+                   _mgr: User = Depends(get_manager_or_admin)):
     """Bulk move; folder_id null moves the files to root."""
     folder_id = payload.get("folder_id")
     if folder_id is not None:

@@ -34,7 +34,12 @@ from app.services.profile_rail import build_profile_rail
 from app.routers.common import page_ctx, paginate_list, paginate_query
 from app.services import gmail as gmail_api
 from app.services import imap_client
-from app.services.auth import current_user_from_request, get_current_user
+from app.services.auth import (
+    current_user_from_request,
+    get_admin_user,
+    get_current_user,
+)
+from app.services.mail_parse import sanitize_html
 from app.services.crypto import decrypt_str, encrypt_str
 from app.services import product_assets as asset_service
 from app.services import mail_tracking
@@ -169,6 +174,7 @@ def _mail_console_ctx(
     q: str = "",
     hide_warmup: int = 0,
     selected: Message | None = None,
+    error: str = "",
 ) -> dict:
     accounts = db.query(MailAccount).order_by(MailAccount.id.asc()).all()
     account = None
@@ -269,6 +275,10 @@ def _mail_console_ctx(
         tracking_enabled=mail_tracking.tracking_enabled(db),
         selected=selected,
         message=selected,
+        error=error,
+        # Legacy rows may hold unsanitised HTML; always render the
+        # whitelist-cleaned copy, never the raw stored body.
+        body_html_safe=sanitize_html(selected.body_html) if selected else "",
         thread=[],
         attachments=[],
         lang_name="",
@@ -401,6 +411,7 @@ def inbox_page(
     folder: str = "INBOX",
     q: str = "",
     hide_warmup: int = 0,
+    error: str = "",
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -410,7 +421,9 @@ def inbox_page(
         page_ctx(
             request,
             "mail",
-            **_mail_console_ctx(db, request, account_id, folder, q, hide_warmup),
+            **_mail_console_ctx(
+                db, request, account_id, folder, q, hide_warmup, error=error
+            ),
         ),
     )
 
@@ -441,7 +454,7 @@ def track_open(token: str, request: Request, db: Session = Depends(get_db)):
 @router.post("/mail/tracking-toggle")
 def tracking_toggle(
     db: Session = Depends(get_db),
-    user=Depends(get_current_user),
+    user=Depends(get_admin_user),
 ):
     mail_tracking.set_tracking_enabled(
         db, not mail_tracking.tracking_enabled(db)
@@ -507,7 +520,7 @@ def accounts_page(
 def gmail_connect(
     request: Request,
     db: Session = Depends(get_db),
-    user=Depends(get_current_user),
+    user=Depends(get_admin_user),
 ):
     if not settings.google_client_id or not settings.google_client_secret:
         return RedirectResponse(url="/mail/accounts", status_code=303)
@@ -531,6 +544,10 @@ def gmail_callback(
     user = current_user_from_request(request, db)
     if user is None:
         return RedirectResponse(url="/login", status_code=303)
+    if not user.is_admin:
+        # Connecting a mailbox is admin-only (same as Messenger
+        # accounts); a manager/sales session must not complete OAuth.
+        raise HTTPException(status_code=403, detail="仅管理员可连接邮箱账号")
     if error:
         return RedirectResponse(url="/mail/accounts", status_code=303)
     if not code or not _oauth_state_ok(state):
@@ -577,7 +594,7 @@ def imap_create(
     smtp_ssl: str = Form("1"),
     password: str = Form(...),
     db: Session = Depends(get_db),
-    user=Depends(get_current_user),
+    user=Depends(get_admin_user),
 ):
     email = email.strip().lower()
     accounts = db.query(MailAccount).order_by(MailAccount.id.asc()).all()
@@ -591,6 +608,22 @@ def imap_create(
         error = "这个邮箱已经连接过了"
     if not error and not imap_host.strip():
         error = "请填写 IMAP 服务器地址"
+    if not error and not smtp_host.strip():
+        error = "请填写 SMTP 服务器地址"
+    # Port validation: a non-numeric / out-of-range port used to
+    # blow up int() into a 500 after the account row was created.
+    imap_port_no = smtp_port_no = None
+    if not error:
+        try:
+            imap_port_no = int(str(imap_port).strip() or 993)
+            smtp_port_no = int(str(smtp_port).strip() or 465)
+        except (TypeError, ValueError):
+            error = "端口必须是数字（IMAP 一般 993，SMTP 一般 465）"
+        else:
+            if not (1 <= imap_port_no <= 65535):
+                error = "IMAP 端口不合法，应在 1–65535 之间（一般 993）"
+            elif not (1 <= smtp_port_no <= 65535):
+                error = "SMTP 端口不合法，应在 1–65535 之间（一般 465）"
     if error:
         return templates.TemplateResponse(
             request,
@@ -626,10 +659,10 @@ def imap_create(
         account,
         {
             "imap_host": imap_host.strip(),
-            "imap_port": int(imap_port or 993),
+            "imap_port": imap_port_no,
             "imap_ssl": imap_ssl == "1",
             "smtp_host": smtp_host.strip(),
-            "smtp_port": int(smtp_port or 465),
+            "smtp_port": smtp_port_no,
             "smtp_ssl": smtp_ssl == "1",
             "email": email,
             "password": password,
@@ -710,7 +743,7 @@ def mark_all_read_page(
 def account_delete(
     account_id: int,
     db: Session = Depends(get_db),
-    user=Depends(get_current_user),
+    user=Depends(get_admin_user),
 ):
     account = db.get(MailAccount, account_id)
     if account is not None:
@@ -786,12 +819,23 @@ def compose_page(
 
 
 
-def _attach_error_url(reply_to: str) -> str:
-    msg = "附件超限：最多 10 个文件，单个不超过 10MB，合计不超过 20MB。草稿已保留，请调整后重发。"
+def _send_error_url(reply_to: str, msg: str) -> str:
+    """Bounce back to where the user was writing (inline reply on
+    the detail page, else compose) with a Chinese error the target
+    template actually renders."""
     from urllib.parse import quote as _q
+
     if reply_to and reply_to.strip().isdigit():
         return f"/mail/{reply_to.strip()}?error={_q(msg)}"
     return f"/mail/compose?error={_q(msg)}"
+
+
+def _attach_error_url(reply_to: str) -> str:
+    return _send_error_url(
+        reply_to,
+        "附件超限：最多 10 个文件，单个不超过 10MB，合计不超过 20MB。"
+        "草稿已保留，请调整后重发。",
+    )
 
 @router.post("/mail/send")
 async def send_page(
@@ -810,11 +854,17 @@ async def send_page(
 ):
     account = db.get(MailAccount, account_id)
     if account is None or not account.can_send:
-        return RedirectResponse(url="/mail/compose", status_code=303)
+        return RedirectResponse(
+            url=_send_error_url(reply_to, "发件账号不可用，请换一个可发送的邮箱账号。"),
+            status_code=303,
+        )
     to_addrs = [a.strip() for a in to.replace(";", ",").split(",") if a.strip()]
     cc_addrs = [a.strip() for a in cc.replace(";", ",").split(",") if a.strip()]
     if not to_addrs or not subject.strip():
-        return RedirectResponse(url="/mail/compose", status_code=303)
+        return RedirectResponse(
+            url=_send_error_url(reply_to, "收件人和主题不能为空，请补全后重发。"),
+            status_code=303,
+        )
     reply_msg = None
     if reply_to.strip():
         try:
@@ -877,7 +927,12 @@ async def send_page(
             asset_id = int(str(raw_id).strip())
         except ValueError:
             return RedirectResponse(
-                url="/mail/compose?error=asset", status_code=303
+                url=_send_error_url(
+                    reply_to,
+                    "所选产品资料已不是当前版或文件缺失，邮件未发送。"
+                    "请重新选择当前版 Datasheet / 证书。",
+                ),
+                status_code=303,
             )
         if asset_id in seen_asset_ids:
             continue
@@ -890,13 +945,23 @@ async def send_page(
             not in (ProductAssetType.DATASHEET, ProductAssetType.CERTIFICATE)
         ):
             return RedirectResponse(
-                url="/mail/compose?error=asset", status_code=303
+                url=_send_error_url(
+                    reply_to,
+                    "所选产品资料已不是当前版或文件缺失，邮件未发送。"
+                    "请重新选择当前版 Datasheet / 证书。",
+                ),
+                status_code=303,
             )
         try:
             data = asset_service.read_asset_bytes(asset)
         except (ValueError, OSError):
             return RedirectResponse(
-                url="/mail/compose?error=asset", status_code=303
+                url=_send_error_url(
+                    reply_to,
+                    "所选产品资料已不是当前版或文件缺失，邮件未发送。"
+                    "请重新选择当前版 Datasheet / 证书。",
+                ),
+                status_code=303,
             )
         attachments.append((asset.original_filename, data, asset.mime))
     try:
@@ -911,8 +976,14 @@ async def send_page(
             quote_pdf=quote_pdf,
             attachments=attachments,
         )
-    except Exception:
-        return RedirectResponse(url="/mail/compose", status_code=303)
+    except Exception as exc:
+        detail = str(exc).strip()
+        msg = "邮件发送失败，草稿已保留，请检查后重发。"
+        if detail:
+            msg += f"（{detail[:200]}）"
+        return RedirectResponse(
+            url=_send_error_url(reply_to, msg), status_code=303
+        )
     return RedirectResponse(url=f"/mail/{sent.id}", status_code=303)
 
 
@@ -926,6 +997,7 @@ def detail_page(
     folder: str = "",
     q: str = "",
     hide_warmup: int = 0,
+    error: str = "",
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -948,7 +1020,7 @@ def detail_page(
             "mail",
             **_mail_console_ctx(
                 db, request, account_id, folder, q, hide_warmup,
-                selected=message,
+                selected=message, error=error,
             ),
         ),
     )

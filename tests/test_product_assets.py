@@ -384,7 +384,7 @@ def test_mail_send_rejects_stale_asset(client, uploads, monkeypatch):
         follow_redirects=False,
     )
     assert resp.status_code == 303
-    assert "error=asset" in resp.headers["location"]
+    assert "error=" in resp.headers["location"]  # Chinese stale-asset message
     assert called == []
 
 
@@ -437,7 +437,7 @@ def test_migration_single_head_backfill_and_roundtrip(tmp_path, monkeypatch):
     db_file = tmp_path / "mig.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
     cfg = Config("alembic.ini")
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["a1b2c3d4e501"]  # quote requests migration
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["b2c3d4e5f601"]  # quote requests migration
 
     # Start from the previous head and seed the known models.
     command.upgrade(cfg, "7f85bab6e70c")
@@ -548,7 +548,7 @@ def test_migration_presenter_columns_roundtrip(tmp_path, monkeypatch):
     db_file = tmp_path / "mig.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
     cfg = Config("alembic.ini")
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["a1b2c3d4e501"]  # quote requests migration
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["b2c3d4e5f601"]  # quote requests migration
 
     presenter_cols = {
         "wireless_range", "laser_range", "controls", "power_battery",

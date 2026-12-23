@@ -12,12 +12,14 @@ applies the anchor rule and renders.
 
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
 from app.config import settings
 from app.rendering import templates
+from app.models import User
 from app.routers.common import page_ctx
+from app.services.auth import get_current_user, get_manager_or_admin
 from app.services import trends as trends_svc
 from app.services.trends import (
     CATEGORY_OPTIONS,
@@ -141,7 +143,11 @@ def trends_page(
     time: str = "today 12-m",
     category: str = "0",
     refresh: str = "",
+    user: User = Depends(get_current_user),
 ):
+    # Force-refresh burns the shared Trends quota: manager/admin only.
+    if refresh == "1" and not user.is_manager_or_admin:
+        raise HTTPException(status_code=403, detail="manager required")
     geo, time, category = _validate(geo, time, category)
     loaded = _load(keywords, geo, time, category, refresh=refresh == "1")
     qs = urlencode(
@@ -212,7 +218,7 @@ def trends_export(
 
 
 @router.get("/trends/test")
-def trends_test():
+def trends_test(_manager: User = Depends(get_manager_or_admin)):
     """Connection test: one explore call. Never raises; the JSON
     always carries {ok, status, message}."""
     return JSONResponse(trends_svc.trends_client.test_connection())

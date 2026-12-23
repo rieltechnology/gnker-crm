@@ -5,33 +5,35 @@
 
 {% block content %}
 <section class="card form-card">
+  {% if warning %}<div class="alert">{{ warning }}</div>{% endif %}
   <form method="post" action="{% if company %}/companies/{{ company.id }}/edit{% else %}/companies/new{% endif %}">
     <div class="form-grid">
       <div class="field full">
         <label>公司名 <span class="req">*</span></label>
-        <input type="text" name="name" required value="{{ company.name if company else '' }}">
+        <input type="text" name="name" required value="{{ values.name if values else (company.name if company else '') }}">
       </div>
       <div class="field">
         <label>网址</label>
-        <input type="text" name="website" placeholder="https://…" value="{{ company.website if company else '' }}">
+        <input type="text" name="website" placeholder="https://…" value="{{ values.website if values else (company.website if company else '') }}">
       </div>
       <div class="field">
         <label>国家</label>
-        <input type="text" name="country" value="{{ company.country if company else '' }}">
+        <input type="text" name="country" value="{{ values.country if values else (company.country if company else '') }}">
       </div>
       <div class="field">
         <label>类型</label>
-        <input type="text" name="type" placeholder="如：分销商 / 零售商 / OEM 买家" value="{{ company.type if company else '' }}">
+        <input type="text" name="type" placeholder="如：分销商 / 零售商 / OEM 买家" value="{{ values.type if values else (company.type if company else '') }}">
       </div>
       <div class="field">
         <label>来源</label>
-        <input type="text" name="source" placeholder="如：网站 / 展会 / 介绍" value="{{ company.source if company else '' }}">
+        <input type="text" name="source" placeholder="如：网站 / 展会 / 介绍" value="{{ values.source if values else (company.source if company else '') }}">
       </div>
       <div class="field full">
         <label>备注</label>
-        <textarea name="notes">{{ company.notes if company else '' }}</textarea>
+        <textarea name="notes">{{ values.notes if values else (company.notes if company else '') }}</textarea>
       </div>
     </div>
+    {% if warning %}<label><input type="checkbox" name="confirm_duplicate" value="1"> 我确认不是重复公司，仍要保存</label>{% endif %}
     <div class="form-actions">
       <button class="btn btn-primary" type="submit">保存</button>
       <a class="btn" href="{% if company %}/companies/{{ company.id }}{% else %}/companies{% endif %}">取消</a>

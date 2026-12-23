@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from urllib.parse import urlparse
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.models import (
     Company,
@@ -144,7 +144,12 @@ def score_company(db: Session, company: Company, now: datetime | None = None) ->
 def ranked_companies(db: Session, limit: int = 50) -> list[dict]:
     tags = get_tags(db)
     rows = []
-    for company in db.query(Company).all():
+    companies = (
+        db.query(Company)
+        .options(selectinload(Company.people), selectinload(Company.opportunities))
+        .all()
+    )
+    for company in companies:
         result = score_company(db, company)
         rows.append({
             "company": company,
@@ -239,7 +244,8 @@ def today_overview(db: Session, today: date | None = None) -> dict:
     ]
     expiring_quotes = [
         q for q in db.query(Quote).all()
-        if q.valid_until and q.valid_until <= today + timedelta(days=7)
+        if q.valid_until
+        and today <= q.valid_until <= today + timedelta(days=7)
     ]
     expiring_quotes.sort(key=lambda q: q.valid_until)
     sample_followups = [
@@ -263,7 +269,9 @@ def today_overview(db: Session, today: date | None = None) -> dict:
 CADENCE_MARKER = "[workbench:cadence]"
 
 
-def generate_cadence_tasks(db: Session, today: date | None = None) -> dict:
+def generate_cadence_tasks(
+    db: Session, today: date | None = None, owner_user_id: int | None = None
+) -> dict:
     """One-click follow-up tasks for rotting deals, expiring quotes
     and delivered samples without feedback. Idempotent: an existing
     open cadence task for the same record blocks a duplicate.
@@ -276,13 +284,18 @@ def generate_cadence_tasks(db: Session, today: date | None = None) -> dict:
     }
     created = 0
 
-    def add(title: str, related_type: str, related_id: int, due: date) -> None:
+    def add(title: str, related_type: str, related_id: int, due: date,
+            record_owner_id: int | None = None) -> None:
         nonlocal created
         if (related_type, related_id) in existing:
             return
         db.add(Task(
             title=title, status=TaskStatus.OPEN, due_date=due,
             related_type=related_type, related_id=related_id,
+            # Task owner: the record's owner when there is one (so
+            # the salesperson who owns the deal sees it), else the
+            # manager/admin who generated the cadence.
+            owner_user_id=record_owner_id or owner_user_id,
             notes=CADENCE_MARKER,
         ))
         existing.add((related_type, related_id))
@@ -293,12 +306,14 @@ def generate_cadence_tasks(db: Session, today: date | None = None) -> dict:
         add(
             f"跟进商机「{opp.title}」（{opp.stage.value}，{row['days']} 天未更新）",
             "opportunity", opp.id, today,
+            record_owner_id=getattr(opp, "owner_user_id", None),
         )
     for quote in db.query(Quote).all():
-        if quote.valid_until and quote.valid_until <= today + timedelta(days=7):
+        if quote.valid_until and today <= quote.valid_until <= today + timedelta(days=7):
             add(
                 f"报价 {quote.quote_number} 有效期至 {quote.valid_until}，确认客户意向",
                 "quote", quote.id, today,
+                record_owner_id=getattr(quote, "owner_user_id", None),
             )
     for sample in db.query(Sample).all():
         if (
@@ -308,6 +323,7 @@ def generate_cadence_tasks(db: Session, today: date | None = None) -> dict:
             add(
                 f"样品「{sample.product_name}」已送达，询问客户反馈",
                 "sample", sample.id, today,
+                record_owner_id=getattr(sample, "owner_user_id", None),
             )
     db.commit()
     return {"created": created}

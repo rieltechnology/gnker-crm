@@ -22,6 +22,7 @@ import io
 import mimetypes
 import os
 import re
+import secrets
 from datetime import datetime
 from pathlib import Path
 
@@ -112,16 +113,20 @@ def media_type_for(filename: str) -> str:
 
 
 def _stored_name(category: str, filename: str, dest_dir: Path) -> str:
-    """Timestamp-prefixed stored name; -2 / -3 suffix on collision."""
+    """Timestamp-prefixed stored name with a random suffix, so the
+    hosted URL is not guessable from the upload time + filename.
+    -2 / -3 suffix on the (now unlikely) collision."""
     base = _safe_name(filename)
     stamp = datetime.now().strftime("%Y%m%d%H%M%S")
-    candidate = f"{stamp}_{base}"
+    stem, dot, ext = base.rpartition(".")
+    rand = secrets.token_hex(4)
+    candidate = f"{stamp}_{stem}-{rand}.{ext}" if dot else f"{stamp}_{base}-{rand}"
     if not (dest_dir / candidate).exists():
         return candidate
-    stem, dot, ext = base.rpartition(".")
     n = 2
     while True:
-        name = f"{stamp}_{stem}-{n}.{ext}" if dot else f"{stamp}_{base}-{n}"
+        name = (f"{stamp}_{stem}-{rand}-{n}.{ext}" if dot
+                else f"{stamp}_{base}-{rand}-{n}")
         if not (dest_dir / name).exists():
             return name
         n += 1

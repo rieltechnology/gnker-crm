@@ -18,6 +18,9 @@ class Sample(Base):
     opportunity_id: Mapped[int] = mapped_column(
         ForeignKey("opportunities.id"), nullable=False, index=True
     )
+    owner_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True, index=True
+    )
     product_name: Mapped[str] = mapped_column(String(255), nullable=False)
     quantity: Mapped[int] = mapped_column(default=1)
     fee: Mapped[float | None] = mapped_column(Numeric(14, 2))

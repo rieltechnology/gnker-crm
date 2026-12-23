@@ -59,8 +59,8 @@
 </section>
 
 <section class="card" id="mail-original">
-  {% if message.body_html %}
-  <div>{{ message.body_html | safe }}</div>
+  {% if body_html_safe %}
+  <div>{{ body_html_safe | safe }}</div>
   {% elif message.body_text %}
   <pre style="white-space: pre-wrap; font-family: inherit; margin: 0">{{ message.body_text }}</pre>
   {% else %}

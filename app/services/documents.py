@@ -207,8 +207,59 @@ def _create_with_retry(db, make):
     raise last_error
 
 
-def create_proforma_invoice(db, quote, settings) -> ProformaInvoice:
+def validate_quote_for_document(db, quote) -> list[str]:
+    """Pre-generation guard: buyer, line items, positive total.
+
+    Returns Chinese error strings; empty list means generation may
+    proceed. A PI/contract with no buyer, no lines or a zero total
+    is a document that must never be issued.
+    """
+    errors = []
+    buyer = resolve_buyer(db, quote)
+    if not (buyer.get("company") or "").strip():
+        errors.append("报价单未关联买家公司（请先关联商机），不能生成单据")
+    lines = list(quote.lines or [])
+    if not lines:
+        errors.append("报价单没有明细行，不能生成单据")
+    # Effective total with the snapshot's NULL-amount fallback
+    # (quantity x unit_price), so a legacy row is not read as $0.
+    subtotal = 0.0
+    for line in lines:
+        if line.amount is not None:
+            subtotal += float(line.amount)
+        elif line.quantity and line.unit_price is not None:
+            subtotal += float(line.quantity) * float(line.unit_price)
+    total = subtotal
+    if quote.setup_fee:
+        total += float(quote.setup_fee)
+    if quote.discount:
+        total -= float(quote.discount)
+    if quote.freight:
+        total += float(quote.freight)
+    if total <= 0:
+        errors.append("报价总金额必须大于 0，不能生成单据")
+    return errors
+
+
+def _document_owner(db, quote, creator_id):
+    """Inherit the opportunity owner, else quote owner, else creator."""
+    if quote.opportunity_id:
+        from app.models import Opportunity
+
+        opp = (db.query(Opportunity)
+               .execution_options(skip_ownership_filter=True)
+               .filter(Opportunity.id == quote.opportunity_id).first())
+        if opp is not None and opp.owner_user_id:
+            return opp.owner_user_id
+    return quote.owner_user_id or creator_id
+
+
+def create_proforma_invoice(db, quote, settings,
+                            creator_id: int | None = None) -> ProformaInvoice:
     """Issue a PI from a quote (frozen snapshot, next PI number)."""
+    errors = validate_quote_for_document(db, quote)
+    if errors:
+        raise ValueError("；".join(errors))
     snap = snapshot_quote(db, quote, settings, include_bank=True)
 
     def _make():
@@ -217,6 +268,7 @@ def create_proforma_invoice(db, quote, settings) -> ProformaInvoice:
             pi_number=number,
             quote_id=quote.id,
             opportunity_id=quote.opportunity_id,
+            owner_user_id=_document_owner(db, quote, creator_id),
             snapshot=json.dumps(snap, ensure_ascii=False),
         )
         db.add(pi)
@@ -227,7 +279,8 @@ def create_proforma_invoice(db, quote, settings) -> ProformaInvoice:
     return _create_with_retry(db, _make)
 
 
-def create_sales_contract(db, quote, settings, sign_date=None) -> SalesContract:
+def create_sales_contract(db, quote, settings, sign_date=None,
+                          creator_id: int | None = None) -> SalesContract:
     """Issue a sales contract from a quote.
 
     ``sign_date`` defaults to today (the user asked for the signing
@@ -235,6 +288,9 @@ def create_sales_contract(db, quote, settings, sign_date=None) -> SalesContract:
     generation time. The bilingual clause list is rendered from the
     quote's payment terms and frozen into the snapshot.
     """
+    errors = validate_quote_for_document(db, quote)
+    if errors:
+        raise ValueError("；".join(errors))
     if sign_date is None:
         sign_date = date.today()
     snap = snapshot_quote(db, quote, settings, include_bank=False)
@@ -248,6 +304,7 @@ def create_sales_contract(db, quote, settings, sign_date=None) -> SalesContract:
             contract_number=number,
             quote_id=quote.id,
             opportunity_id=quote.opportunity_id,
+            owner_user_id=_document_owner(db, quote, creator_id),
             sign_date=sign_date,
             snapshot=json.dumps(snap, ensure_ascii=False),
         )

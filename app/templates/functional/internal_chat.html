@@ -2,6 +2,7 @@
 {% block title %}内部聊天 · {{ app_name }}{% endblock %}
 {% block page_title %}内部聊天{% endblock %}
 {% block content %}
+{% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
 <div class="console internal-console{% if selected %} console--selected{% endif %}">
   <aside class="console-list card">
     <div class="card-head"><h2>同事会话</h2></div>
@@ -46,7 +47,7 @@
       {% for item in messages %}
       <div class="bubble-row{% if item.mine %} mine{% endif %}">
         <div class="bubble{% if item.mine %} bubble-own{% endif %}{% if item.mentions_me %} bubble-mention{% endif %}">
-          <div class="bubble-meta">{{ item.sender_name }} · {{ item.msg.created_at.strftime("%m-%d %H:%M") }}
+          <div class="bubble-meta">{{ item.sender_name }} · {{ item.msg.created_at | shanghai('%m-%d %H:%M') }}
             <button type="button" class="btn-ghost quote-btn" data-id="{{ item.msg.id }}"
                     data-text="{{ item.msg.body[:60] }}">引用</button></div>
           {% if item.reply_to %}<div class="bubble-quote">{{ item.reply_to.body[:80] or "（附件/卡片）" }}</div>{% endif %}
@@ -73,7 +74,7 @@
           action="/internal-chat/{{ selected.id }}/send">
       <div id="quote-bar" class="quote-bar" hidden></div>
       <input type="hidden" name="reply_to_id" id="reply-to-id">
-      <textarea name="body" id="internal-body" rows="2" data-draft="internal:{{ selected.id }}"
+      <textarea name="body" id="internal-body" rows="2" maxlength="4000" data-draft="internal:{{ selected.id }}"
                 placeholder="发消息… @同事名 提及对方"></textarea>
       <div class="toolbar">
         <label class="btn btn-sm">图片/文件<input type="file" name="file" hidden></label>

@@ -24,7 +24,7 @@
         <td>{{ a.issued_date or "—" }} / {{ a.expiry_date or "—" }}</td>
         <td>{{ expiry_badge(a) }}{% if not a.is_current %} <span class="badge">历史版</span>{% endif %}</td>
         <td>{{ a.created_at | shanghai('%Y-%m-%d') if a.created_at else "—" }}{% if a.uploader %}<div class="sub">{{ a.uploader.display_name or a.uploader.email }}</div>{% endif %}</td>
-        <td><a class="btn-ghost" href="/product-assets/assets/{{ a.id }}/download">下载</a>{% if a.wp_media_url %}<div class="sub"><a href="{{ a.wp_media_url }}" target="_blank" rel="noopener">官网媒体 #{{ a.wp_media_id }}</a></div>{% endif %}</td>
+        <td>{% if a.expiry_status(today) == "expired" %}<a class="btn-ghost" href="/product-assets/assets/{{ a.id }}/download?confirm_expired=1" onclick="return confirm('该证书已过期，确定仍要下载吗？')">下载（已过期）</a>{% else %}<a class="btn-ghost" href="/product-assets/assets/{{ a.id }}/download">下载</a>{% endif %}{% if a.wp_media_url %}<div class="sub"><a href="{{ a.wp_media_url }}" target="_blank" rel="noopener">官网媒体 #{{ a.wp_media_id }}</a></div>{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>

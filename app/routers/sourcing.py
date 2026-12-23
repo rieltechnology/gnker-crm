@@ -13,12 +13,12 @@ the image URL), and the user pastes back what they find.
 
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import ExportLog, SourcingImage, SourcingItem, SupplierCandidate
+from app.models import ExportLog, SourcingImage, SourcingItem, SupplierCandidate, User
 from app.models.platform_export import (
     FULFILLMENT_MODES,
     PLATFORM_CURRENCIES,
@@ -35,6 +35,8 @@ from app.services import image_store
 from app.services import pricing as pricing_service
 from app.services import sourcing_ai
 from app.services.api_tokens import verify_token
+from app.services.auth import get_manager_or_admin
+from app.services.security_guards import clean_http_url
 from app.services.image_search import image_search_1688_url, image_search_links
 from app.services.og_fetch import fetch_og
 from app.services.platform_export import copy_summary, get_copy_rows_for_item, get_price_row
@@ -164,6 +166,24 @@ def _serialize(item: SourcingItem) -> dict:
     }
 
 
+def _clean_url_or_400(raw, field: str = "链接") -> str:
+    """Only http/https URLs are stored (javascript:/data: rejected)."""
+    cleaned = clean_http_url(raw)
+    if cleaned is None:
+        raise HTTPException(status_code=400, detail=f"{field}只允许 http/https 地址")
+    return cleaned
+
+
+def _clean_image_urls(images) -> list:
+    """Keep only storable image URLs (http/https or our /uploads/)."""
+    cleaned = []
+    for raw in images or []:
+        url = clean_http_url(raw, allow_local_uploads=True)
+        if url:
+            cleaned.append(url)
+    return cleaned
+
+
 def _parse_images(raw: str) -> list:
     """One image URL per line (also accepts semicolons)."""
     urls = []
@@ -171,7 +191,7 @@ def _parse_images(raw: str) -> list:
         url = part.strip()
         if url:
             urls.append(url)
-    return urls
+    return _clean_image_urls(urls)
 
 
 def _apply_filters(db: Session, q: str | None, status: str | None, platform: str | None):
@@ -323,11 +343,11 @@ def create_page(
         sku=sku,
         title=title.strip(),
         source_platform=source_platform.strip(),
-        source_url=source_url.strip(),
+        source_url=_clean_url_or_400(source_url, "来源链接"),
         source_price=parse_decimal(source_price),
         source_currency=(source_currency or "USD").strip().upper()[:3],
         supplier_platform=supplier_platform.strip(),
-        supplier_url=supplier_url.strip(),
+        supplier_url=_clean_url_or_400(supplier_url, "货源链接"),
         supplier_price=parse_decimal(supplier_price),
         supplier_currency=(supplier_currency or "USD").strip().upper()[:3],
         cost_price=parse_decimal(cost_price),
@@ -444,12 +464,12 @@ async def update_page(
     item.sku = (form.get("sku") or item.sku).strip()
     item.title = (form.get("title") or "").strip()
     item.source_platform = (form.get("source_platform") or "").strip()
-    item.source_url = (form.get("source_url") or "").strip()
+    item.source_url = _clean_url_or_400(form.get("source_url"), "来源链接")
     item.source_price = parse_decimal(form.get("source_price"))
     item.source_currency = (form.get("source_currency") or "USD").strip().upper()[:3]
     item.images = _parse_images(form.get("image_urls") or "")
     item.supplier_platform = (form.get("supplier_platform") or "").strip()
-    item.supplier_url = (form.get("supplier_url") or "").strip()
+    item.supplier_url = _clean_url_or_400(form.get("supplier_url"), "货源链接")
     item.supplier_price = parse_decimal(form.get("supplier_price"))
     item.supplier_currency = (form.get("supplier_currency") or "USD").strip().upper()[:3]
     item.cost_price = parse_decimal(form.get("cost_price"))
@@ -509,7 +529,10 @@ async def update_page(
 
 
 @router.post("/sourcing/{item_id}/ai-copy/generate")
-async def generate_ai_copy_page(item_id: int, request: Request, db: Session = Depends(get_db)):
+async def generate_ai_copy_page(
+    item_id: int, request: Request, db: Session = Depends(get_db),
+    _manager: User = Depends(get_manager_or_admin),
+):
     """Generate AI listing-copy drafts for the selected target platforms.
 
     Generation only ever writes drafts: nothing is auto-approved, and a
@@ -567,7 +590,10 @@ def _copy_row_or_redirect(db, item_id, platform):
 
 
 @router.post("/sourcing/{item_id}/ai-copy/{platform}/approve")
-def approve_ai_copy_page(item_id: int, platform: str, db: Session = Depends(get_db)):
+def approve_ai_copy_page(
+    item_id: int, platform: str, db: Session = Depends(get_db),
+    _manager: User = Depends(get_manager_or_admin),
+):
     item = db.get(SourcingItem, item_id)
     if item is None:
         return RedirectResponse(url="/sourcing", status_code=303)
@@ -642,7 +668,10 @@ async def save_ai_copy_page(item_id: int, platform: str, request: Request,
 
 
 @router.post("/sourcing/{item_id}/delete")
-def delete_page(item_id: int, db: Session = Depends(get_db)):
+def delete_page(
+    item_id: int, db: Session = Depends(get_db),
+    _manager: User = Depends(get_manager_or_admin),
+):
     item = db.get(SourcingItem, item_id)
     if item is not None:
         # Rehosted images: delete the files first — the DB rows cascade
@@ -684,7 +713,7 @@ def add_candidate_page(
     candidate = SupplierCandidate(
         sourcing_item_id=item_id,
         platform=platform.strip(),
-        url=url.strip(),
+        url=_clean_url_or_400(url, "候选货源链接"),
         price=parse_decimal(price),
         currency=(currency or "USD").strip().upper()[:3],
         note=note.strip(),
@@ -706,7 +735,10 @@ def set_best_page(item_id: int, candidate_id: int, db: Session = Depends(get_db)
 
 
 @router.post("/sourcing/{item_id}/candidates/{candidate_id}/delete")
-def delete_candidate_page(item_id: int, candidate_id: int, db: Session = Depends(get_db)):
+def delete_candidate_page(
+    item_id: int, candidate_id: int, db: Session = Depends(get_db),
+    _manager: User = Depends(get_manager_or_admin),
+):
     candidate = db.get(SupplierCandidate, candidate_id)
     if candidate is not None and candidate.sourcing_item_id == item_id:
         db.delete(candidate)
@@ -720,7 +752,8 @@ def _set_best(db: Session, item: SourcingItem, candidate: SupplierCandidate) -> 
         other.is_best = False
     candidate.is_best = True
     item.supplier_platform = candidate.platform
-    item.supplier_url = candidate.url
+    # Legacy rows could hold a non-http URL; never copy it across.
+    item.supplier_url = clean_http_url(candidate.url) or ""
     item.supplier_price = candidate.price
     item.supplier_currency = candidate.currency
     if item.status == SourcingStatus.PENDING:
@@ -800,11 +833,11 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
         sku=sku,
         title=(payload.get("title") or "").strip(),
         source_platform=(payload.get("source_platform") or "").strip(),
-        source_url=(payload.get("source_url") or "").strip(),
+        source_url=_clean_url_or_400(payload.get("source_url"), "来源链接"),
         source_price=parse_decimal(payload.get("source_price")),
         source_currency=(payload.get("source_currency") or "USD").strip().upper()[:3],
         supplier_platform=(payload.get("supplier_platform") or "").strip(),
-        supplier_url=(payload.get("supplier_url") or "").strip(),
+        supplier_url=_clean_url_or_400(payload.get("supplier_url"), "货源链接"),
         supplier_price=parse_decimal(payload.get("supplier_price")),
         supplier_currency=(payload.get("supplier_currency") or "USD").strip().upper()[:3],
         cost_price=parse_decimal(payload.get("cost_price")),
@@ -815,7 +848,7 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
     images = payload.get("image_urls") or []
     if isinstance(images, str):
         images = _parse_images(images)
-    item.images = images
+    item.images = _clean_image_urls(images)
     item.stock_qty = parse_int(payload.get("stock_qty"))
     item.tags = (payload.get("tags") or "").strip()
     db.add(item)
@@ -837,7 +870,7 @@ def api_update(item_id: int, payload: dict, db: Session = Depends(get_db)):
     if "source_platform" in payload:
         item.source_platform = (payload["source_platform"] or "").strip()
     if "source_url" in payload:
-        item.source_url = (payload["source_url"] or "").strip()
+        item.source_url = _clean_url_or_400(payload["source_url"], "来源链接")
     if "source_price" in payload:
         item.source_price = parse_decimal(payload.get("source_price"))
     if "source_currency" in payload:
@@ -846,11 +879,11 @@ def api_update(item_id: int, payload: dict, db: Session = Depends(get_db)):
         images = payload.get("image_urls") or []
         if isinstance(images, str):
             images = _parse_images(images)
-        item.images = images
+        item.images = _clean_image_urls(images)
     if "supplier_platform" in payload:
         item.supplier_platform = (payload["supplier_platform"] or "").strip()
     if "supplier_url" in payload:
-        item.supplier_url = (payload["supplier_url"] or "").strip()
+        item.supplier_url = _clean_url_or_400(payload["supplier_url"], "货源链接")
     if "supplier_price" in payload:
         item.supplier_price = parse_decimal(payload.get("supplier_price"))
     if "supplier_currency" in payload:
@@ -876,7 +909,10 @@ def api_update(item_id: int, payload: dict, db: Session = Depends(get_db)):
 
 
 @router.delete("/api/sourcing/{item_id}")
-def api_delete(item_id: int, db: Session = Depends(get_db)):
+def api_delete(
+    item_id: int, db: Session = Depends(get_db),
+    _manager: User = Depends(get_manager_or_admin),
+):
     item = db.get(SourcingItem, item_id)
     if item is None:
         return JSONResponse({"error": "not found"}, status_code=404)
@@ -908,7 +944,7 @@ def api_add_candidate(item_id: int, payload: dict, db: Session = Depends(get_db)
     candidate = SupplierCandidate(
         sourcing_item_id=item_id,
         platform=(payload.get("platform") or "").strip(),
-        url=payload["url"].strip(),
+        url=_clean_url_or_400(payload["url"], "候选货源链接"),
         price=parse_decimal(payload.get("price")),
         currency=(payload.get("currency") or "USD").strip().upper()[:3],
         note=(payload.get("note") or "").strip(),
@@ -982,6 +1018,10 @@ async def api_collect(request: Request, db: Session = Depends(get_db)):
     url = (payload.get("url") or "").strip()
     if not url:
         return JSONResponse({"error": "url is required"}, status_code=400)
+    if clean_http_url(url, allow_empty=False) is None:
+        return JSONResponse(
+            {"error": "url must be an http/https address"}, status_code=400
+        )
     existing = (
         db.query(SourcingItem).filter(SourcingItem.source_url == url).first()
     )
@@ -1017,7 +1057,7 @@ async def api_collect(request: Request, db: Session = Depends(get_db)):
         status=SourcingStatus.PENDING,
         notes="由采集插件创建。",
     )
-    item.images = [str(u) for u in images if u][:10]
+    item.images = _clean_image_urls([str(u) for u in images if u])[:10]
     db.add(item)
     db.commit()
     db.refresh(item)

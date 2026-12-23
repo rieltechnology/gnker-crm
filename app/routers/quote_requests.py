@@ -207,10 +207,96 @@ def approve_page(
     if req is None:
         return RedirectResponse(url="/quote-requests", status_code=303)
     qr_service.approve_request(db, req, user.id, review_note.strip())
+    # Generated quote inherits the opportunity/request owner, else
+    # the reviewer — never left unassigned in the pool.
+    if req.quote_id:
+        from app.models import Opportunity as _Opp, Quote as _Quote
+
+        quote = db.get(_Quote, req.quote_id)
+        if quote is not None and not quote.owner_user_id:
+            opp = (db.get(_Opp, req.opportunity_id)
+                   if req.opportunity_id else None)
+            quote.owner_user_id = (
+                (opp.owner_user_id if opp else None)
+                or req.owner_user_id or user.id)
+            db.commit()
     return RedirectResponse(
         url=f"/quote-requests/{req.id}?msg=已处理：{req.status_label}",
         status_code=303,
     )
+
+
+@router.post("/quote-requests/{request_id}/resend-email")
+def resend_email_page(
+    request_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """重发报价邮件 after a failed send (detail page entry point).
+
+    Only for requests whose recorded email_status is a failure;
+    re-sends the same quotation (with PDF) or holding email that
+    approval originally tried to send, and records the new status.
+    """
+    from app.models import Quote
+    from app.models.quote_request import STATUS_APPROVED, STATUS_QUOTED
+    from app.services.permissions import log_audit
+
+    req = db.get(QuoteRequest, request_id)
+    if req is None:
+        return RedirectResponse(url="/quote-requests", status_code=303)
+    if not (req.email_status or "").startswith("failed"):
+        return RedirectResponse(
+            url=f"/quote-requests/{req.id}?msg=邮件未失败，无需重发",
+            status_code=303)
+    greeting = f"Dear {req.contact_name}," if req.contact_name else "Dear Sir/Madam,"
+    if req.status == STATUS_QUOTED and req.quote_id:
+        quote = db.get(Quote, req.quote_id)
+        if quote is None:
+            return RedirectResponse(
+                url=f"/quote-requests/{req.id}?msg=报价单不存在，无法重发",
+                status_code=303)
+        total = (
+            f"{quote.currency} {float(quote.total):,.2f}"
+            if quote.total is not None
+            else "as detailed in the attached quotation"
+        )
+        validity = (
+            f", valid until {quote.valid_until.isoformat()}"
+            if quote.valid_until else "")
+        body = (
+            f"{greeting}\n\nThank you for your quote request. "
+            "After review, please find attached our quotation "
+            f"{quote.quote_number} for {req.product_label} "
+            f"(total {total}{validity}).\n\n"
+            "Please let us know if you need any adjustment to quantity, "
+            "configuration, or terms.\n\nBest regards,\nGNKER Sales"
+        )
+        req.email_status = qr_service._send_email(
+            db, req, f"Quotation {quote.quote_number} — GNKER", body,
+            quote_pdf=(f"quotation-{quote.quote_number}.pdf",
+                       qr_service._quote_pdf(db, req, quote)),
+        )
+    elif req.status == STATUS_APPROVED:
+        body = (
+            f"{greeting}\n\nThank you for your quote request for "
+            f"{req.product_label}. Your request has been approved and "
+            "our quotation is being prepared. We will send it to this "
+            "email address shortly.\n\nBest regards,\nGNKER Sales"
+        )
+        req.email_status = qr_service._send_email(
+            db, req, "Your GNKER quote request is approved", body)
+    else:
+        return RedirectResponse(
+            url=f"/quote-requests/{req.id}?msg=当前状态不能重发报价邮件",
+            status_code=303)
+    db.commit()
+    log_audit(db, user, "resend_email", "quote_request", req.id,
+              req.email_status)
+    msg = "报价邮件已重发" if not req.email_status.startswith("failed") \
+        else f"重发仍失败：{req.email_status}"
+    return RedirectResponse(
+        url=f"/quote-requests/{req.id}?msg={msg}", status_code=303)
 
 
 @router.post("/quote-requests/{request_id}/reject")
@@ -329,8 +415,12 @@ def price_tier_delete(
 ):
     tier = db.get(PriceTier, tier_id)
     if tier is not None:
+        detail = (f"{tier.product_slug} x{tier.min_qty} "
+                  f"{tier.currency} {tier.unit_price}")
         db.delete(tier)
         db.commit()
+        from app.services.permissions import log_audit
+        log_audit(db, _admin, "price_delete", "price_tier", tier_id, detail)
     return RedirectResponse(
         url="/settings/price-tables?msg=已删除", status_code=303
     )
@@ -382,6 +472,10 @@ async def price_tiers_import(
         db.add(tier)
         added += 1
     db.commit()
+    from app.services.permissions import log_audit
+    log_audit(db, _admin, "price_import", "price_tier", None,
+              f"added={added} skipped={skipped} "
+              f"rejected={','.join(rejected[:20])}")
     msg = f"CSV 导入完成：新增 {added} 档，跳过 {skipped} 行"
     if rejected:
         shown = "、".join(rejected[:8])

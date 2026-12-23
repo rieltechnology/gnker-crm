@@ -120,7 +120,7 @@
 <section class="detail-grid">
   <div class="card">
     <div class="card-head"><h2>员工工作量</h2><span class="card-hint">所选日期范围内新增商机</span></div>
-    <table class="table"><thead><tr><th>员工</th><th>角色</th><th>商机</th><th>成交</th><th>完成任务</th></tr></thead><tbody>
+    <table class="table"><thead><tr><th>员工</th><th>角色</th><th>商机</th><th>成交</th><th>累计完成任务</th></tr></thead><tbody>
     {% for u in extra.staff %}
       <tr><td><strong>{{ u.name }}</strong></td><td>{{ u.role }}</td>
       <td>{{ u.opps }}</td><td>{{ u.won }}</td><td>{{ u.tasks_done }}</td></tr>

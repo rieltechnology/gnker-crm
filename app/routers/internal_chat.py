@@ -31,6 +31,7 @@ from app.services.permissions import owner_visible
 router = APIRouter(tags=["internal_chat"])
 
 MAX_ATTACHMENT = 10 * 1024 * 1024
+MAX_BODY_CHARS = 4000
 
 
 def _member(db, conv_id, user_id):
@@ -70,7 +71,8 @@ def unread_api(db: Session = Depends(get_db),
 
 
 @router.get("/internal-chat")
-def chat_page(request: Request, conv: int = 0, db: Session = Depends(get_db),
+def chat_page(request: Request, conv: int = 0, error: str = "",
+              db: Session = Depends(get_db),
               user: User = Depends(get_current_user)):
     memberships = (db.query(InternalMember)
                    .filter(InternalMember.user_id == user.id).all())
@@ -120,7 +122,8 @@ def chat_page(request: Request, conv: int = 0, db: Session = Depends(get_db),
              .order_by(User.id).all())
     return templates.TemplateResponse(
         request, "functional/internal_chat.html",
-        page_ctx(request, "internal_chat", conversations=conversations,
+        page_ctx(request, "internal_chat", error=error,
+                 conversations=conversations,
                  selected=selected,
                  selected_title=_conv_title(db, selected, user.id) if selected else "",
                  messages=messages, members=[m for m in members if m],
@@ -132,7 +135,8 @@ def dm_create(peer_id: int = Form(...), db: Session = Depends(get_db),
               user: User = Depends(get_current_user)):
     peer = db.get(User, peer_id)
     if peer is None or not peer.is_active or peer.id == user.id:
-        return RedirectResponse(url="/internal-chat", status_code=303)
+        return RedirectResponse(
+            url="/internal-chat?error=请选择一位有效的同事", status_code=303)
     mine = {m.conversation_id for m in db.query(InternalMember)
             .filter(InternalMember.user_id == user.id).all()}
     for member in db.query(InternalMember).filter(
@@ -164,6 +168,10 @@ async def group_create(request: Request, db: Session = Depends(get_db),
             pass
     valid = [u.id for u in db.query(User).filter(
         User.id.in_(member_ids), User.is_active == True).all()]  # noqa: E712
+    if len(valid) < 2:
+        return RedirectResponse(
+            url="/internal-chat?error=群聊至少需要2人，请至少勾选一位同事",
+            status_code=303)
     conv = InternalConversation(kind="group", title=title, created_by=user.id)
     db.add(conv)
     db.flush()
@@ -203,6 +211,20 @@ async def send_message(conv_id: int, request: Request,
                        user: User = Depends(get_current_user)):
     if not _member(db, conv_id, user.id):
         return JSONResponse({"detail": "不是该会话成员"}, status_code=403)
+    if len(body or "") > MAX_BODY_CHARS:
+        return RedirectResponse(
+            url=f"/internal-chat?conv={conv_id}&error=消息太长，最多{MAX_BODY_CHARS}字",
+            status_code=303)
+    reply_to = None
+    if reply_to_id and reply_to_id.isdigit():
+        reply_to = (db.query(InternalMessage)
+                    .filter(InternalMessage.id == int(reply_to_id),
+                            InternalMessage.conversation_id == conv_id)
+                    .first())
+        if reply_to is None:
+            return RedirectResponse(
+                url=f"/internal-chat?conv={conv_id}&error=引用消息不在本会话",
+                status_code=303)
     conv = db.get(InternalConversation, conv_id)
     card = None
     if card_kind and card_id.isdigit():
@@ -240,7 +262,7 @@ async def send_message(conv_id: int, request: Request,
             mentions.append(uid)
     msg = InternalMessage(
         conversation_id=conv_id, sender_id=user.id, body=body.strip(),
-        reply_to_id=int(reply_to_id) if reply_to_id.isdigit() else None,
+        reply_to_id=reply_to.id if reply_to else None,
         card_json=json.dumps(card, ensure_ascii=False) if card else "",
         mentions_json=json.dumps(mentions), **attachment)
     db.add(msg)
@@ -270,6 +292,10 @@ def forward_card(conv_id: int = Form(...), card_kind: str = Form(...),
     """Forward a CRM record card to a colleague conversation."""
     if not _member(db, conv_id, user.id):
         return JSONResponse({"detail": "不是该会话成员"}, status_code=403)
+    if len(note or "") > MAX_BODY_CHARS:
+        return RedirectResponse(
+            url=f"/internal-chat?conv={conv_id}&error=消息太长，最多{MAX_BODY_CHARS}字",
+            status_code=303)
     card = _card_for(db, user, card_kind, card_id)
     if card is None:
         return JSONResponse({"detail": "记录不可见"}, status_code=404)

@@ -34,6 +34,7 @@ from app.database import SessionLocal
 from app.models import ExportLog, SourcingImage, SourcingItem, SourcingPlatformCopy, SourcingPlatformPrice
 from app.models.platform_export import TARGET_PLATFORMS, allowed_targets
 from app.services import image_store
+from app.services.security_guards import sanitize_spreadsheet_cell
 
 TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "data" / "platform_templates"
 
@@ -315,7 +316,10 @@ def write_xlsx(template: dict, rows: list, warnings: list | None = None) -> byte
     for i, row in enumerate(rows, start=2):
         for j, header in enumerate(headers, start=1):
             value = row.get(header, "")
-            sheet.cell(row=i, column=j, value="" if value is None else value)
+            sheet.cell(
+                row=i, column=j,
+                value=sanitize_spreadsheet_cell("" if value is None else value),
+            )
     for j, header in enumerate(headers, start=1):
         sheet.column_dimensions[sheet.cell(row=1, column=j).column_letter].width = min(
             max(len(header) + 4, 14), 40
@@ -358,10 +362,13 @@ def write_csv(template: dict, rows: list) -> bytes:
     headers = [c["header"] for c in template["columns"]]
     buf = io.StringIO(newline="")
     writer = csv.writer(buf, lineterminator="\n")
-    writer.writerow(headers)
+    writer.writerow([sanitize_spreadsheet_cell(h) for h in headers])
     for row in rows:
         writer.writerow(
-            ["" if row.get(h) is None else row.get(h) for h in headers]
+            [
+                sanitize_spreadsheet_cell("" if row.get(h) is None else row.get(h))
+                for h in headers
+            ]
         )
     return buf.getvalue().encode("utf-8")
 

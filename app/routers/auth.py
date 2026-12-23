@@ -6,6 +6,7 @@ app/services/sessions.py); there is no server-side session store.
 """
 
 import re
+import time
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
@@ -16,7 +17,12 @@ from app.models import User, UserRole
 from app.rendering import templates
 from app.routers.common import page_ctx
 from app.services.auth import get_admin_user, get_current_user
-from app.services.passwords import hash_password, verify_password
+from app.services.passwords import (
+    TOO_LONG_MESSAGE,
+    hash_password,
+    password_too_long,
+    verify_password,
+)
 from app.services.sessions import COOKIE_NAME, MAX_AGE, make_session_cookie
 
 router = APIRouter(tags=["auth"])
@@ -24,16 +30,52 @@ router = APIRouter(tags=["auth"])
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def _set_session(resp: RedirectResponse, user: User) -> RedirectResponse:
+def _is_https(request: Request) -> bool:
+    forwarded = (request.headers.get("x-forwarded-proto") or "").split(",")[0]
+    return request.url.scheme == "https" or forwarded.strip().lower() == "https"
+
+
+def _set_session(
+    resp: RedirectResponse, user: User, request: Request
+) -> RedirectResponse:
     resp.set_cookie(
         COOKIE_NAME,
         make_session_cookie(user.id),
         max_age=MAX_AGE,
         httponly=True,
         samesite="lax",
+        # Secure whenever the request arrived over HTTPS (directly or
+        # via the reverse proxy); plain-HTTP local dev still works.
+        secure=_is_https(request),
         path="/",
     )
     return resp
+
+
+# Login throttle: 10 failures per (IP, email) in 10 minutes locks
+# further attempts (even with the right password) until the window
+# passes. In-memory — single uvicorn process, same as inquiries.
+LOGIN_WINDOW_SECONDS = 600
+LOGIN_MAX_FAILURES = 10
+_login_failures: dict[tuple[str, str], list[float]] = {}
+
+
+def _login_ip(request: Request) -> str:
+    forwarded = (request.headers.get("x-forwarded-for") or "").split(",")
+    first = forwarded[0].strip() if forwarded else ""
+    return first or (request.client.host if request.client else "unknown")
+
+
+def _login_locked(ip: str, email: str) -> bool:
+    now = time.monotonic()
+    hits = [t for t in _login_failures.get((ip, email), [])
+            if t > now - LOGIN_WINDOW_SECONDS]
+    _login_failures[(ip, email)] = hits
+    return len(hits) >= LOGIN_MAX_FAILURES
+
+
+def _record_login_failure(ip: str, email: str) -> None:
+    _login_failures.setdefault((ip, email), []).append(time.monotonic())
 
 
 def _any_user(db: Session) -> bool:
@@ -70,6 +112,8 @@ def setup_create(
         error = "邮箱格式不对"
     elif len(password) < 8:
         error = "密码至少 8 位"
+    elif password_too_long(password):
+        error = TOO_LONG_MESSAGE
     elif password != password2:
         error = "两次输入的密码不一致"
     if error:
@@ -89,7 +133,7 @@ def setup_create(
     db.add(user)
     db.commit()
     db.refresh(user)
-    return _set_session(RedirectResponse(url="/dashboard", status_code=303), user)
+    return _set_session(RedirectResponse(url="/dashboard", status_code=303), user, request)
 
 
 # ---- Login / logout ----
@@ -112,25 +156,39 @@ def login_submit(
     db: Session = Depends(get_db),
 ):
     email = email.strip().lower()
+    ip = _login_ip(request)
+    if _login_locked(ip, email):
+        return templates.TemplateResponse(
+            request,
+            "auth/login.html",
+            page_ctx(
+                request, "login",
+                error="登录失败次数过多，已暂时锁定，请 10 分钟后再试",
+            ),
+            status_code=429,
+        )
     user = db.query(User).filter(User.email == email).first()
     if user is None or not user.is_active or not verify_password(password, user.password_hash):
+        _record_login_failure(ip, email)
         return templates.TemplateResponse(
             request,
             "auth/login.html",
             page_ctx(request, "login", error="邮箱或密码不对，或者账号已被停用"),
             status_code=401,
         )
+    _login_failures.pop((ip, email), None)
     from app.services.permissions import log_audit
     log_audit(db, user, "login", "user", user.id, "",
               request.client.host if request.client else "")
     target = next if next.startswith("/") and not next.startswith("//") else "/dashboard"
-    return _set_session(RedirectResponse(url=target, status_code=303), user)
+    return _set_session(RedirectResponse(url=target, status_code=303), user, request)
 
 
 @router.get("/logout")
-def logout():
+def logout(request: Request):
     resp = RedirectResponse(url="/login", status_code=303)
-    resp.delete_cookie(COOKIE_NAME, path="/")
+    resp.delete_cookie(COOKIE_NAME, path="/", secure=_is_https(request),
+                       httponly=True, samesite="lax")
     return resp
 
 
@@ -165,6 +223,8 @@ def password_change(
         error = "当前密码不对"
     elif len(password) < 8:
         error = "新密码至少 8 位"
+    elif password_too_long(password):
+        error = TOO_LONG_MESSAGE
     elif password != password2:
         error = "两次输入的新密码不一致"
     if error:
@@ -227,6 +287,8 @@ def users_create(
         error = "邮箱格式不对"
     elif len(password) < 8:
         error = "密码至少 8 位"
+    elif password_too_long(password):
+        error = TOO_LONG_MESSAGE
     elif db.query(User).filter(User.email == email).first():
         error = "这个邮箱已经有账号了"
     if error:
@@ -355,6 +417,8 @@ def users_reset_password(
         return _render(error="不能重置自己的密码，请用右上角的「修改密码」", status=400)
     if len(password) < 8:
         return _render(error="新密码至少 8 位", status=400)
+    if password_too_long(password):
+        return _render(error=TOO_LONG_MESSAGE, status=400)
     target.password_hash = hash_password(password)
     db.commit()
     return _render(success=f"已重置 {target.email} 的密码，请把新密码安全地告诉对方。")

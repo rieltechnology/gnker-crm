@@ -5,7 +5,7 @@ public one-click unsubscribe (/acquisition/unsubscribe). Sequences
 themselves run in the worker; this router only shows and manages them.
 """
 
-from fastapi import APIRouter, Depends, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -13,6 +13,7 @@ from app.config import settings
 from app.database import get_db
 from app.models import (
     AcquisitionCandidate,
+    User,
     AcquisitionLead,
     CandidateAIFit,
     CandidateStatus,
@@ -26,8 +27,28 @@ from app.services import acquisition as acq
 from app.services import candidate_ai
 from app.services import candidate_mining as mining
 from app.services import leads_workbench as wb
+from app.services.auth import get_current_user, get_manager_or_admin
 
 router = APIRouter(tags=["acquisition"])
+
+MAX_IMPORT_BYTES = 5 * 1024 * 1024  # 5MB import cap (file or pasted text)
+
+
+async def _read_import_text(payload: str, file) -> str:
+    """Import text from the paste box or the uploaded file, size-capped."""
+    text = (payload or "").strip()
+    if len(text.encode("utf-8")) > MAX_IMPORT_BYTES:
+        raise HTTPException(status_code=413, detail="导入内容超过 5MB 上限，请拆分后再导入")
+    if file is not None and file.filename:
+        raw = await file.read(MAX_IMPORT_BYTES + 1)
+        if len(raw) > MAX_IMPORT_BYTES:
+            raise HTTPException(
+                status_code=413, detail="导入文件超过 5MB 上限，请拆分后再导入"
+            )
+        text = raw.decode("utf-8-sig", errors="replace")
+    return text
+
+
 
 
 @router.get("/acquisition")
@@ -260,7 +281,10 @@ def candidate_reject(candidate_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/acquisition/candidates/bulk")
-async def candidates_bulk(request: Request, db: Session = Depends(get_db)):
+async def candidates_bulk(
+    request: Request, db: Session = Depends(get_db),
+    _manager: User = Depends(get_manager_or_admin),
+):
     """Bulk review actions: approve / reject / restore the checked
     candidates, or apply a threshold rule to all pending rows.
     Approval reuses the single-candidate path; nothing here sends
@@ -331,7 +355,10 @@ async def candidates_bulk(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/acquisition/sequences/start")
-async def sequences_start(request: Request, db: Session = Depends(get_db)):
+async def sequences_start(
+    request: Request, db: Session = Depends(get_db),
+    _manager: User = Depends(get_manager_or_admin),
+):
     """Start paused sequences (staggered by the daily cap). Sending
     still requires the outreach switch to be on."""
     form = await request.form()
@@ -360,11 +387,9 @@ async def import_preview(
     payload: str = Form(default=""),
     source: str = Form(default="distributor-research"),
     file: UploadFile | None = None,
+    _manager: User = Depends(get_manager_or_admin),
 ):
-    text = (payload or "").strip()
-    if file is not None and file.filename:
-        raw = await file.read()
-        text = raw.decode("utf-8-sig", errors="replace")
+    text = await _read_import_text(payload, file)
     try:
         rows = acq.parse_import_text(text)
     except ValueError as e:
@@ -396,11 +421,9 @@ async def import_confirm(
     payload: str = Form(default=""),
     source: str = Form(default="distributor-research"),
     file: UploadFile | None = None,
+    _manager: User = Depends(get_manager_or_admin),
 ):
-    text = (payload or "").strip()
-    if file is not None and file.filename:
-        raw = await file.read()
-        text = raw.decode("utf-8-sig", errors="replace")
+    text = await _read_import_text(payload, file)
     try:
         rows = acq.parse_import_text(text)
     except ValueError as e:
@@ -431,14 +454,12 @@ async def customs_import_preview(
     db: Session = Depends(get_db),
     payload: str = Form(default=""),
     file: UploadFile | None = None,
+    _manager: User = Depends(get_manager_or_admin),
 ):
     """Preview a customs-name import: rows only ever land in the
     candidate queue (pending) for AI screening + enrichment — never
     as leads, never into a sequence."""
-    text = (payload or "").strip()
-    if file is not None and file.filename:
-        raw = await file.read()
-        text = raw.decode("utf-8-sig", errors="replace")
+    text = await _read_import_text(payload, file)
     try:
         rows = acq.parse_customs_payload(text)
     except ValueError as e:
@@ -470,11 +491,9 @@ async def customs_import_confirm(
     db: Session = Depends(get_db),
     payload: str = Form(default=""),
     file: UploadFile | None = None,
+    _manager: User = Depends(get_manager_or_admin),
 ):
-    text = (payload or "").strip()
-    if file is not None and file.filename:
-        raw = await file.read()
-        text = raw.decode("utf-8-sig", errors="replace")
+    text = await _read_import_text(payload, file)
     try:
         rows = acq.parse_customs_payload(text)
     except ValueError as e:
@@ -500,7 +519,10 @@ async def customs_import_confirm(
 
 
 @router.post("/acquisition/candidates/{candidate_id}/enrich")
-def candidate_enrich(candidate_id: int, db: Session = Depends(get_db)):
+def candidate_enrich(
+    candidate_id: int, db: Session = Depends(get_db),
+    _manager: User = Depends(get_manager_or_admin),
+):
     """Enrich one pending, screened, high-fit candidate (human
     action): crawl the site, verify with Hunter when configured,
     record public LinkedIn links. The result is shown on the card
@@ -558,6 +580,10 @@ def sequence_resume(
         .filter(OutreachSequence.lead_id == lead_id)
         .first()
     )
+    lead = db.get(AcquisitionLead, lead_id)
+    if lead is not None and lead.status == LeadStatus.DEAD:
+        # Unsubscribed is terminal: resume must never re-activate it.
+        return RedirectResponse(url=_back_url(back, "unsubscribed"), status_code=303)
     if seq is not None and seq.status == SequenceStatus.PAUSED:
         from datetime import datetime
 
@@ -810,7 +836,10 @@ def leads_workbench(
 
 
 @router.post("/acquisition/leads/bulk")
-async def leads_bulk(request: Request, db: Session = Depends(get_db)):
+async def leads_bulk(
+    request: Request, db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
     """Bulk workbench actions: start / pause / set wave. Start
     reuses the phase-1 path (daily-cap staggering; the outreach
     switch still governs sending)."""
@@ -825,6 +854,8 @@ async def leads_bulk(request: Request, db: Session = Depends(get_db)):
         except (TypeError, ValueError):
             continue
     notice = "bulk-none"
+    if action == "start" and not user.is_manager_or_admin:
+        raise HTTPException(status_code=403, detail="manager required")
     if action == "start":
         result = wb.bulk_start(db, ids)
         notice = f"bulk-started:{result['started']}:{result['skipped']}"
@@ -850,7 +881,10 @@ def lead_set_wave(
 
 
 @router.get("/acquisition/leads/export.csv")
-def leads_export(request: Request, db: Session = Depends(get_db)):
+def leads_export(
+    request: Request, db: Session = Depends(get_db),
+    _manager: User = Depends(get_manager_or_admin),
+):
     """CSV export of the selected leads (ids param) or the
     current filtered set. No prices anywhere."""
     from fastapi.responses import Response

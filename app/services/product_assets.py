@@ -213,15 +213,33 @@ def read_asset_bytes(asset: ProductAsset) -> bytes:
     return path.read_bytes()
 
 
-def delete_product_asset_files(product: Product) -> None:
-    """Best-effort file cleanup before a product row is deleted."""
+def product_asset_file_paths(product: Product) -> list[Path]:
+    """On-disk paths of a product's asset files (collect BEFORE the
+    row delete so files are only unlinked after the transaction
+    commits — a failed delete must not orphan the rows)."""
+    paths = []
     for asset in list(product.assets or []):
         try:
-            path = asset_path(asset)
+            paths.append(asset_path(asset))
+        except ValueError:
+            pass
+    return paths
+
+
+def delete_files(paths) -> None:
+    """Best-effort unlink; call only after the DB commit succeeded."""
+    for path in paths:
+        try:
             if path.is_file():
                 path.unlink()
-        except (ValueError, OSError):
+        except OSError:
             pass
+
+
+def delete_product_asset_files(product: Product) -> None:
+    """Best-effort file cleanup (legacy helper; prefer collecting
+    paths and deleting after commit)."""
+    delete_files(product_asset_file_paths(product))
 
 
 def assets_for_product(db: Session, product_id: int) -> list[ProductAsset]:

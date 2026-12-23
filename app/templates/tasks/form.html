@@ -17,7 +17,13 @@
       </div>
       <div class="field">
         <label>负责人</label>
-        <input type="text" name="owner" value="{{ task.owner if task else '' }}">
+        <select name="owner_user_id">
+          <option value="">— 未分配 —</option>
+          {% for u in staff or [] %}
+          <option value="{{ u.id }}" {% if (task and task.owner_user_id == u.id) or (not task and current_user_id == u.id) %}selected{% endif %}>{{ u.display_name or u.email }}</option>
+          {% endfor %}
+        </select>
+        {% if task and task.owner and not task.owner_user_id %}<span class="hint">旧负责人文本：{{ task.owner }}（未关联员工账号）</span>{% endif %}
       </div>
       <div class="field">
         <label>关联类型</label>

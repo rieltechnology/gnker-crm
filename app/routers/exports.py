@@ -21,6 +21,7 @@ from app.services import excel as excel_service
 router = APIRouter(tags=["exports"])
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+MAX_IMPORT_BYTES = 5 * 1024 * 1024  # 5MB import cap
 
 
 def _xlsx_response(data: bytes, filename: str) -> Response:
@@ -78,7 +79,21 @@ async def import_companies(
             ),
             status_code=400,
         )
-    data = await file.read()
+    data = await file.read(MAX_IMPORT_BYTES + 1)
+    if len(data) > MAX_IMPORT_BYTES:
+        return templates.TemplateResponse(
+            request,
+            "companies/import_result.html",
+            page_ctx(
+                request,
+                "companies",
+                created=[],
+                skipped=[],
+                errors=[{"row": "—", "reason": "文件超过 5MB 上限，请拆分后再导入"}],
+                total_rows=0,
+            ),
+            status_code=400,
+        )
     rows, file_error = excel_service.parse_company_import(data)
     if file_error:
         return templates.TemplateResponse(

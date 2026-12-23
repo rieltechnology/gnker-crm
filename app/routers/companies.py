@@ -12,7 +12,7 @@ from app.models.note import NoteType
 from app.models.task import TaskStatus
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_list, paginate_query, parse_int
-from app.services.auth import get_admin_user
+from app.services.auth import get_admin_user, get_current_user
 from app.services.permissions import log_audit
 
 router = APIRouter(tags=["companies"])
@@ -27,6 +27,7 @@ def _serialize(c: Company) -> dict:
         "type": c.type,
         "source": c.source,
         "notes": c.notes,
+        "owner_user_id": c.owner_user_id,
         "created_at": c.created_at.isoformat() if c.created_at else None,
     }
 
@@ -94,23 +95,54 @@ def list_page(
     )
 
 
+def _duplicate_warnings(db, name, website, exclude_id=None):
+    """Same-name / same-domain warnings for manual company creation."""
+    warnings = []
+    name = (name or "").strip()
+    domain = _company_domain(website or "")
+    rows = db.query(Company).filter(Company.deleted_at.is_(None)).all()
+    for c in rows:
+        if exclude_id and c.id == exclude_id:
+            continue
+        if name and c.name.strip().lower() == name.lower():
+            warnings.append(f"已存在同名公司「{c.name}」（#{c.id}）")
+        elif domain and _company_domain(c.website or "") == domain:
+            warnings.append(f"已存在同域名公司「{c.name}」（{domain}，#{c.id}）")
+    return warnings
+
+
 @router.get("/companies/new")
 def new_page(request: Request):
     return templates.TemplateResponse(
-        request, "companies/form.html", page_ctx(request, "companies", company=None)
+        request, "companies/form.html",
+        page_ctx(request, "companies", company=None, warning="", values=None),
     )
 
 
 @router.post("/companies/new")
 def create_page(
+    request: Request,
     name: str = Form(...),
     website: str = Form(""),
     country: str = Form(""),
     type: str = Form(""),
     source: str = Form(""),
     notes: str = Form(""),
+    confirm_duplicate: str = Form(""),
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
+    warnings = _duplicate_warnings(db, name, website)
+    if warnings and confirm_duplicate not in ("1", "on", "true", "yes"):
+        values = {"name": name, "website": website, "country": country,
+                  "type": type, "source": source, "notes": notes}
+        return templates.TemplateResponse(
+            request, "companies/form.html",
+            page_ctx(request, "companies", company=None,
+                     warning="；".join(warnings) + "。如确认不是重复，勾选下方确认后可继续保存。",
+                     values=values),
+            status_code=400,
+        )
     company = Company(
         name=name.strip(),
         website=website.strip(),
@@ -118,6 +150,7 @@ def create_page(
         type=type.strip(),
         source=source.strip(),
         notes=notes.strip(),
+        owner_user_id=current_user.id,
     )
     db.add(company)
     db.commit()
@@ -504,7 +537,8 @@ def edit_page(request: Request, company_id: int, db: Session = Depends(get_db)):
     if company is None:
         return RedirectResponse(url="/companies", status_code=303)
     return templates.TemplateResponse(
-        request, "companies/form.html", page_ctx(request, "companies", company=company)
+        request, "companies/form.html",
+        page_ctx(request, "companies", company=company, warning="", values=None),
     )
 
 
@@ -563,7 +597,10 @@ def api_get(company_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/api/companies", status_code=201)
-def api_create(payload: dict, db: Session = Depends(get_db)):
+def api_create(payload: dict, db: Session = Depends(get_db),
+               current_user=Depends(get_current_user)):
+    warnings = _duplicate_warnings(
+        db, payload.get("name") or "", payload.get("website") or "")
     company = Company(
         name=(payload.get("name") or "").strip(),
         website=(payload.get("website") or "").strip(),
@@ -571,13 +608,16 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
         type=(payload.get("type") or "").strip(),
         source=(payload.get("source") or "").strip(),
         notes=(payload.get("notes") or "").strip(),
+        owner_user_id=current_user.id,
     )
     if not company.name:
         raise HTTPException(status_code=400, detail="name is required")
     db.add(company)
     db.commit()
     db.refresh(company)
-    return _serialize(company)
+    out = _serialize(company)
+    out["warnings"] = warnings
+    return out
 
 
 @router.put("/api/companies/{company_id}")

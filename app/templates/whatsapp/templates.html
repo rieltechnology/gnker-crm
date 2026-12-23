@@ -24,7 +24,7 @@
 <section class="card">
   {% if templates %}
   <table class="table">
-    <thead><tr><th>模板</th><th>号码</th><th>分类</th><th>状态</th><th>正文</th><th>上次同步</th></tr></thead>
+    <thead><tr><th>模板</th><th>号码</th><th>分类</th><th>状态</th><th>正文</th><th>上次同步</th><th>操作</th></tr></thead>
     <tbody>
       {% for t in templates %}
       <tr>
@@ -39,6 +39,7 @@
         </td>
         <td style="white-space: pre-wrap">{{ template_bodies.get(t.id, "") }}</td>
         <td>{{ t.last_synced_at | shanghai('%Y-%m-%d %H:%M') if t.last_synced_at else "—" }}</td>
+        <td><form method="post" action="/whatsapp/templates/{{ t.id }}/delete" onsubmit="return confirm('删除本地模板记录？Meta 侧模板不会删除，刷新状态后可能同步回来。')"><button class="btn btn-sm btn-danger" type="submit">删除</button></form></td>
       </tr>
       {% endfor %}
     </tbody>

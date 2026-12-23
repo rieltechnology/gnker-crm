@@ -135,22 +135,26 @@ def resolve_companies(db: Session, filters: dict) -> list[Company]:
         query = query.filter(Company.country == filters["country"])
     companies = query.order_by(Company.name.asc()).all()
     if filters.get("stage"):
-        stage_ids = {
-            r[0] for r in db.query(Opportunity.company_id)
-            .filter(Opportunity.stage == filters["stage"])
-            .distinct().all()
-        }
-        # Enum stored by name in Postgres, value in SQLite — match both.
+        # Only ever filter with the enum object: comparing the PG enum
+        # column to a raw string (value or NAME) 500s on Postgres.
+        # Accept both the stored value ("询盘") and the member name
+        # ("INQUIRY") in saved filters; unknown stage matches nothing.
         from app.models.opportunity import OpportunityStage
 
-        for stage in OpportunityStage:
-            if stage.value == filters["stage"]:
-                stage_ids.update(
-                    r[0] for r in db.query(Opportunity.company_id)
-                    .filter(Opportunity.stage == stage.name)
-                    .distinct().all()
-                )
-        companies = [c for c in companies if c.id in stage_ids]
+        stage_obj = None
+        try:
+            stage_obj = OpportunityStage(filters["stage"])
+        except ValueError:
+            stage_obj = OpportunityStage.__members__.get(filters["stage"])
+        if stage_obj is None:
+            companies = []
+        else:
+            stage_ids = {
+                r[0] for r in db.query(Opportunity.company_id)
+                .filter(Opportunity.stage == stage_obj)
+                .distinct().all()
+            }
+            companies = [c for c in companies if c.id in stage_ids]
     if filters.get("tag"):
         tag_ids = {
             r[0] for r in db.query(CustomerTag.company_id)

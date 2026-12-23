@@ -5,6 +5,7 @@
 
 {% block content %}
 <section class="card form-card">
+  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
   <form method="post" action="{% if sample %}/samples/{{ sample.id }}/edit{% else %}/samples/new{% endif %}">
     <div class="form-grid">
       <div class="field">

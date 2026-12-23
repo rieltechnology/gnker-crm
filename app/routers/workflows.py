@@ -9,10 +9,11 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Workflow, WorkflowRun
+from app.models import User, Workflow, WorkflowRun
 from app.rendering import templates
 from app.routers.common import page_ctx
 from app.services import workflows as workflow_service
+from app.services.auth import get_manager_or_admin
 
 router = APIRouter(tags=["workflows"])
 
@@ -47,7 +48,10 @@ def workflows_page(request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/workflows/{key}/toggle")
-def workflow_toggle(key: str, db: Session = Depends(get_db)):
+def workflow_toggle(
+    key: str, db: Session = Depends(get_db),
+    _manager: User = Depends(get_manager_or_admin),
+):
     workflow = db.query(Workflow).filter(Workflow.key == key).first()
     if workflow is not None:
         workflow.enabled = not workflow.enabled
@@ -56,7 +60,10 @@ def workflow_toggle(key: str, db: Session = Depends(get_db)):
 
 
 @router.post("/workflows/{key}/run")
-def workflow_run_now(key: str, db: Session = Depends(get_db)):
+def workflow_run_now(
+    key: str, db: Session = Depends(get_db),
+    _manager: User = Depends(get_manager_or_admin),
+):
     workflow = db.query(Workflow).filter(Workflow.key == key).first()
     if workflow is not None and workflow.enabled:
         workflow_service.run_workflow(db, workflow)

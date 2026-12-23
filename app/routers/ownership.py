@@ -55,12 +55,24 @@ def claim(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Sales claims an unassigned-pool record; becomes theirs only."""
-    obj, attr = _load(db, entity, entity_id)
-    if getattr(obj, attr):
+    """Sales claims an unassigned-pool record; becomes theirs only.
+
+    Atomic: a single UPDATE ... WHERE owner IS NULL decides the
+    winner, so two simultaneous claims cannot both succeed (the
+    loser's rowcount is 0 -> 409)."""
+    _load(db, entity, entity_id)  # 404 for unknown entity/record
+    model, attr = ENTITIES[entity]
+    column = getattr(model, attr)
+    updated = (
+        db.query(model)
+        .filter(model.id == entity_id, column.is_(None))
+        .update({column: user.id}, synchronize_session=False)
+    )
+    if not updated:
+        db.rollback()
         raise HTTPException(status_code=409, detail="already owned")
-    setattr(obj, attr, user.id)
     db.commit()
+    db.expire_all()
     log_audit(db, user, "claim", entity, entity_id)
     target = next if next.startswith("/") and not next.startswith("//") else "/today"
     return RedirectResponse(url=target, status_code=303)

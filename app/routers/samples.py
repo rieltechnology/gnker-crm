@@ -8,6 +8,8 @@ from app.database import get_db
 from app.models import Company, Opportunity, Sample
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_query, parse_date, parse_decimal, parse_int
+from app.services.auth import get_current_user
+from app.services.permissions import log_audit
 
 router = APIRouter(tags=["samples"])
 
@@ -24,6 +26,7 @@ def _serialize(s: Sample) -> dict:
         "shipped_date": s.shipped_date.isoformat() if s.shipped_date else None,
         "delivered_date": s.delivered_date.isoformat() if s.delivered_date else None,
         "feedback": s.feedback,
+        "owner_user_id": s.owner_user_id,
         "created_at": s.created_at.isoformat() if s.created_at else None,
     }
 
@@ -45,6 +48,37 @@ def _opp_map(db: Session):
     opps = db.query(Opportunity).order_by(Opportunity.id.desc()).all()
     companies = {c.id: c.name for c in db.query(Company).all()}
     return opps, companies
+
+
+def _validate(quantity, fee, shipped, delivered) -> str:
+    if quantity is not None and quantity < 0:
+        return "样品数量不能为负数"
+    if fee is not None and fee < 0:
+        return "样品费用不能为负数"
+    if shipped and delivered and delivered < shipped:
+        return "签收日期不能早于寄出日期"
+    return ""
+
+
+def _owner_for(db, opportunity_id, creator_id):
+    opp = (db.query(Opportunity)
+           .execution_options(skip_ownership_filter=True)
+           .filter(Opportunity.id == opportunity_id).first()
+           if opportunity_id else None)
+    if opp is not None and opp.owner_user_id:
+        return opp.owner_user_id
+    return creator_id
+
+
+def _form_error(request, db, sample, opportunity_id, error):
+    opps, companies = _opp_map(db)
+    return templates.TemplateResponse(
+        request, "samples/form.html",
+        page_ctx(request, "samples", sample=sample, opportunities=opps,
+                 companies=companies,
+                 preselect_opportunity=opportunity_id, error=error),
+        status_code=400,
+    )
 
 
 # ---- Pages ----
@@ -94,12 +128,14 @@ def new_page(
             opportunities=opps,
             companies=companies,
             preselect_opportunity=opportunity_id or "",
+            error="",
         ),
     )
 
 
 @router.post("/samples/new")
 def create_page(
+    request: Request,
     opportunity_id: int = Form(...),
     product_name: str = Form(...),
     quantity: str = Form("1"),
@@ -110,11 +146,19 @@ def create_page(
     delivered_date: str = Form(""),
     feedback: str = Form(""),
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
+    qty = parse_int(quantity, 1)
+    qty = 1 if qty is None else qty
+    err = _validate(qty, parse_decimal(fee),
+                    parse_date(shipped_date), parse_date(delivered_date))
+    if err:
+        return _form_error(request, db, None, opportunity_id, err)
     sample = Sample(
         opportunity_id=opportunity_id,
+        owner_user_id=_owner_for(db, opportunity_id, current_user.id),
         product_name=product_name.strip(),
-        quantity=parse_int(quantity, 1) or 1,
+        quantity=qty,
         fee=parse_decimal(fee),
         currency=(currency or "USD").strip().upper()[:3],
         tracking_number=tracking_number.strip(),
@@ -166,12 +210,14 @@ def edit_page(request: Request, sample_id: int, db: Session = Depends(get_db)):
             opportunities=opps,
             companies=companies,
             preselect_opportunity=sample.opportunity_id,
+            error="",
         ),
     )
 
 
 @router.post("/samples/{sample_id}/edit")
 def update_page(
+    request: Request,
     sample_id: int,
     opportunity_id: int = Form(...),
     product_name: str = Form(...),
@@ -187,9 +233,15 @@ def update_page(
     sample = db.get(Sample, sample_id)
     if sample is None:
         return RedirectResponse(url="/samples", status_code=303)
+    qty = parse_int(quantity, 1)
+    qty = 1 if qty is None else qty
+    err = _validate(qty, parse_decimal(fee),
+                    parse_date(shipped_date), parse_date(delivered_date))
+    if err:
+        return _form_error(request, db, sample, opportunity_id, err)
     sample.opportunity_id = opportunity_id
     sample.product_name = product_name.strip()
-    sample.quantity = parse_int(quantity, 1) or 1
+    sample.quantity = qty
     sample.fee = parse_decimal(fee)
     sample.currency = (currency or "USD").strip().upper()[:3]
     sample.tracking_number = tracking_number.strip()
@@ -201,11 +253,14 @@ def update_page(
 
 
 @router.post("/samples/{sample_id}/delete")
-def delete_page(sample_id: int, db: Session = Depends(get_db)):
+def delete_page(sample_id: int, db: Session = Depends(get_db),
+                current_user=Depends(get_current_user)):
     sample = db.get(Sample, sample_id)
     if sample is not None:
+        label = sample.product_name
         db.delete(sample)
         db.commit()
+        log_audit(db, current_user, "delete", "sample", sample_id, label)
     return RedirectResponse(url="/samples", status_code=303)
 
 
@@ -229,15 +284,25 @@ def api_get(sample_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/api/samples", status_code=201)
-def api_create(payload: dict, db: Session = Depends(get_db)):
+def api_create(payload: dict, db: Session = Depends(get_db),
+               current_user=Depends(get_current_user)):
     if not (payload.get("product_name") or "").strip():
         raise HTTPException(status_code=400, detail="product_name is required")
     if not parse_int(payload.get("opportunity_id")):
         raise HTTPException(status_code=400, detail="opportunity_id is required")
+    qty = parse_int(payload.get("quantity"), 1)
+    qty = 1 if qty is None else qty
+    err = _validate(qty, parse_decimal(payload.get("fee")),
+                    parse_date(payload.get("shipped_date")),
+                    parse_date(payload.get("delivered_date")))
+    if err:
+        raise HTTPException(status_code=400, detail=err)
     sample = Sample(
         opportunity_id=int(payload["opportunity_id"]),
+        owner_user_id=_owner_for(
+            db, int(payload["opportunity_id"]), current_user.id),
         product_name=payload["product_name"].strip(),
-        quantity=parse_int(payload.get("quantity"), 1) or 1,
+        quantity=qty,
         fee=parse_decimal(payload.get("fee")),
         currency=(payload.get("currency") or "USD").strip().upper()[:3],
         tracking_number=(payload.get("tracking_number") or "").strip(),
@@ -256,12 +321,25 @@ def api_update(sample_id: int, payload: dict, db: Session = Depends(get_db)):
     sample = db.get(Sample, sample_id)
     if sample is None:
         raise HTTPException(status_code=404, detail="not found")
+    _qty = parse_int(payload.get("quantity"), sample.quantity) \
+        if "quantity" in payload else sample.quantity
+    _qty = sample.quantity if _qty is None else _qty
+    err = _validate(
+        _qty,
+        parse_decimal(payload.get("fee")) if "fee" in payload else sample.fee,
+        parse_date(payload.get("shipped_date"))
+        if "shipped_date" in payload else sample.shipped_date,
+        parse_date(payload.get("delivered_date"))
+        if "delivered_date" in payload else sample.delivered_date,
+    )
+    if err:
+        raise HTTPException(status_code=400, detail=err)
     if "opportunity_id" in payload and parse_int(payload.get("opportunity_id")):
         sample.opportunity_id = int(payload["opportunity_id"])
     if "product_name" in payload:
         sample.product_name = (payload["product_name"] or "").strip()
     if "quantity" in payload:
-        sample.quantity = parse_int(payload.get("quantity"), 1) or 1
+        sample.quantity = _qty
     if "fee" in payload:
         sample.fee = parse_decimal(payload.get("fee"))
     if "currency" in payload:
@@ -279,10 +357,13 @@ def api_update(sample_id: int, payload: dict, db: Session = Depends(get_db)):
 
 
 @router.delete("/api/samples/{sample_id}")
-def api_delete(sample_id: int, db: Session = Depends(get_db)):
+def api_delete(sample_id: int, db: Session = Depends(get_db),
+               current_user=Depends(get_current_user)):
     sample = db.get(Sample, sample_id)
     if sample is None:
         raise HTTPException(status_code=404, detail="not found")
+    label = sample.product_name
     db.delete(sample)
     db.commit()
+    log_audit(db, current_user, "delete", "sample", sample_id, label)
     return {"deleted": sample_id}

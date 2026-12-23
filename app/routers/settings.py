@@ -11,7 +11,7 @@ value is shown exactly once, at creation; only its SHA-256 hash is stored.
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -23,14 +23,66 @@ from app.routers.common import page_ctx, parse_date, parse_decimal
 from app.services import app_settings
 from app.services.api_tokens import hash_token
 from app.services.auth import get_admin_user
+from app.services.permissions import log_audit
 
 router = APIRouter(tags=["settings"])
 
 
-# ---- Fee rates ----
+# ---- Fee rates (admin only; every change is audited) ----
+
+_PCT_FIELDS = ("commission_pct", "transaction_fee_pct")
+_MONEY_FIELDS = ("commission_min", "fixed_fee", "fulfillment_fee")
+
+
+def _validated_fee_values(form_values: dict) -> dict:
+    """Parse + range-check fee numbers. Percent fields must be
+    0-100, money fields >= 0; a non-empty unparseable value is a
+    400, never silently stored as NULL."""
+    parsed = {}
+    for field in _PCT_FIELDS + _MONEY_FIELDS:
+        raw = form_values.get(field, "")
+        if raw is None or str(raw).strip() == "":
+            parsed[field] = None
+            continue
+        value = parse_decimal(raw)
+        if value is None:
+            raise HTTPException(status_code=400, detail=f"{field} 不是有效数字")
+        if field in _PCT_FIELDS and not (0 <= value <= 100):
+            raise HTTPException(
+                status_code=400, detail=f"{field} 必须在 0-100 之间（百分比）"
+            )
+        if field in _MONEY_FIELDS and value < 0:
+            raise HTTPException(status_code=400, detail=f"{field} 不能为负数")
+        parsed[field] = value
+    tiers_raw = (form_values.get("tiers_json") or "[]").strip() or "[]"
+    try:
+        import json as _json
+
+        tiers = _json.loads(tiers_raw)
+    except Exception:
+        raise HTTPException(status_code=400, detail="tiers_json 不是有效 JSON")
+    if isinstance(tiers, list):
+        for tier in tiers:
+            if isinstance(tier, dict) and tier.get("pct") is not None:
+                try:
+                    pct = float(tier["pct"])
+                except (TypeError, ValueError):
+                    raise HTTPException(
+                        status_code=400, detail="tiers_json 里的 pct 不是有效数字"
+                    )
+                if not (0 <= pct <= 100):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="tiers_json 里的 pct 必须在 0-100 之间",
+                    )
+    parsed["tiers_json"] = tiers_raw
+    return parsed
 
 @router.get("/settings/fees")
-def fees_page(request: Request, db: Session = Depends(get_db)):
+def fees_page(
+    request: Request, db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
     rates = (
         db.query(FeeRate)
         .order_by(FeeRate.platform.asc(), FeeRate.category.asc(), FeeRate.id.asc())
@@ -59,18 +111,24 @@ def fees_new(
     source: str = Form(""),
     notes: str = Form(""),
     db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
 ):
+    values = _validated_fee_values({
+        "commission_pct": commission_pct, "commission_min": commission_min,
+        "transaction_fee_pct": transaction_fee_pct, "fixed_fee": fixed_fee,
+        "fulfillment_fee": fulfillment_fee, "tiers_json": tiers_json,
+    })
     rate = FeeRate(
         platform=platform.strip(),
         category=category.strip(),
         fulfillment_mode=fulfillment_mode.strip(),
-        commission_pct=parse_decimal(commission_pct),
-        commission_min=parse_decimal(commission_min),
-        transaction_fee_pct=parse_decimal(transaction_fee_pct),
-        fixed_fee=parse_decimal(fixed_fee),
-        fulfillment_fee=parse_decimal(fulfillment_fee),
+        commission_pct=values["commission_pct"],
+        commission_min=values["commission_min"],
+        transaction_fee_pct=values["transaction_fee_pct"],
+        fixed_fee=values["fixed_fee"],
+        fulfillment_fee=values["fulfillment_fee"],
         currency=(currency or "USD").strip().upper()[:3],
-        tiers_json=(tiers_json or "[]").strip(),
+        tiers_json=values["tiers_json"],
         version=(version or "").strip(),
         effective_date=parse_date(effective_date),
         source=source.strip(),
@@ -79,6 +137,9 @@ def fees_new(
     )
     db.add(rate)
     db.commit()
+    db.refresh(rate)
+    log_audit(db, admin, "fee_rate_create", "fee_rate", rate.id,
+              f"{rate.platform}/{rate.category} commission_pct={rate.commission_pct}")
     return RedirectResponse(url="/settings/fees", status_code=303)
 
 
@@ -101,35 +162,48 @@ def fees_edit(
     notes: str = Form(""),
     is_active: str = Form("on"),
     db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
 ):
     rate = db.get(FeeRate, rate_id)
     if rate is None:
         return RedirectResponse(url="/settings/fees", status_code=303)
+    values = _validated_fee_values({
+        "commission_pct": commission_pct, "commission_min": commission_min,
+        "transaction_fee_pct": transaction_fee_pct, "fixed_fee": fixed_fee,
+        "fulfillment_fee": fulfillment_fee, "tiers_json": tiers_json,
+    })
     rate.platform = platform.strip()
     rate.category = category.strip()
     rate.fulfillment_mode = fulfillment_mode.strip()
-    rate.commission_pct = parse_decimal(commission_pct)
-    rate.commission_min = parse_decimal(commission_min)
-    rate.transaction_fee_pct = parse_decimal(transaction_fee_pct)
-    rate.fixed_fee = parse_decimal(fixed_fee)
-    rate.fulfillment_fee = parse_decimal(fulfillment_fee)
+    rate.commission_pct = values["commission_pct"]
+    rate.commission_min = values["commission_min"]
+    rate.transaction_fee_pct = values["transaction_fee_pct"]
+    rate.fixed_fee = values["fixed_fee"]
+    rate.fulfillment_fee = values["fulfillment_fee"]
     rate.currency = (currency or "USD").strip().upper()[:3]
-    rate.tiers_json = (tiers_json or "[]").strip()
+    rate.tiers_json = values["tiers_json"]
     rate.version = (version or "").strip()
     rate.effective_date = parse_date(effective_date)
     rate.source = source.strip()
     rate.notes = notes.strip()
     rate.is_active = is_active == "on"
     db.commit()
+    log_audit(db, admin, "fee_rate_edit", "fee_rate", rate.id,
+              f"{rate.platform}/{rate.category} commission_pct={rate.commission_pct}")
     return RedirectResponse(url="/settings/fees", status_code=303)
 
 
 @router.post("/settings/fees/{rate_id}/delete")
-def fees_delete(rate_id: int, db: Session = Depends(get_db)):
+def fees_delete(
+    rate_id: int, db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
     rate = db.get(FeeRate, rate_id)
     if rate is not None:
+        detail = f"{rate.platform}/{rate.category}"
         db.delete(rate)
         db.commit()
+        log_audit(db, admin, "fee_rate_delete", "fee_rate", rate_id, detail)
     return RedirectResponse(url="/settings/fees", status_code=303)
 
 

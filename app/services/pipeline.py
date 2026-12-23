@@ -248,6 +248,15 @@ def ensure_stuck_followup_tasks(db: Session, now: datetime | None = None) -> dic
     """
     from app.models import Task
     from app.models.task import TaskStatus
+    from app.services.permissions import current_user_ctx
+
+    # A sales/readonly page load must never write (and must never
+    # retire other people's tasks through the ownership filter):
+    # stuck-task upkeep runs from manager/admin loads and the
+    # daily workflow (no user context) only.
+    ctx = current_user_ctx()
+    if ctx is not None and ctx[1] in ("sales", "readonly"):
+        return {"created": 0, "completed": 0}
 
     now = now or datetime.utcnow()
     cutoff = _stuck_cutoff(now)
@@ -257,16 +266,19 @@ def ensure_stuck_followup_tasks(db: Session, now: datetime | None = None) -> dic
 
     stuck_rows = (
         db.query(Opportunity, Company.name)
+        .execution_options(skip_ownership_filter=True)
         .join(Company, Opportunity.company_id == Company.id)
         .filter(
             Opportunity.stage.in_(OPEN_STAGES),
             Opportunity.updated_at < cutoff,
+            Opportunity.deleted_at.is_(None),
         )
         .all()
     )
     stuck_ids = set()
     open_opp_tasks = (
         db.query(Task)
+        .execution_options(skip_ownership_filter=True)
         .filter(
             Task.related_type == "opportunity",
             Task.status == TaskStatus.OPEN,
@@ -290,6 +302,7 @@ def ensure_stuck_followup_tasks(db: Session, now: datetime | None = None) -> dic
                 due_date=today,
                 related_type="opportunity",
                 related_id=opp.id,
+                owner_user_id=opp.owner_user_id,
                 notes=(
                     f"{STALE_TASK_MARKER} 商机「{opp.title}」（{company_name}）"
                     f"已 {days} 天未更新（阶段：{opp.stage.value}）。"
@@ -308,12 +321,14 @@ def ensure_stuck_followup_tasks(db: Session, now: datetime | None = None) -> dic
 
     # Orphan sweep: open tasks linked to records that no longer exist.
     existing_ids = {
-        "opportunity": {row[0] for row in db.query(Opportunity.id).all()},
+        "opportunity": {row[0] for row in db.query(Opportunity.id)
+                        .filter(Opportunity.deleted_at.is_(None)).all()},
         "quote": {row[0] for row in db.query(Quote.id).all()},
         "sample": {row[0] for row in db.query(Sample.id).all()},
     }
     orphans = (
         db.query(Task)
+        .execution_options(skip_ownership_filter=True)
         .filter(
             Task.status == TaskStatus.OPEN,
             Task.related_type.in_(list(existing_ids)),
@@ -366,14 +381,17 @@ def _append_note(opp: Opportunity, text: str) -> None:
     opp.notes = (opp.notes or "") + f"\n\n[{stamp}] {text}"
 
 
-def create_quote_for_opportunity(db: Session, opp: Opportunity) -> Quote:
+def create_quote_for_opportunity(db: Session, opp: Opportunity,
+                                 creator_id: int | None = None) -> Quote:
     """One-click quote: prefilled from the opportunity, stage advanced
-    to 报价已发 when the deal is still before that stage."""
+    to 报价已发 when the deal is still before that stage. Owner is
+    inherited from the opportunity, else the creator."""
     quote = Quote(
         opportunity_id=opp.id,
         quote_number=_next_quote_number(db),
         amount=opp.amount,
         currency=(opp.currency or "USD"),
+        owner_user_id=opp.owner_user_id or creator_id,
     )
     db.add(quote)
     advanced = _advance_stage(opp, OpportunityStage.QUOTE_SENT, _QUOTE_ADVANCE_FROM)
@@ -387,7 +405,8 @@ def create_quote_for_opportunity(db: Session, opp: Opportunity) -> Quote:
     return quote
 
 
-def create_sample_for_opportunity(db: Session, opp: Opportunity) -> Sample:
+def create_sample_for_opportunity(db: Session, opp: Opportunity,
+                                  creator_id: int | None = None) -> Sample:
     """One-click sample: linked to the opportunity, stage advanced to
     样品已发 when the deal is still before that stage. Product name is
     left blank for the edit page (the opportunity title is not a
@@ -397,6 +416,7 @@ def create_sample_for_opportunity(db: Session, opp: Opportunity) -> Sample:
         product_name="",
         quantity=1,
         currency=(opp.currency or "USD"),
+        owner_user_id=opp.owner_user_id or creator_id,
     )
     db.add(sample)
     advanced = _advance_stage(opp, OpportunityStage.SAMPLE_SENT, _SAMPLE_ADVANCE_FROM)

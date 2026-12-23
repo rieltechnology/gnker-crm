@@ -33,7 +33,7 @@ def _stage_value(opp) -> str:
     return stage.value if hasattr(stage, "value") else str(stage)
 
 
-def today_insight(db: Session) -> dict:
+def today_insight(db: Session, whatsapp: dict | None = None) -> dict:
     opps = db.query(Opportunity).all()
     total = len(opps)
     funnel = []
@@ -68,9 +68,14 @@ def today_insight(db: Session) -> dict:
         for label, count in source_counts.items()
     ]
 
-    from app.services import whatsapp_stats
+    # Caller (today page) computes whatsapp_stats once and passes
+    # it in; only compute here when called standalone.
+    if whatsapp is not None:
+        stats = whatsapp
+    else:
+        from app.services import whatsapp_stats
 
-    stats = whatsapp_stats.whatsapp_stats(db)
+        stats = whatsapp_stats.whatsapp_stats(db)
     response = stats.get("first_response") or {}
 
     cutoff = datetime.utcnow() - timedelta(days=14)

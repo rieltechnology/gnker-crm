@@ -32,6 +32,8 @@ from app.services.quote_options import (
 from app.services import product_assets as asset_service
 from app.services.mail_send import send_mail
 from app.services.pipeline import _next_quote_number
+from app.services.auth import get_current_user
+from app.services.permissions import log_audit
 from app.services.quote_pdf import build_quote_pdf
 
 router = APIRouter(tags=["quotes"])
@@ -68,6 +70,7 @@ def _serialize(q: Quote) -> dict:
         "total_cartons": q.total_cartons,
         "total_gw_kg": float(q.total_gw_kg) if q.total_gw_kg is not None else None,
         "total_volume_cbm": float(q.total_volume_cbm) if q.total_volume_cbm is not None else None,
+        "owner_user_id": q.owner_user_id,
         "created_at": q.created_at.isoformat() if q.created_at else None,
         "lines": [
             {
@@ -194,7 +197,9 @@ def _build_lines(db: Session, raw_lines: list[dict]) -> list[QuoteLineItem]:
         unit_price = parse_decimal(raw.get("unit_price"))
         if unit_price is None and product is not None:
             unit_price = product.default_price
-        quantity = parse_int(raw.get("quantity"), 1) or 1
+        quantity = parse_int(raw.get("quantity"), 1)
+        if quantity is None:
+            quantity = 1
         amount = (
             Decimal(quantity) * unit_price
             if unit_price is not None
@@ -219,6 +224,36 @@ def _build_lines(db: Session, raw_lines: list[dict]) -> list[QuoteLineItem]:
             )
         )
     return lines
+
+
+def _validate_lines(lines, discount=None, header_amount=None) -> str:
+    """qty>=1, unit_price>=0, discount<=subtotal. '' when valid."""
+    subtotal = Decimal("0")
+    for line in lines:
+        if line.quantity is None or line.quantity < 1:
+            return "报价明细数量必须至少为 1"
+        if line.unit_price is not None and line.unit_price < 0:
+            return "报价明细单价不能为负数"
+        if line.amount is not None:
+            subtotal += Decimal(str(line.amount))
+    if not lines and header_amount is not None:
+        subtotal = Decimal(str(header_amount))
+    if discount is not None:
+        if discount < 0:
+            return "折扣不能为负数"
+        if discount > subtotal:
+            return "折扣不能超过小计"
+    return ""
+
+
+def _owner_for(db, opportunity_id, creator_id):
+    if opportunity_id:
+        opp = (db.query(Opportunity)
+               .execution_options(skip_ownership_filter=True)
+               .filter(Opportunity.id == opportunity_id).first())
+        if opp is not None and opp.owner_user_id:
+            return opp.owner_user_id
+    return creator_id
 
 
 def _quote_fields_from_payload(payload: dict) -> dict:
@@ -379,6 +414,7 @@ async def create_page(
     total_volume_cbm: str = Form(""),
     buyer_address: str = Form(""),
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
     opp_id = parse_int(opportunity_id)
     if db.query(Quote).filter(Quote.quote_number == quote_number.strip()).first():
@@ -412,8 +448,19 @@ async def create_page(
             preselect_opportunity=opportunity_id,
             error="；".join(trade_errors),
         )
+    lines = await _parse_form_lines(request, db)
+    line_err = _validate_lines(
+        lines, parse_decimal(discount), parse_decimal(amount))
+    if line_err:
+        opps, companies = _opp_map(db)
+        products = db.query(Product).order_by(Product.name.asc()).all()
+        return _form_error(
+            request, db=db, opportunities=opps, companies=companies,
+            products=products, preselect_opportunity=opportunity_id,
+            error=line_err)
     quote = Quote(
         opportunity_id=opp_id,
+        owner_user_id=_owner_for(db, opp_id, current_user.id),
         quote_number=quote_number.strip(),
         amount=parse_decimal(amount),
         currency=(currency or "USD").strip().upper()[:3],
@@ -444,7 +491,7 @@ async def create_page(
     )
     db.add(quote)
     db.flush()
-    for line in await _parse_form_lines(request, db):
+    for line in lines:
         line.quote_id = quote.id
         db.add(line)
     db.commit()
@@ -702,6 +749,30 @@ async def update_page(
     quote = db.get(Quote, quote_id)
     if quote is None:
         return RedirectResponse(url="/quotes", status_code=303)
+    dup = (
+        db.query(Quote)
+        .filter(Quote.quote_number == quote_number.strip(),
+                Quote.id != quote_id)
+        .first()
+    )
+    if dup is not None:
+        opps, companies = _opp_map(db)
+        products = db.query(Product).order_by(Product.name.asc()).all()
+        return _form_error(
+            request, db=db, quote=quote, opportunities=opps,
+            companies=companies, products=products,
+            preselect_opportunity=quote.opportunity_id,
+            error=f"报价编号 {quote_number.strip()} 已存在")
+    new_lines = await _parse_form_lines(request, db)
+    line_err = _validate_lines(
+        new_lines, parse_decimal(discount), parse_decimal(amount))
+    if line_err:
+        opps, companies = _opp_map(db)
+        products = db.query(Product).order_by(Product.name.asc()).all()
+        return _form_error(
+            request, db=db, quote=quote, opportunities=opps,
+            companies=companies, products=products,
+            preselect_opportunity=quote.opportunity_id, error=line_err)
     trade_errors = validate_trade_fields(
         {
             "incoterms": incoterms.strip().upper()[:10],
@@ -756,7 +827,6 @@ async def update_page(
         "buyer_address": buyer_address,
     }).items():
         setattr(quote, key, value)
-    new_lines = await _parse_form_lines(request, db)
     for old in list(quote.lines):
         db.delete(old)
     for line in new_lines:
@@ -767,11 +837,14 @@ async def update_page(
 
 
 @router.post("/quotes/{quote_id}/delete")
-def delete_page(quote_id: int, db: Session = Depends(get_db)):
+def delete_page(quote_id: int, db: Session = Depends(get_db),
+                current_user=Depends(get_current_user)):
     quote = db.get(Quote, quote_id)
     if quote is not None:
+        number = quote.quote_number
         db.delete(quote)
         db.commit()
+        log_audit(db, current_user, "delete", "quote", quote_id, number)
     return RedirectResponse(url="/quotes", status_code=303)
 
 
@@ -808,6 +881,11 @@ def add_line_page(
             }
         ],
     )
+    err = _validate_lines(lines)
+    if err:
+        from urllib.parse import quote as _uq
+        return RedirectResponse(
+            url=f"/quotes/{quote.id}?error={_uq(err)}", status_code=303)
     for line in lines:
         line.quote_id = quote.id
         db.add(line)
@@ -844,7 +922,8 @@ def api_get(quote_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/api/quotes", status_code=201)
-def api_create(payload: dict, db: Session = Depends(get_db)):
+def api_create(payload: dict, db: Session = Depends(get_db),
+               current_user=Depends(get_current_user)):
     if not (payload.get("quote_number") or "").strip():
         raise HTTPException(status_code=400, detail="quote_number is required")
     if (
@@ -853,8 +932,16 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
         .first()
     ):
         raise HTTPException(status_code=400, detail="quote_number already exists")
+    lines = _build_lines(db, payload.get("lines") or [])
+    fields = _quote_fields_from_payload(payload)
+    err = _validate_lines(lines, fields.get("discount"),
+                          parse_decimal(payload.get("amount")))
+    if err:
+        raise HTTPException(status_code=400, detail=err)
     quote = Quote(
         opportunity_id=parse_int(payload.get("opportunity_id")),
+        owner_user_id=_owner_for(
+            db, parse_int(payload.get("opportunity_id")), current_user.id),
         quote_number=payload["quote_number"].strip(),
         amount=parse_decimal(payload.get("amount")),
         currency=(payload.get("currency") or "USD").strip().upper()[:3],
@@ -864,11 +951,11 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
         payment_terms=(payload.get("payment_terms") or "").strip(),
         file_url=(payload.get("file_url") or "").strip(),
         notes=(payload.get("notes") or "").strip(),
-        **_quote_fields_from_payload(payload),
+        **fields,
     )
     db.add(quote)
     db.flush()
-    for line in _build_lines(db, payload.get("lines") or []):
+    for line in lines:
         line.quote_id = quote.id
         db.add(line)
     db.commit()
@@ -881,6 +968,24 @@ def api_update(quote_id: int, payload: dict, db: Session = Depends(get_db)):
     quote = db.get(Quote, quote_id)
     if quote is None:
         raise HTTPException(status_code=404, detail="not found")
+    if "quote_number" in payload:
+        number = (payload["quote_number"] or "").strip()
+        dup = (db.query(Quote)
+               .filter(Quote.quote_number == number, Quote.id != quote_id)
+               .first())
+        if dup is not None:
+            raise HTTPException(
+                status_code=400, detail=f"报价编号 {number} 已存在")
+    if "lines" in payload or "discount" in payload:
+        _lines = (_build_lines(db, payload.get("lines") or [])
+                  if "lines" in payload else list(quote.lines))
+        _disc = (parse_decimal(payload.get("discount"))
+                 if "discount" in payload else quote.discount)
+        _amt = (parse_decimal(payload.get("amount"))
+                if "amount" in payload else quote.amount)
+        err = _validate_lines(_lines, _disc, _amt)
+        if err:
+            raise HTTPException(status_code=400, detail=err)
     if "opportunity_id" in payload:
         # Accepts null / "" to clear the link; the opportunity is optional.
         quote.opportunity_id = parse_int(payload.get("opportunity_id"))
@@ -924,12 +1029,15 @@ def api_update(quote_id: int, payload: dict, db: Session = Depends(get_db)):
 
 
 @router.delete("/api/quotes/{quote_id}")
-def api_delete(quote_id: int, db: Session = Depends(get_db)):
+def api_delete(quote_id: int, db: Session = Depends(get_db),
+               current_user=Depends(get_current_user)):
     quote = db.get(Quote, quote_id)
     if quote is None:
         raise HTTPException(status_code=404, detail="not found")
+    number = quote.quote_number
     db.delete(quote)
     db.commit()
+    log_audit(db, current_user, "delete", "quote", quote_id, number)
     return {"deleted": quote_id}
 
 
@@ -943,6 +1051,9 @@ def api_add_line(quote_id: int, payload: dict, db: Session = Depends(get_db)):
         raise HTTPException(
             status_code=400, detail="description or product_id is required"
         )
+    err = _validate_lines(lines)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
     line = lines[0]
     line.quote_id = quote.id
     db.add(line)

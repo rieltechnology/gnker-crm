@@ -923,8 +923,13 @@ def start_sequences(
         query = query.filter(OutreachSequence.lead_id.in_(lead_ids))
     seqs = query.order_by(OutreachSequence.id).all()
     # A bounced (invalid) address is never started again until a
-    # human fixes the address and clears the flag.
-    seqs = [s for s in seqs if s.lead is not None and not s.lead.email_invalid]
+    # human fixes the address and clears the flag. An unsubscribed
+    # (DEAD) lead is terminal: never start its sequence again.
+    seqs = [
+        s for s in seqs
+        if s.lead is not None and not s.lead.email_invalid
+        and s.lead.status != LeadStatus.DEAD
+    ]
     for i, seq in enumerate(seqs):
         day = i // cap
         slot = i % cap
@@ -993,6 +998,15 @@ def run_outreach(
             stats["capped"] = 1
             break
         lead = seq.lead
+        if lead is not None and lead.status == LeadStatus.DEAD:
+            # Unsubscribed after activation: terminal, never send again.
+            seq.status = SequenceStatus.PAUSED
+            seq.pause_reason = "unsubscribed"
+            seq.next_send_at = None
+            db.add(seq)
+            db.commit()
+            stats["skipped_dead"] = stats.get("skipped_dead", 0) + 1
+            continue
         if lead is None or not lead.contact_email:
             seq.status = SequenceStatus.PAUSED
             db.add(seq)
@@ -1315,6 +1329,8 @@ def detect_replies(db: Session, now: datetime | None = None) -> list[int]:
         lead = seq.lead
         if lead is None or not lead.contact_email:
             continue
+        if lead.status == LeadStatus.DEAD:
+            continue  # unsubscribed is terminal, never resurrect to replied
         started = seq.started_at or seq.created_at
         reply = (
             db.query(Message)

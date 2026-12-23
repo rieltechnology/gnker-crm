@@ -59,7 +59,7 @@ from app.rendering import templates
 from app.routers.common import page_ctx, paginate_list
 from app.services import web_chat as chat
 from app.services import web_chat_presets as presets
-from app.services.auth import get_current_user
+from app.services.auth import get_admin_user, get_current_user
 from app.services.language import contains_cjk, language_name
 
 router = APIRouter(tags=["web-chat"])
@@ -468,7 +468,7 @@ def presets_page(
 async def presets_save(
     request: Request,
     db: Session = Depends(get_db),
-    user=Depends(get_current_user),
+    user=Depends(get_admin_user),
 ):
     form = await request.form()
 

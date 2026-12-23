@@ -6,7 +6,7 @@
 {% block content %}
 <section class="card form-card">
   <div class="card-head"><h2>{% if reply_msg %}回复邮件{% else %}写邮件{% endif %}</h2></div>
-  {% if error == "asset" %}<div class="alert">所选产品资料已不是当前版或文件缺失，邮件未发送。请重新选择当前版 Datasheet / 证书。</div>{% endif %}
+  {% if error == "asset" %}<div class="alert" role="alert">所选产品资料已不是当前版或文件缺失，邮件未发送。请重新选择当前版 Datasheet / 证书。</div>{% elif error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
   <p class="text-muted">签名（{{ company_name }}、电话、邮箱）会在发送时自动附加在正文后面，回复时放在引用原文之前。</p>
   <form method="post" action="/mail/send" enctype="multipart/form-data" data-mail-draft="compose">
     {% if reply_msg %}<input type="hidden" name="reply_to" value="{{ reply_msg.id }}">{% endif %}

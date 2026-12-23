@@ -37,6 +37,10 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import SourcingImage, SourcingItem
+from app.services.security_guards import (
+    clean_http_url,
+    validate_public_http_url,
+)
 
 MAX_IMAGES_PER_ITEM = 10
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -108,6 +112,8 @@ def enqueue_images(db: Session, item: SourcingItem) -> int:
         url = (url or "").strip()
         if not url or url in existing or _is_already_local(url):
             continue
+        if clean_http_url(url) is None:
+            continue  # javascript:/data:/etc. never enter the store
         db.add(
             SourcingImage(
                 sourcing_item_id=item.id,
@@ -155,22 +161,41 @@ def storage_usage(db: Session) -> dict:
 
 
 def _download_bytes(url: str, max_bytes: int = MAX_IMAGE_BYTES) -> bytes:
-    """Stream-download with a hard size cap. Raises on HTTP errors."""
+    """Stream-download with a hard size cap. Raises on HTTP errors.
+
+    SSRF guard: the target (and every redirect hop) must resolve to
+    public addresses only — private/loopback/link-local/reserved
+    targets are refused before any request is made.
+    """
+    from urllib.parse import urljoin
+
     headers = {"User-Agent": _USER_AGENT}
-    with httpx.stream(
-        "GET", url, headers=headers, timeout=30, follow_redirects=True
-    ) as resp:
-        resp.raise_for_status()
-        chunks: list[bytes] = []
-        total = 0
-        for chunk in resp.iter_bytes(65536):
-            total += len(chunk)
-            if total > max_bytes:
-                raise ValueError(
-                    f"图片超过 {max_bytes // (1024 * 1024)}MB 上限，跳过转存"
+    current = validate_public_http_url(url)
+    for _hop in range(6):
+        with httpx.stream(
+            "GET", current, headers=headers, timeout=30,
+            follow_redirects=False,
+        ) as resp:
+            if resp.status_code in (301, 302, 303, 307, 308):
+                location = (getattr(resp, "headers", None) or {}).get(
+                    "location", ""
                 )
-            chunks.append(chunk)
-        return b"".join(chunks)
+                if not location:
+                    raise ValueError("图片链接重定向缺少目标地址")
+                current = validate_public_http_url(urljoin(current, location))
+                continue
+            resp.raise_for_status()
+            chunks: list[bytes] = []
+            total = 0
+            for chunk in resp.iter_bytes(65536):
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ValueError(
+                        f"图片超过 {max_bytes // (1024 * 1024)}MB 上限，跳过转存"
+                    )
+                chunks.append(chunk)
+            return b"".join(chunks)
+    raise ValueError("图片链接重定向次数过多")
 
 
 def _download_one(db: Session, row: SourcingImage) -> None:
