@@ -59,12 +59,12 @@
 {% if conv.status == 'open' %}
 <section class="card">
   {% if shortcuts %}
-  <p class="sub">快捷回复（点选插入，可改后再发）：</p>
-  <p>
+  <div class="quick-strip" aria-label="快捷回复（点选插入，可改后再发）">
+    <span class="quick-strip-label">快捷回复</span>
     {% for sc in shortcuts %}
-    <button type="button" class="btn btn-sm webchat-shortcut" data-content="{{ sc.content }}">{{ sc.name }}</button>
+    <button type="button" class="quick-chip webchat-shortcut" data-content="{{ sc.content }}" title="点选插入，可改后再发">{{ sc.name }}</button>
     {% endfor %}
-  </p>
+  </div>
   {% endif %}
   {% if error %}<p class="alert">{{ error }}</p>{% endif %}
   <form method="post" action="/web-chat/{{ conv.id }}/reply">

@@ -40,16 +40,17 @@
 <div class="console-composer">
   {% if conv.status == 'open' %}
   {% if shortcuts %}
-  <p class="sub">快捷回复（点选插入，可改后再发）：
-    {% for sc in shortcuts %}<button type="button" class="btn btn-sm webchat-shortcut" data-content="{{ sc.content }}">{{ sc.name }}</button> {% endfor %}
-  </p>
+  <div class="quick-strip" aria-label="快捷回复（点选插入，可改后再发）">
+    <span class="quick-strip-label">快捷回复</span>
+    {% for sc in shortcuts %}<button type="button" class="quick-chip webchat-shortcut" data-content="{{ sc.content }}" title="点选插入，可改后再发">{{ sc.name }}</button>{% endfor %}
+  </div>
   {% endif %}
   <form method="post" action="/web-chat/{{ conv.id }}/reply">
     <div class="field">
       <label>回复{% if visitor_offline and conv.visitor_email %}（访客离线，回复同时邮件同步）{% endif %}</label>
-      <textarea name="body" id="msg-body" rows="3" maxlength="2000" style="width:100%" placeholder="回复访客…可写中文自动翻译（打 / 选模板）">{{ draft or '' }}</textarea>
+      <textarea name="body" id="msg-body" rows="2" maxlength="2000" style="width:100%" placeholder="回复访客…可写中文自动翻译（打 / 选模板）">{{ draft or '' }}</textarea>
     </div>
-    <p>
+    <p class="composer-actions">
       <label style="font-weight:400"><input type="checkbox" name="auto_translate" value="1" checked> 自动翻译</label>
       {% if agnes_enabled %}<button class="btn" type="button" id="ai-reply-btn">AI 起草回复</button>
       {% else %}<button class="btn" type="button" disabled title="未配置 AI Key">AI 起草回复</button> <span class="text-muted">AI 未配置</span>{% endif %}

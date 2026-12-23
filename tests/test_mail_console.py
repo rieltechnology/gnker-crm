@@ -230,8 +230,8 @@ def test_mobile_mail_reply_big_input_collapsed_attach(client):
     db.close()
     resp = client.get(f"/mail/{msg_id}")
     assert resp.status_code == 200, resp.text
-    assert 'class="mail-attach-details"' in resp.text
-    assert "附件（本地文件" in resp.text
+    assert 'class="mail-reply-toolbar"' in resp.text
+    assert "选择文件" in resp.text and "附报价单 PDF" in resp.text
     assert 'id="mail-expand-btn"' in resp.text
     css = (
         Path(__file__).resolve().parent.parent

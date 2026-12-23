@@ -275,7 +275,8 @@
     }
     function insert(box, t, slashLen) {
       bump(t.id);
-      var title = (($(".console-chat-title strong") || {}).textContent || "").trim();
+      var title = (box.dataset.tplName ||
+        (($(".console-chat-title strong") || {}).textContent || "")).trim();
       var body = t.body.replace(/\{name\}/g, title).replace(/\{company\}/g, title);
       var pos = box.selectionStart == null ? box.value.length : box.selectionStart;
       var before = box.value.slice(0, pos - (slashLen || 0));
@@ -308,7 +309,7 @@
     function itemHtml(t, i) {
       return '<button type="button" class="tpl-item" data-i="' + i + '">' +
         '<span class="tpl-name">' + esc(t.name) + "</span>" +
-        '<span class="tpl-preview">' + esc(t.body.slice(0, 60)) + "</span></button>";
+        '<span class="tpl-preview">' + esc(t.body.slice(0, 140)) + "</span></button>";
     }
 
     /* Drawer: category tabs + search + frequent pinned. */
@@ -438,7 +439,9 @@
       var btn = document.createElement("button");
       btn.type = "button"; btn.className = "btn btn-sm tpl-btn"; btn.textContent = "模板";
       btn.title = "插入快捷回复模板（或在输入框打 /）";
-      box.parentNode.insertBefore(btn, box.nextSibling);
+      var slot = box.form && box.form.querySelector("[data-tpl-slot]");
+      if (slot) slot.appendChild(btn);
+      else box.parentNode.insertBefore(btn, box.nextSibling);
       btn.addEventListener("click", function () { openDrawer(box); });
       slashPopup(box);
     });

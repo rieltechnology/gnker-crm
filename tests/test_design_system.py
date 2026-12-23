@@ -80,6 +80,15 @@ def test_attach_ui_visible_both_forms():
     compose = (ROOT / "app/templates/mail/compose.html").read_text()
     for html in (inline, compose):
         assert 'type="file" name="files" multiple' in html
-        assert "mail-attach-box" in html and "≤10MB" in html
+        assert "≤10MB" in html
         assert "multipart/form-data" in html
-    assert "mail-reply-attach" not in inline  # no longer hidden in details
+    assert "mail-attach-box" in compose
+    # Inline reply: one-line toolbar (owner 2026-12-23), no tall
+    # always-open attach box clipping the composer below the pane.
+    assert "mail-attach-box" not in inline
+    assert "mail-reply-attach" not in inline
+    assert 'class="mail-reply-toolbar"' in inline
+    assert "data-tpl-slot" in inline and "选择文件" in inline
+    assert "附报价单 PDF" in inline and "发送回复" in inline
+    assert ".console { height: calc(100dvh - 84px)" in CSS
+    assert ".mail-reply-toolbar {" in CSS and ".mail-pop-panel {" in CSS

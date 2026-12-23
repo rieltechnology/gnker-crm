@@ -73,46 +73,60 @@
       <span class="text-muted">发件 {{ reply_from_account.email if reply_from_account else account.email }}</span>
     </div>
     <input type="text" name="subject" value="{{ reply_subject }}" required aria-label="主题" class="mail-reply-subject">
-    <textarea name="body" id="mail-reply-body" rows="3" required placeholder="直接回复…（发送后留在本页）"></textarea>
-    <details class="mail-reply-quote">
-      <summary>引用原文</summary>
-      <pre class="mail-body-text">{{ message.body_text or '' }}</pre>
-    </details>
-    <details class="mail-attach-details" open>
-    <summary class="mail-attach-summary">附件（本地文件 / 报价单 PDF / 产品资料）</summary>
-    <div class="mail-attach-box">
-      <input type="file" name="files" multiple aria-label="添加本地附件">
-      <span class="attach-hint">本地文件：最多 10 个，单个 ≤10MB，合计 ≤20MB；发送失败草稿保留</span>
-      <div class="mail-attach-list"></div>
-      <label class="attach-title" for="reply-quote-select">附报价单 PDF</label>
-      <select name="quote_id" id="reply-quote-select" aria-label="附报价单 PDF">
-        <option value="">不附报价单</option>
-        {% for q in reply_quotes %}<option value="{{ q.id }}">{{ q.quote_number }}</option>{% endfor %}
-      </select>
-      {% for group in reply_asset_groups %}
-      {% for asset in group.assets %}
-      <label class="mail-asset-check"><input type="checkbox" name="asset_ids" value="{{ asset.id }}"> {{ group.product.name }} · {{ asset.type_label }} · {{ asset.title }}</label>
-      {% endfor %}
-      {% endfor %}
-    </div>
-    </details>
-    <p class="mail-reply-actions">
-      <button class="btn mail-expand-btn" type="button" id="mail-expand-btn">全屏编辑</button>
+    <textarea name="body" id="mail-reply-body" rows="3" required placeholder="直接回复…（发送后留在本页，输入 / 选模板）" data-tpl-name="{{ reply_to_addr.split('<')[0].strip() }}"></textarea>
+    <div class="mail-attach-list"></div>
+    {# One-line toolbar (owner 2026-12-23): 模板 / 选择文件 / 附报价单 PDF
+       / 产品资料 / 引用原文 / AI / 发送 all in a single row; popovers
+       float above the toolbar instead of pushing the composer taller. #}
+    <div class="mail-reply-toolbar">
+      <span class="tpl-slot" data-tpl-slot></span>
+      <label class="btn btn-sm mail-file-btn" title="本地文件：最多 10 个，单个 ≤10MB，合计 ≤20MB；发送失败草稿保留">
+        选择文件<input type="file" name="files" multiple aria-label="添加本地附件" class="mail-file-input">
+      </label>
+      <label class="mail-quote-pick"><span>附报价单 PDF</span>
+        <select name="quote_id" id="reply-quote-select" aria-label="附报价单 PDF">
+          <option value="">不附</option>
+          {% for q in reply_quotes %}<option value="{{ q.id }}">{{ q.quote_number }}</option>{% endfor %}
+        </select>
+      </label>
+      {% if reply_asset_groups %}
+      <details class="mail-pop">
+        <summary class="btn btn-sm">产品资料</summary>
+        <div class="mail-pop-panel">
+          {% for group in reply_asset_groups %}
+          {% for asset in group.assets %}
+          <label class="mail-asset-check"><input type="checkbox" name="asset_ids" value="{{ asset.id }}"> {{ group.product.name }} · {{ asset.type_label }} · {{ asset.title }}</label>
+          {% endfor %}
+          {% endfor %}
+        </div>
+      </details>
+      {% endif %}
+      <details class="mail-pop">
+        <summary class="btn btn-sm">引用原文</summary>
+        <div class="mail-pop-panel"><pre class="mail-body-text">{{ message.body_text or '' }}</pre></div>
+      </details>
+      <span class="mail-toolbar-spacer"></span>
+      <button class="btn btn-sm mail-expand-btn" type="button" id="mail-expand-btn">全屏编辑</button>
       {% if agnes_enabled %}
-      <button class="btn" type="button" id="mail-ai-draft-btn">AI 起草回复</button>
+      <button class="btn btn-sm" type="button" id="mail-ai-draft-btn">AI 起草回复</button>
       {% else %}
-      <button class="btn" type="button" disabled title="未配置 AI Key">AI 起草回复</button>
+      <button class="btn btn-sm" type="button" disabled title="未配置 AI Key">AI 起草回复</button>
       {% endif %}
+      <details class="mail-pop mail-more">
+        <summary class="btn btn-sm">更多</summary>
+        <div class="mail-pop-panel mail-more-panel">
+          {% if message.is_read %}
+          <button class="btn btn-sm" type="submit" form="mail-mark-unread-form">标为未读</button>
+          {% endif %}
+          {% if message.is_deleted %}
+          <button class="btn btn-sm" type="submit" form="mail-restore-form">恢复到收件箱</button>
+          {% else %}
+          <button class="btn btn-sm" type="submit" form="mail-delete-form" onclick="return confirm('移到垃圾箱？')">删除</button>
+          {% endif %}
+        </div>
+      </details>
       <button class="btn btn-primary" type="submit">发送回复</button>
-      {% if message.is_read %}
-      <button class="btn" type="submit" form="mail-mark-unread-form">标为未读</button>
-      {% endif %}
-      {% if message.is_deleted %}
-      <button class="btn" type="submit" form="mail-restore-form">恢复到收件箱</button>
-      {% else %}
-      <button class="btn" type="submit" form="mail-delete-form" onclick="return confirm('移到垃圾箱？')">删除</button>
-      {% endif %}
-    </p>
+    </div>
   </form>
   {% if message.is_read %}
   <form id="mail-mark-unread-form" method="post" action="/mail/{{ message.id }}/read"><input type="hidden" name="read" value="0"></form>

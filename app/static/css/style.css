@@ -2425,29 +2425,37 @@ html[data-theme="dark"] .stat-chip b { color: var(--text); }
   border: 1px solid var(--border); border-radius: 12px;
   background: var(--surface-muted); color: var(--text);
 }
-.tpl-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; flex: none; }
+.tpl-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; flex: none;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.tpl-tabs::-webkit-scrollbar { display: none; }
 .tpl-tab {
   flex: none; border: 1px solid var(--border); background: var(--surface);
   border-radius: 999px; padding: 7px 14px; font-size: 14px; cursor: pointer;
   color: var(--text); min-height: 36px;
 }
 .tpl-tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
-.tpl-list { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
+.tpl-list { overflow-y: auto; min-height: 0; flex: 1 1 auto;
+  display: flex; flex-direction: column; }
 .tpl-group {
   font-size: 12px; font-weight: 700; color: var(--muted);
-  padding: 12px 8px 4px; letter-spacing: .04em;
+  padding: 12px 8px 4px; letter-spacing: .04em; flex: none;
 }
+/* Items must never shrink in the flex column list (all channels):
+   crushed rows hid the preview, leaving title-only strips. */
 .tpl-drawer .tpl-item, .tpl-slash-pop .tpl-item {
   display: flex; flex-direction: column; gap: 2px; text-align: left;
   background: none; border: 0; width: 100%; cursor: pointer;
   padding: 10px; border-radius: 10px; color: var(--text); min-height: 48px;
+  flex: none;
 }
+.tpl-drawer-head, .tpl-search { flex: none; }
 .tpl-drawer .tpl-item:hover, .tpl-slash-pop .tpl-item:hover,
 .tpl-slash-pop .tpl-item.active { background: var(--accent-soft); }
 .tpl-name { font-weight: 600; font-size: 15px; }
 .tpl-preview {
-  font-size: 13px; color: var(--muted); white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+  font-size: 13px; line-height: 1.45; color: var(--muted); max-width: 100%;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere;
 }
 .tpl-slash-pop {
   position: fixed; z-index: 176; max-height: 46dvh; overflow-y: auto;
@@ -2582,4 +2590,140 @@ html[data-theme="dark"] .sidebar .nav-item:hover { background: rgba(255,255,255,
 @media (max-width: 900px) {
   #palette-open, #voice-alerts-toggle { display: none; }
   .topbar.module-bar .topbar-right { gap: 6px; }
+}
+
+/* ===== Desktop mail reply toolbar + console fit (owner 2026-12-23) =====
+   Screenshot: reply area clipped below the pane (composer 474-537px
+   tall from the always-open attach box, send button off-screen).
+   Now: 模板/选择文件/附报价单PDF/产品资料/引用原文/AI/发送 in ONE
+   toolbar row, popovers float above it, attach chips only when files
+   are picked. Console height recomputed for the 60px module bar:
+   60 + 12 top + 12 bottom padding = 84, so the whole mail page fits
+   the viewport with no page scroll and the composer fully visible. */
+@media (min-width: 1101px) {
+  .content:has(.console) { padding-bottom: 12px; }
+  .console { height: calc(100dvh - 84px); min-height: 480px; }
+  .console-chat > *:not(.console-thread) { flex: none; }
+}
+.mail-reply-toolbar {
+  position: relative; display: flex; align-items: center; gap: 6px;
+  flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.mail-reply-toolbar::-webkit-scrollbar { display: none; }
+.mail-reply-toolbar > * { flex: none; }
+.mail-reply-toolbar .btn { white-space: nowrap; }
+.mail-toolbar-spacer { flex: 1 1 auto; min-width: 8px; }
+.tpl-slot { display: inline-flex; }
+.tpl-slot .tpl-btn { min-height: 32px; }
+.mail-file-btn { cursor: pointer; position: relative; }
+.mail-file-input {
+  position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%;
+  cursor: pointer;
+}
+.mail-quote-pick {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 13px; color: var(--muted); white-space: nowrap;
+}
+.mail-quote-pick select {
+  min-height: 32px; max-width: 170px; padding: 4px 8px; font-size: 13px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-muted); color: var(--text);
+}
+.mail-inline-reply .mail-attach-list:empty { display: none; }
+.mail-pop { position: static; }
+.mail-pop > summary { list-style: none; cursor: pointer; }
+.mail-pop > summary::-webkit-details-marker { display: none; }
+.mail-pop-panel {
+  position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 40;
+  width: min(420px, 92vw); max-height: 42dvh; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; box-shadow: var(--shadow-lg); padding: 12px;
+}
+.mail-pop-panel .mail-body-text { font-size: 13px; }
+@media (max-width: 900px) {
+  /* Phone: same one-row toolbar, horizontally scrollable; big
+     textarea + fullscreen edit unchanged. */
+  .mail-reply-toolbar { gap: 6px; }
+  .mail-reply-toolbar .btn, .mail-quote-pick select { min-height: 40px; }
+  .mail-reply-toolbar .btn-primary { min-height: 44px; padding: 0 18px; }
+  .mail-quote-pick > span { display: none; }
+}
+/* Toolbar fit + template drawer clipping fix (same batch):
+   center pane is ~380px at 1280 / ~540px at 1920, so toolbar buttons
+   are compact and the row wraps instead of hiding 发送 off the right
+   edge (scrollbar-less overflow). Drawer items must never shrink in
+   the flex column list — they were crushed to half-height rows,
+   leaving the owner a blank-looking template list. */
+.mail-reply-toolbar { flex-wrap: wrap; overflow: visible; }
+.mail-reply-toolbar .btn-sm { padding: 4px 9px; font-size: 13px; }
+.mail-reply-toolbar .btn-primary { padding: 6px 16px; }
+.mail-quote-pick select { max-width: 120px; }
+.mail-more-panel { left: auto; right: 0; width: 180px;
+  display: flex; flex-direction: column; gap: 6px; }
+.mail-more-panel .btn { width: 100%; }
+.tpl-list .tpl-item, .tpl-list .tpl-group { flex: none; }
+@media (max-width: 900px) {
+  .mail-reply-toolbar .btn-primary { flex: 1 1 auto; }
+}
+
+/* ===== Web-chat quick-reply strip + console full-fit (owner 2026-12-23) =====
+   Screenshot: greeting/moq/sample/... chips wrapped over two rows and
+   the reply box bottom was clipped, send button off-screen. Chips now
+   live in ONE horizontally scrollable strip directly above the input
+   (same insert behaviour; full templates stay on / + 模板 drawer).
+   Composer compacted and the thread is the only flexible pane, so the
+   whole console fits the viewport and 发送 is always fully visible.
+   Applies to all console channels (WhatsApp/Messenger/mail share the
+   height rules; only web-chat has preset chips). */
+.quick-strip {
+  display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;
+  overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  padding: 2px 0 6px; margin: 0;
+}
+.quick-strip::-webkit-scrollbar { display: none; }
+.quick-strip-label {
+  flex: none; font-size: 12px; font-weight: 700; color: var(--muted);
+  white-space: nowrap;
+}
+.quick-chip {
+  flex: none; white-space: nowrap; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface-muted);
+  color: var(--text); border-radius: 999px; padding: 4px 12px;
+  font-size: 13px; line-height: 1.5; min-height: 30px;
+}
+.quick-chip:hover { background: var(--accent-soft); border-color: var(--accent); }
+@media (min-width: 1101px) {
+  /* No min-height floor: on short viewports the console must shrink
+     with the window instead of clipping the composer below it. */
+  .console { min-height: 0; }
+  .console-thread, .console-rows { min-height: 0; }
+  .console-composer { padding-top: 8px; }
+  .console-composer .field { margin: 0; }
+  .console-composer .field > label {
+    font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px;
+  }
+  .console-composer textarea {
+    min-height: 52px; max-height: 110px; padding: 9px 12px;
+  }
+  .console-composer p, .console-composer .composer-actions {
+    margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 6px;
+    align-items: center;
+  }
+  .console-composer > details { margin-top: 6px; }
+  .console-composer > details > summary {
+    font-size: 13px; color: var(--muted); cursor: pointer; padding: 2px 0;
+  }
+  .console-template-box { margin-top: 4px; }
+  .console-template-box summary { padding: 4px 0; font-size: 13px; }
+}
+@media (max-width: 1100px) and (min-width: 901px) {
+  .console-thread { height: auto; flex: 1 1 auto; min-height: 180px; }
+}
+@media (max-width: 900px) {
+  /* Native chat: strip sits on the composer bar, one swipeable row. */
+  :is(#wa-console,#msgr-console,#wc-console) .quick-strip {
+    padding: 0 2px 6px;
+  }
+  .quick-chip { min-height: 34px; padding: 5px 14px; background: #fff; }
 }

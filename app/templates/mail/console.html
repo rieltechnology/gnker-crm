@@ -48,8 +48,6 @@
   // Mobile mail reply: attach collapsed by default, fullscreen edit,
   // auto-grow textarea, keep send visible when keyboard opens.
   var isMobile = window.matchMedia("(max-width: 900px)").matches;
-  var attachDetails = document.querySelector(".mail-attach-details");
-  if (attachDetails && isMobile) attachDetails.removeAttribute("open");
   var expandBtn = document.getElementById("mail-expand-btn");
   var chatPane = document.querySelector(".console-chat");
   if (expandBtn && chatPane) {
@@ -69,7 +67,7 @@
     replyBox.addEventListener("input", grow);
     replyBox.addEventListener("focus", function () {
       setTimeout(function () {
-        var actions = document.querySelector(".mail-reply-actions");
+        var actions = document.querySelector(".mail-reply-toolbar");
         if (actions) actions.scrollIntoView({ block: "nearest" });
       }, 300);
     });

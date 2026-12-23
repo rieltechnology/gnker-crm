@@ -19,7 +19,34 @@ def test_template_slash_and_drawer_js():
     assert "{name}" in JS and "setSelectionRange" in JS
 
 
+def test_template_drawer_items_never_crush():
+    # Owner screenshots 2026-12-23: drawer items crushed to title-only
+    # strips in WhatsApp/Messenger. Items/groups/head/search flex:none,
+    # preview two-line clamp, category tabs scrollbar hidden.
+    assert ".tpl-drawer .tpl-item, .tpl-slash-pop .tpl-item" in CSS
+    assert "flex: none;\n}" in CSS
+    assert "-webkit-line-clamp: 2" in CSS
+    assert ".tpl-tabs::-webkit-scrollbar { display: none; }" in CSS
+    assert "slice(0, 140)" in JS
+
+
 def test_chat_heads_have_avatar():
     for ch in ("whatsapp", "messenger", "web_chat"):
         html = (ROOT / f"app/templates/{ch}/_console_chat.html").read_text()
         assert "chat-avatar" in html
+
+
+def test_webchat_quick_chips_one_strip_and_console_fits():
+    # Owner screenshot 2026-12-23: greeting/moq/... chips wrapped over
+    # two rows, reply box bottom clipped. Chips = one scrollable strip
+    # above the input; console has no min-height floor and the thread
+    # (not the composer) shrinks, so 发送 stays fully visible.
+    for page in ("_console_chat.html", "detail.html"):
+        html = (ROOT / f"app/templates/web_chat/{page}").read_text()
+        assert 'class="quick-strip"' in html
+        assert "quick-chip webchat-shortcut" in html
+        assert "快捷回复（点选插入，可改后再发）：" not in html
+    assert ".quick-strip {" in CSS and "overflow-x: auto" in CSS
+    assert ".quick-chip {" in CSS and "flex: none" in CSS
+    assert ".console { min-height: 0; }" in CSS
+    assert ".console-thread, .console-rows { min-height: 0; }" in CSS
