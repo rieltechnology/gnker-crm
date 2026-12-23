@@ -279,6 +279,11 @@ def _mail_console_ctx(
         recent_mail=[],
         profile_rail=None,
         rail_next="/mail",
+        reply_from_account=None,
+        reply_to_addr="",
+        reply_subject="",
+        reply_quotes=[],
+        reply_asset_groups=[],
     )
     if selected is not None:
         if selected.thread_id:
@@ -328,6 +333,34 @@ def _mail_console_ctx(
             person.id if person else None,
         )
         ctx["rail_next"] = f"/mail/{selected.id}"
+        # Inline reply (owner 2026-12-23): reply in place, no compose
+        # jump. Same send endpoint/logic; reply-from rule unchanged —
+        # mail to sales@mail.gnker.com is answered from sales@gnker.com.
+        from app.models import ProductAssetType as _PAT
+        reply_from = account
+        if account is not None and account.email == "sales@mail.gnker.com":
+            reply_from = (
+                db.query(MailAccount)
+                .filter(MailAccount.email == "sales@gnker.com")
+                .first()
+                or account
+            )
+        subj = selected.subject or ""
+        if subj and not subj.lower().startswith("re:"):
+            subj = "Re: " + subj
+        ctx["reply_from_account"] = reply_from
+        ctx["reply_to_addr"] = (
+            selected.sender
+            if selected.direction == MessageDirection.INCOMING
+            else selected.recipients
+        )
+        ctx["reply_subject"] = subj
+        ctx["reply_quotes"] = (
+            db.query(Quote).order_by(Quote.id.desc()).limit(50).all()
+        )
+        ctx["reply_asset_groups"] = asset_service.current_asset_groups(
+            db, types=(_PAT.DATASHEET, _PAT.CERTIFICATE)
+        )
         if company is not None:
             ctx["profile_opps"] = (
                 db.query(Opportunity)

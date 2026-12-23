@@ -58,35 +58,59 @@
   </ul>
   {% endif %}
 </div>
-<div class="console-composer">
-  <div class="form-actions mail-actions">
-    <a class="btn btn-primary" href="/mail/compose?reply_to={{ message.id }}">回复</a>
-    {% if agnes_enabled %}
-    <a class="btn" href="/mail/compose?reply_to={{ message.id }}&ai=1">✨ AI 起草回复</a>
-    {% else %}
-    <button class="btn" type="button" disabled title="未配置 Agnes API Key">✨ AI 起草回复</button>
-    <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
-    {% endif %}
-    {% if agnes_enabled %}
-    <button class="btn" type="button" id="mail-translate-btn">{% if message.translated_body or message.translated_subject %}🌐 显示中文译文{% else %}🌐 翻译成中文{% endif %}</button>
-    {% else %}
-    <button class="btn" type="button" disabled title="未配置 AI Key">🌐 翻译成中文</button>
-    {% endif %}
-    {% if message.is_read %}
-    <form method="post" action="/mail/{{ message.id }}/read" style="display:inline">
-      <input type="hidden" name="read" value="0">
-      <button class="btn" type="submit">标为未读</button>
-    </form>
-    {% endif %}
-    {% if message.is_deleted %}
-    <form method="post" action="/mail/{{ message.id }}/restore" style="display:inline">
-      <button class="btn" type="submit">恢复到收件箱</button>
-    </form>
-    {% else %}
-    <form method="post" action="/mail/{{ message.id }}/delete" style="display:inline">
-      <button class="btn" type="submit" onclick="return confirm('移到垃圾箱？')">删除</button>
-    </form>
-    {% endif %}
-    <a class="btn" href="/mail?{{ acct_q }}{{ q_q }}{{ hw_q }}folder={{ folder }}">回邮件列表</a>
-  </div>
+<div class="console-composer mail-inline-reply">
+  <form method="post" action="/mail/send" id="mail-inline-reply-form">
+    <input type="hidden" name="account_id" value="{{ reply_from_account.id if reply_from_account else account.id }}">
+    <input type="hidden" name="reply_to" value="{{ message.id }}">
+    <div class="mail-reply-head">
+      <span class="text-muted">回复至</span>
+      <input type="text" name="to" value="{{ reply_to_addr }}" required aria-label="收件人">
+      <span class="text-muted">发件 {{ reply_from_account.email if reply_from_account else account.email }}</span>
+    </div>
+    <input type="text" name="subject" value="{{ reply_subject }}" required aria-label="主题" class="mail-reply-subject">
+    <textarea name="body" id="mail-reply-body" rows="3" required placeholder="直接回复…（发送后留在本页）"></textarea>
+    <details class="mail-reply-quote">
+      <summary>引用原文</summary>
+      <pre class="mail-body-text">{{ message.body_text or '' }}</pre>
+    </details>
+    <details class="mail-reply-attach">
+      <summary>附件（报价单 / 资料）</summary>
+      <select name="quote_id" aria-label="附报价单 PDF">
+        <option value="">不附报价单</option>
+        {% for q in reply_quotes %}<option value="{{ q.id }}">{{ q.quote_number }}</option>{% endfor %}
+      </select>
+      {% for group in reply_asset_groups %}
+      {% for asset in group.assets %}
+      <label class="mail-asset-check"><input type="checkbox" name="asset_ids" value="{{ asset.id }}"> {{ group.product.name }} · {{ asset.type_label }} · {{ asset.title }}</label>
+      {% endfor %}
+      {% endfor %}
+    </details>
+    <p class="mail-reply-actions">
+      {% if agnes_enabled %}
+      <button class="btn" type="button" id="mail-ai-draft-btn">✨ AI 起草回复</button>
+      {% else %}
+      <button class="btn" type="button" disabled title="未配置 AI Key">✨ AI 起草回复</button>
+      {% endif %}
+      {% if agnes_enabled %}
+      <button class="btn" type="button" id="mail-translate-btn">{% if message.translated_body or message.translated_subject %}🌐 显示中文译文{% else %}🌐 翻译成中文{% endif %}</button>
+      {% endif %}
+      <button class="btn btn-primary" type="submit">发送回复</button>
+      {% if message.is_read %}
+      <button class="btn" type="submit" form="mail-mark-unread-form">标为未读</button>
+      {% endif %}
+      {% if message.is_deleted %}
+      <button class="btn" type="submit" form="mail-restore-form">恢复到收件箱</button>
+      {% else %}
+      <button class="btn" type="submit" form="mail-delete-form" onclick="return confirm('移到垃圾箱？')">删除</button>
+      {% endif %}
+    </p>
+  </form>
+  {% if message.is_read %}
+  <form id="mail-mark-unread-form" method="post" action="/mail/{{ message.id }}/read"><input type="hidden" name="read" value="0"></form>
+  {% endif %}
+  {% if message.is_deleted %}
+  <form id="mail-restore-form" method="post" action="/mail/{{ message.id }}/restore"></form>
+  {% else %}
+  <form id="mail-delete-form" method="post" action="/mail/{{ message.id }}/delete"></form>
+  {% endif %}
 </div>

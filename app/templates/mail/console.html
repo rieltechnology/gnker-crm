@@ -43,6 +43,16 @@
       root.classList.toggle("console--profile-open");
     });
   }
+  var aiBtn = document.getElementById("mail-ai-draft-btn");
+  var replyBody = document.getElementById("mail-reply-body");
+  if (aiBtn && replyBody) {
+    aiBtn.addEventListener("click", function () {
+      window.Agnes.setBusy(aiBtn, true);
+      window.Agnes.draftGuarded("/api/ai/mail-reply", { message_id: {{ selected.id }} }, replyBody)
+        .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
+        .finally(function () { window.Agnes.setBusy(aiBtn, false, "✨ AI 起草回复"); });
+    });
+  }
   var btn = document.getElementById("mail-translate-btn");
   if (!btn) return;
   var subjectEl = document.getElementById("mail-subject");

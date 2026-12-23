@@ -457,7 +457,7 @@ def test_mail_detail_shows_ai_button_when_configured(client):
     r = client.get(f"/mail/{m.id}")
     assert r.status_code == 200
     assert "AI 起草回复" in r.text
-    assert "ai=1" in r.text
+    assert "mail-ai-draft-btn" in r.text  # inline reply AI draft (2026-12-23)
 
 
 def test_mail_detail_ai_button_disabled_when_not_configured(client, monkeypatch):
@@ -469,7 +469,7 @@ def test_mail_detail_ai_button_disabled_when_not_configured(client, monkeypatch)
     r = client.get(f"/mail/{m.id}")
     assert r.status_code == 200
     assert "AI 起草回复" in r.text
-    assert "AI 未配置" in r.text
+    assert "未配置 AI Key" in r.text
 
 
 def test_product_form_shows_ai_button(client):

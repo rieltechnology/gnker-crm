@@ -146,7 +146,7 @@ def test_mail_console_selected_message_and_profile(client):
     assert "console--selected" in resp.text
     # Center: headers, body, reply/AI flows, back + profile toggle.
     assert "what is your MOQ for the K400 presenter?" in resp.text
-    assert f"/mail/compose?reply_to={msg_id}" in resp.text
+    assert "mail-inline-reply" in resp.text  # inline reply, no compose jump
     assert "AI 起草回复" in resp.text
     assert "console-back" in resp.text
     assert "console-profile-toggle" in resp.text

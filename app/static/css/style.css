@@ -1472,3 +1472,148 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
   .console-list .pagination-summary { white-space: nowrap; font-size: 12px; margin-right: 2px; }
   .console-list .pagination-link { min-width: 26px; height: 26px; padding: 0 5px; font-size: 12px; white-space: nowrap; }
 }
+
+/* ---- Mobile console perfect fit (owner 2026-12-23) ----
+   Phone APP/browser chat window was too small: content bottom padding
+   (84px) + chat height calc(100dvh-190px) wasted ~60px, and the
+   composer (label + 3-row textarea + button row + template box) ate
+   much of what remained, leaving a thin thread strip. Now the console
+   fills the screen between the slim topbar and the bottom tab bar:
+   list rows / thread flex:1 with internal scroll, composer compact
+   and pinned above the tab bar, profile sheet full-height. 100dvh
+   tracks the on-screen keyboard so the thread shrinks, not crushes.
+   Desktop (>900px) untouched; tab bar + pull-to-refresh unchanged. */
+@media (max-width: 900px) {
+  .content:has(.console) {
+    padding: 8px;
+    padding-bottom: calc(60px + env(safe-area-inset-bottom));
+  }
+  .console {
+    height: calc(100dvh - 121px - env(safe-area-inset-bottom) - env(safe-area-inset-top));
+    min-height: 0;
+    gap: 0;
+  }
+  .console > .console-list,
+  .console > .console-chat,
+  .console > .console-profile {
+    height: 100%;
+    max-height: 100%;
+    min-height: 0;
+    padding: 10px;
+  }
+  /* List view: compact controls, rows fill the rest. */
+  .console-list { gap: 8px; overflow: hidden; }
+  .console-list > *:not(.console-rows) { flex: none; }
+  .console-rows { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .console-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .console-tabs::-webkit-scrollbar { display: none; }
+  .console-tab { white-space: nowrap; flex: none; min-height: 36px; display: inline-flex; align-items: center; }
+  .console-list-links { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .console-list-links::-webkit-scrollbar { display: none; }
+  .console-list-links .btn, .console-list-links form { flex: none; }
+  .console-list .pagination { margin: 0; flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; }
+  .console-list .pagination-summary { width: auto; white-space: nowrap; }
+  .console-list .pagination-link { min-width: 32px; height: 32px; }
+  .mail-readall-bar { margin: 0; }
+  .mail-readall-btn { min-height: 40px; }
+  /* Chat view: head + compact composer pinned, thread takes the rest. */
+  .console-chat { gap: 6px; overflow: hidden; }
+  .console-chat-head, .console-composer { flex: none; }
+  .console-thread {
+    flex: 1 1 auto; min-height: 0; max-height: none;
+    overflow-y: auto; -webkit-overflow-scrolling: touch;
+  }
+  .console--selected .console-chat { height: 100%; min-height: 0; }
+  .console-composer { padding-top: 8px; }
+  .console-composer .field { margin: 0; }
+  .console-composer .field label { font-size: 12px; margin-bottom: 4px; }
+  .console-composer textarea {
+    height: 44px; max-height: 88px; min-height: 44px;
+    font-size: 16px; padding: 10px;
+  }
+  .console-composer p { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .console-composer .btn { min-height: 40px; }
+  .console-template-box { margin-top: 4px; }
+  .console-template-box summary { padding: 6px 0; min-height: 36px; }
+  .console-composer .sub { white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .console-composer .sub::-webkit-scrollbar { display: none; }
+  /* Mail head meta compact so the body gets the height. */
+  .mail-head-meta { font-size: 12px; margin: 0; }
+  .mail-actions .btn { min-height: 40px; }
+  /* Profile sheet: full height, own scroll. */
+  .console--profile-open .console-profile { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+}
+
+/* Commercial-grade audit fixes (2026-12-23, mobile-first, desktop-safe).
+   Defects found in 1280/390 walkthrough: composer label+shortcut wrap+
+   close row ate thread height (web-chat thread 37% of viewport);
+   mail actions wrapped to 3 rows; table country/category columns
+   truncated off-card; KPI cards tall-empty; raw English file input. */
+@media (max-width: 900px) {
+  .console { height: calc(100dvh - 129px - env(safe-area-inset-bottom) - env(safe-area-inset-top)); }
+  .console-composer .field label { display: none; }
+  .console-composer .sub {
+    display: flex; align-items: center; gap: 6px;
+    overflow-x: auto; white-space: nowrap; margin: 0 0 6px;
+  }
+  .console-composer .sub .btn { flex: none; min-height: 34px; }
+  .console-composer form { margin: 0; }
+  .console-composer > form:last-of-type .btn-danger { min-height: 34px; margin-top: 6px; }
+  .mail-head-meta { max-height: 54px; overflow: hidden; }
+  .mail-actions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .mail-actions::-webkit-scrollbar { display: none; }
+  .mail-actions .btn, .mail-actions form { flex: none; }
+  .mail-actions .text-muted { display: none; }
+  .console-composer .text-muted { font-size: 12px; }
+  /* Tables: readable cells, wrap instead of truncating off-card. */
+  .table-wrap table { font-size: 13px; }
+  .table-wrap th, .table-wrap td { padding: 8px 6px; overflow-wrap: anywhere; }
+  .table-wrap th { white-space: nowrap; }
+  /* KPI cards: no tall-empty boxes. */
+  .kpi { min-height: 0; padding: 12px; }
+  /* File inputs look like the rest of the system. */
+  input[type="file"] {
+    font-size: 13px; padding: 8px; border: 1px dashed var(--border);
+    border-radius: 10px; background: var(--surface-muted); width: 100%;
+  }
+  /* Button rhythm: one radius/height language on phones. */
+  .btn { border-radius: 10px; min-height: 40px; }
+  .btn-sm { min-height: 34px; }
+}
+@media (max-width: 900px) {
+  .console-composer .text-muted { display: none; }
+}
+
+/* Inline mail reply (owner 2026-12-23): chat-style reply box pinned
+   at the bottom of the mail console center pane; no compose jump. */
+.mail-inline-reply form { display: flex; flex-direction: column; gap: 6px; }
+.mail-reply-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.mail-reply-head input { flex: 1; min-width: 0; }
+.mail-reply-head input, .mail-reply-subject {
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-muted); font-size: 14px; min-height: 38px;
+}
+.mail-inline-reply textarea {
+  width: 100%; padding: 10px; border: 1px solid var(--border);
+  border-radius: 10px; font-size: 15px; min-height: 64px; max-height: 140px;
+}
+.mail-reply-quote summary, .mail-reply-attach summary {
+  cursor: pointer; font-size: 13px; color: var(--muted); padding: 2px 0;
+}
+.mail-reply-quote pre { max-height: 140px; overflow-y: auto; font-size: 13px; }
+.mail-asset-check { display: block; font-size: 13px; padding: 4px 0; }
+.mail-reply-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+@media (max-width: 900px) {
+  .mail-reply-head input, .mail-reply-subject { font-size: 16px; min-height: 40px; }
+  .mail-inline-reply textarea { font-size: 16px; min-height: 48px; max-height: 96px; }
+  .mail-reply-head .text-muted:last-child { display: none; }
+  .mail-reply-actions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .mail-reply-actions::-webkit-scrollbar { display: none; }
+  .mail-reply-actions .btn { flex: none; }
+}
+@media (max-width: 900px) {
+  .mail-inline-reply form { gap: 4px; }
+  .mail-reply-head input, .mail-reply-subject { min-height: 36px; padding: 6px 10px; }
+  .mail-reply-quote, .mail-reply-attach { display: inline-block; margin-right: 14px; }
+  .mail-reply-quote[open], .mail-reply-attach[open] { display: block; }
+}

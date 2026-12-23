@@ -49,17 +49,14 @@
       <textarea name="body" id="msg-body" rows="3" maxlength="2000" style="width:100%" placeholder="回复访客…可写中文，发送时自动译成{{ lang_name }}（回复后 AI 不再自动回复）">{{ draft or '' }}</textarea>
     </div>
     <p>
-      <label style="font-weight:400"><input type="checkbox" name="auto_translate" value="1" checked> 自动翻译中文回复</label>
-    </p>
-    <p>
+      <label style="font-weight:400"><input type="checkbox" name="auto_translate" value="1" checked> 自动翻译</label>
       {% if agnes_enabled %}<button class="btn" type="button" id="ai-reply-btn">✨ AI 起草回复</button>
       {% else %}<button class="btn" type="button" disabled title="未配置 AI Key">✨ AI 起草回复</button> <span class="text-muted">AI 未配置</span>{% endif %}
       <button class="btn btn-primary" type="submit">发送回复</button>
+      <button class="btn btn-danger btn-sm" type="submit" form="webchat-close-form">关闭会话</button>
     </p>
   </form>
-  <form method="post" action="/web-chat/{{ conv.id }}/close" onsubmit="return confirm('关闭这个会话？访客将不能再发消息（回邮件可重开）。')">
-    <button class="btn btn-danger btn-sm" type="submit">关闭会话</button>
-  </form>
+  <form id="webchat-close-form" method="post" action="/web-chat/{{ conv.id }}/close" onsubmit="return confirm('关闭这个会话？访客将不能再发消息（回邮件可重开）。')"></form>
   {% else %}
   <p class="text-muted">会话已关闭。访客回邮件（主题带 [WC-{{ conv.id }}]）会自动重开到待回复。</p>
   {% endif %}
