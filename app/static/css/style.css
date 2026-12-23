@@ -2873,3 +2873,56 @@ html[data-theme="dark"] .sidebar .nav-item:hover { background: rgba(255,255,255,
   .console-composer { padding-top: 6px; }
   .console-composer textarea { min-height: 42px; }
 }
+
+/* ===== No large blank areas: full-width coordinated modules
+   (owner 2026-12-23 22:33, audit-shots17) =====
+   Findings at 1920: content capped 1440 left ~130px blank each side;
+   empty-state cards ~220px tall with one line, page half blank below;
+   form cards capped 720 left half the row empty; board columns fixed
+   292px cut the 5th column; KPI cards tall with dead space; sidebar
+   bottom two-thirds empty. Fix: content uses the full main column
+   (cap 1760 only for ultrawide), compact guided empty states, form
+   cards span the row with 3-col fields on wide screens, board
+   columns flex to fill, grids stretch equal height, sidebar foot
+   carries shortcuts. Console/chat heights untouched. */
+.page-head, .content { max-width: 1760px; }
+.content { gap: 16px; }
+@media (min-width: 901px) {
+  .content:not(:has(.console)) { min-height: calc(100dvh - 110px); }
+  /* Short pages: last card grows so the page fills the viewport
+     instead of ending mid-screen over blank background. */
+  .content:not(:has(.console)) > .card:last-child { flex: 1 0 auto; }
+  .board-col { flex: 1 1 250px; max-width: none; min-width: 250px; }
+  .form-card { max-width: none; }
+  .form-card .form-grid { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .grid-2, .detail-grid, .stage-grid { align-items: stretch; }
+  .grid-2 > .card, .detail-grid > .card, .stage-grid > .card { height: 100%; }
+}
+.empty, .empty-state { padding: 22px 20px; }
+.empty::before, .empty-state::before { width: 34px; height: 34px; margin-bottom: 8px; }
+.card:has(> .empty), .card:has(> .empty-state) {
+  display: flex; flex-direction: column; justify-content: center;
+}
+.kpi { justify-content: center; }
+.sidebar-foot { display: flex; flex-direction: column; gap: 2px; }
+.sidebar-foot a {
+  color: var(--muted); padding: 7px 10px; border-radius: 8px;
+  font-size: 13px; display: block;
+}
+.sidebar-foot a:hover { background: rgba(255,255,255,.65); color: var(--text); }
+html[data-theme="dark"] .sidebar-foot a:hover { background: rgba(255,255,255,.06); }
+.sidebar-foot .foot-name { padding: 8px 10px 0; font-size: 12px; }
+@media (max-width: 900px) {
+  .content { gap: 12px; }
+  .empty, .empty-state { padding: 18px 14px; }
+}
+/* audit17 refinement: framed guidance inside grown empty cards,
+   board 7 columns fit 1920, sidebar foot one line. */
+@media (min-width: 901px) {
+  .board-col { flex-basis: 218px; min-width: 218px; }
+}
+.card > .empty, .card > .empty-state {
+  border: 1.5px dashed var(--border); border-radius: 14px;
+  width: min(680px, 100%); margin: auto; background: var(--surface-muted);
+}
+.sidebar-foot .foot-name { white-space: nowrap; font-size: 11px; }

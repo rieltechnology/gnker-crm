@@ -157,7 +157,13 @@
         {% if current_user and current_user.is_admin %}<a href="/settings/backup-status" data-module="settings" class="nav-item {% if active == 'backup_status' %}active{% endif %}"><span>数据备份状态</span></a>{% endif %}
         <a href="/api-docs" data-module="settings" class="nav-item {% if active == 'api_docs' %}active{% endif %}"><span>API 文档</span></a>
       </nav>
-      <div class="sidebar-foot">{{ app_name }}</div>
+      <div class="sidebar-foot">
+        <a href="/today">今日行动中心</a>
+        <a href="/notifications">通知中心</a>
+        <a href="/tasks">我的任务</a>
+        <a href="/help">使用手册</a>
+        <span class="foot-name">{{ app_name }} · Ctrl+K 全局搜索</span>
+      </div>
     </aside>
     <div class="main">
       <div class="page-head"><nav class="breadcrumb" aria-label="面包屑"><span>{{ current_module_label }}</span><span class="breadcrumb-sep">/</span><span class="breadcrumb-current">{% block page_title %}流水线总览{% endblock %}</span></nav></div>
