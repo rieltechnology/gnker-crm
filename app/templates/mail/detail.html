@@ -29,9 +29,9 @@
   <div class="form-actions">
     <a class="btn btn-primary" href="/mail/compose?reply_to={{ message.id }}">回复</a>
     {% if agnes_enabled %}
-    <a class="btn" href="/mail/compose?reply_to={{ message.id }}&ai=1">✨ AI 起草回复</a>
+    <a class="btn" href="/mail/compose?reply_to={{ message.id }}&ai=1">AI 起草回复</a>
     {% else %}
-    <button class="btn" type="button" disabled title="未配置 Agnes API Key">✨ AI 起草回复</button>
+    <button class="btn" type="button" disabled title="未配置 Agnes API Key">AI 起草回复</button>
     <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
     {% endif %}
     {% if message.is_read %}
@@ -50,9 +50,9 @@
     </form>
     {% endif %}
     {% if agnes_enabled %}
-    <button class="btn" type="button" id="mail-translate-btn">{% if message.translated_body or message.translated_subject %}🌐 显示中文译文{% else %}🌐 翻译成中文{% endif %}</button>
+    <button class="btn" type="button" id="mail-translate-btn">{% if message.translated_body or message.translated_subject %}显示中文译文{% else %}翻译成中文{% endif %}</button>
     {% else %}
-    <button class="btn" type="button" disabled title="未配置 AI Key">🌐 翻译成中文</button>
+    <button class="btn" type="button" disabled title="未配置 AI Key">翻译成中文</button>
     {% endif %}
     <a class="btn" href="/mail">回邮件列表</a>
   </div>
@@ -109,7 +109,7 @@
     bodyEl.textContent = data.draft || "";
     box.style.display = "";
     showing = true;
-    btn.textContent = "🌐 显示原文";
+    btn.textContent = "显示原文";
   }
   btn.addEventListener("click", function () {
     if (loaded) {
@@ -117,11 +117,11 @@
         subjectEl.textContent = originalSubject;
         box.style.display = "none";
         showing = false;
-        btn.textContent = "🌐 显示中文译文";
+        btn.textContent = "显示中文译文";
       } else {
         box.style.display = "";
         showing = true;
-        btn.textContent = "🌐 显示原文";
+        btn.textContent = "显示原文";
       }
       return;
     }
@@ -134,7 +134,7 @@
       })
       .catch(function (err) {
         alert(err.message || "翻译失败，请稍后重试。原文不受影响。");
-        btn.textContent = "🌐 翻译成中文";
+        btn.textContent = "翻译成中文";
       })
       .finally(function () { btn.disabled = false; });
   });

@@ -50,8 +50,8 @@
     </div>
     <p>
       <label style="font-weight:400"><input type="checkbox" name="auto_translate" value="1" checked> 自动翻译</label>
-      {% if agnes_enabled %}<button class="btn" type="button" id="ai-reply-btn">✨ AI 起草回复</button>
-      {% else %}<button class="btn" type="button" disabled title="未配置 AI Key">✨ AI 起草回复</button> <span class="text-muted">AI 未配置</span>{% endif %}
+      {% if agnes_enabled %}<button class="btn" type="button" id="ai-reply-btn">AI 起草回复</button>
+      {% else %}<button class="btn" type="button" disabled title="未配置 AI Key">AI 起草回复</button> <span class="text-muted">AI 未配置</span>{% endif %}
       <button class="btn btn-primary" type="submit">发送回复</button>
       <button class="btn btn-danger btn-sm" type="submit" form="webchat-close-form">关闭会话</button>
     </p>
@@ -65,7 +65,7 @@
   <details {% if summary_draft %}open{% endif %}>
     <summary>会话摘要邮件（AI 起草，你确认后才发）</summary>
     <form method="post" action="/web-chat/{{ conv.id }}/summary-draft">
-      <p><button class="btn btn-sm" type="submit">✨ AI 起草摘要</button>
+      <p><button class="btn btn-sm" type="submit">AI 起草摘要</button>
       {% if conv.summary_sent_at %}<span class="text-muted">上次已发 {{ conv.summary_sent_at | shanghai }}</span>{% endif %}</p>
     </form>
     {% if summary_draft %}

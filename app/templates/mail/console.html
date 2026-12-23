@@ -33,6 +33,7 @@
 {% block scripts %}
 {% if selected %}
 <script src="{{ static_url('js/agnes.js') }}"></script>
+<script src="{{ static_url('js/mail-attach.js') }}"></script>
 <script>
 (function () {
   // Mobile profile sheet toggle (档案 button in the message header).
@@ -50,7 +51,7 @@
       window.Agnes.setBusy(aiBtn, true);
       window.Agnes.draftGuarded("/api/ai/mail-reply", { message_id: {{ selected.id }} }, replyBody)
         .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
-        .finally(function () { window.Agnes.setBusy(aiBtn, false, "✨ AI 起草回复"); });
+        .finally(function () { window.Agnes.setBusy(aiBtn, false, "AI 起草回复"); });
     });
   }
   var btn = document.getElementById("mail-translate-btn");
@@ -66,7 +67,7 @@
     bodyEl.textContent = data.draft || "";
     box.style.display = "";
     showing = true;
-    btn.textContent = "🌐 显示原文";
+    btn.textContent = "显示原文";
   }
   btn.addEventListener("click", function () {
     if (loaded) {
@@ -74,11 +75,11 @@
         subjectEl.textContent = originalSubject;
         box.style.display = "none";
         showing = false;
-        btn.textContent = "🌐 显示中文译文";
+        btn.textContent = "显示中文译文";
       } else {
         box.style.display = "";
         showing = true;
-        btn.textContent = "🌐 显示原文";
+        btn.textContent = "显示原文";
       }
       return;
     }
@@ -91,7 +92,7 @@
       })
       .catch(function (err) {
         alert(err.message || "翻译失败，请稍后重试。原文不受影响。");
-        btn.textContent = "🌐 翻译成中文";
+        btn.textContent = "翻译成中文";
       })
       .finally(function () { btn.disabled = false; });
   });

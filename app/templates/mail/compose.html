@@ -8,7 +8,7 @@
   <div class="card-head"><h2>{% if reply_msg %}回复邮件{% else %}写邮件{% endif %}</h2></div>
   {% if error == "asset" %}<div class="alert">所选产品资料已不是当前版或文件缺失，邮件未发送。请重新选择当前版 Datasheet / 证书。</div>{% endif %}
   <p class="text-muted">签名（{{ company_name }}、电话、邮箱）会在发送时自动附加在正文后面，回复时放在引用原文之前。</p>
-  <form method="post" action="/mail/send">
+  <form method="post" action="/mail/send" enctype="multipart/form-data" data-mail-draft="compose">
     {% if reply_msg %}<input type="hidden" name="reply_to" value="{{ reply_msg.id }}">{% endif %}
     <div class="form-grid">
       <div class="field full">
@@ -36,24 +36,32 @@
         <textarea name="body" id="body" rows="12" required></textarea>
         <div style="margin-top:6px">
           {% if agnes_enabled %}
-          <button type="button" class="btn" id="translate-draft-btn">🌐 中文草稿译成英文</button>
+          <button type="button" class="btn" id="translate-draft-btn">中文草稿译成英文</button>
           <span class="text-muted">先用中文写草稿，点这里译成商务英文填回编辑框，发送前可改。</span>
           {% else %}
-          <button type="button" class="btn" disabled title="未配置 AI Key">🌐 中文草稿译成英文</button>
+          <button type="button" class="btn" disabled title="未配置 AI Key">中文草稿译成英文</button>
           <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
           {% endif %}
         </div>
         {% if reply_msg %}
         <div style="margin-top:6px">
           {% if agnes_enabled %}
-          <button type="button" class="btn" id="ai-draft-btn">✨ AI 起草回复</button>
+          <button type="button" class="btn" id="ai-draft-btn">AI 起草回复</button>
           <span class="text-muted">根据同主题往来起草英文回复，填入正文后可编辑，发送前请检查。</span>
           {% else %}
-          <button type="button" class="btn" disabled title="未配置 Agnes API Key">✨ AI 起草回复</button>
+          <button type="button" class="btn" disabled title="未配置 Agnes API Key">AI 起草回复</button>
           <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
           {% endif %}
         </div>
         {% endif %}
+      </div>
+      <div class="field full">
+        <label>本地附件（可选）</label>
+        <div class="mail-attach-box">
+          <input type="file" name="files" multiple aria-label="添加本地附件">
+          <span class="attach-hint">最多 10 个文件，单个 ≤10MB，合计 ≤20MB；发送失败草稿保留</span>
+          <div class="mail-attach-list"></div>
+        </div>
       </div>
       <div class="field full">
         <label>附产品资料（可选，当前版 Datasheet / 证书）</label>
@@ -99,6 +107,7 @@
 
 {% block scripts %}
 <script src="{{ static_url('js/agnes.js') }}"></script>
+<script src="{{ static_url('js/mail-attach.js') }}"></script>
 <script>
 (function () {
   var picker = document.getElementById("asset-product");
@@ -140,7 +149,7 @@
     }).catch(function (err) {
       alert(err.message || "翻译失败，请稍后重试。草稿未改动。");
     }).finally(function () {
-      window.Agnes.setBusy(tbtn, false, "🌐 中文草稿译成英文");
+      window.Agnes.setBusy(tbtn, false, "中文草稿译成英文");
     });
   });
 })();
@@ -154,7 +163,7 @@
     window.Agnes.setBusy(btn, true);
     window.Agnes.draftGuarded("/api/ai/mail-reply", { message_id: {{ reply_msg.id }} }, body)
       .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
-      .finally(function () { window.Agnes.setBusy(btn, false, "✨ AI 起草回复"); });
+      .finally(function () { window.Agnes.setBusy(btn, false, "AI 起草回复"); });
   }
   btn.addEventListener("click", draftReply);
   {% if ai_auto and agnes_enabled %}

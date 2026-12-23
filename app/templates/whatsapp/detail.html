@@ -153,13 +153,13 @@
         <button class="wa-emoji-btn" type="button" id="emoji-btn" title="表情" {% if not window_open %}disabled{% endif %}>😊</button>
         <textarea name="body" id="msg-body" rows="3" style="width:100%" {% if not window_open %}disabled{% endif %} placeholder="{% if window_open %}在 24 小时窗口内回复客户…（可直接输入或粘贴 emoji）{% else %}窗口已关闭：超过 24 小时未收到客户消息，只能发送已批准的模板消息{% endif %}"></textarea>
       </div>
-      <div class="wa-emoji-panel" id="emoji-panel">{% for e in ['😀','😁','😂','🤣','😊','😍','😘','😎','🤔','😅','😢','😭','😡','👍','👎','🙏','👏','👋','🤝','💪','🎉','🎊','❤️','💛','💚','💙','💜','🧡','🖤','🤍','✨','⭐','🔥','💯','✅','❌','❓','❗','💡','📦','🚚','💰','📅','🕐','👀','🙌','🤗','😉','😌','😴','🤯','🥳','😇','🤠'] %}<button type="button" data-emoji="{{ e }}">{{ e }}</button>{% endfor %}</div>
+      <div class="wa-emoji-panel" id="emoji-panel">{% for e in ['😀','😁','😂','🤣','😊','😍','😘','😎','🤔','😅','😢','😭','😡','👍','👎','🙏','👏','👋','🤝','💪','🎉','🎊','❤️','💛','💚','💙','💜','🧡','🖤','🤍','','⭐','🔥','💯','✅','❌','❓','❗','💡','📦','🚚','💰','📅','🕐','👀','🙌','🤗','😉','😌','😴','🤯','🥳','😇','🤠'] %}<button type="button" data-emoji="{{ e }}">{{ e }}</button>{% endfor %}</div>
     </div>
     <p>
       {% if agnes_enabled %}
-      <button class="btn" type="button" id="ai-reply-btn" {% if not window_open %}disabled{% endif %}>✨ AI 起草回复</button>
+      <button class="btn" type="button" id="ai-reply-btn" {% if not window_open %}disabled{% endif %}>AI 起草回复</button>
       {% else %}
-      <button class="btn" type="button" disabled title="未配置 Agnes API Key">✨ AI 起草回复</button>
+      <button class="btn" type="button" disabled title="未配置 Agnes API Key">AI 起草回复</button>
       <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
       {% endif %}
       <button class="btn btn-primary" type="submit" {% if not window_open %}disabled{% endif %}>发送</button>
@@ -181,9 +181,9 @@
     <div class="text-muted" id="template-preview" style="white-space: pre-wrap; margin-bottom: 8px"></div>
     <div style="margin-bottom: 8px">
       {% if agnes_enabled %}
-      <button class="btn" type="button" id="ai-template-btn">✨ AI 起草模板正文</button>
+      <button class="btn" type="button" id="ai-template-btn">AI 起草模板正文</button>
       {% else %}
-      <button class="btn" type="button" disabled title="未配置 Agnes API Key">✨ AI 起草模板正文</button>
+      <button class="btn" type="button" disabled title="未配置 Agnes API Key">AI 起草模板正文</button>
       <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
       {% endif %}
     </div>
@@ -224,7 +224,7 @@
           msgBody.focus();
         })
         .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
-        .finally(function () { window.Agnes.setBusy(replyBtn, false, "✨ AI 起草回复"); });
+        .finally(function () { window.Agnes.setBusy(replyBtn, false, "AI 起草回复"); });
     });
   }
   var tplBtn = document.getElementById("ai-template-btn");
@@ -241,7 +241,7 @@
           tplDraft.focus();
         })
         .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
-        .finally(function () { window.Agnes.setBusy(tplBtn, false, "✨ AI 起草模板正文"); });
+        .finally(function () { window.Agnes.setBusy(tplBtn, false, "AI 起草模板正文"); });
     });
   }
   {% endif %}

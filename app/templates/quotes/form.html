@@ -169,7 +169,7 @@
                 </select>
               </td>
               <td><input type="text" name="line_sku" value="{{ line.sku }}"></td>
-              <td><span class="line-desc-wrap"><input type="text" name="line_description" value="{{ line.description }}">{% if agnes_enabled %}<button type="button" class="btn-ghost line-ai" title="AI 生成行描述">✨ AI</button>{% endif %}</span></td>
+              <td><span class="line-desc-wrap"><input type="text" name="line_description" value="{{ line.description }}">{% if agnes_enabled %}<button type="button" class="btn-ghost line-ai" title="AI 生成行描述">AI</button>{% endif %}</span></td>
               <td><input type="text" name="line_unit" value="{{ line.unit }}"></td>
               <td><input type="number" name="line_quantity" min="1" value="{{ line.quantity }}"></td>
               <td><span class="money-wrap"><span class="money-cur">$</span><input type="number" step="0.01" min="0" name="line_unit_price" class="line-price" value="{{ line.unit_price if line.unit_price is not none else '' }}"></span></td>
@@ -208,7 +208,7 @@
       </select>
     </td>
     <td><input type="text" name="line_sku"></td>
-    <td><span class="line-desc-wrap"><input type="text" name="line_description">{% if agnes_enabled %}<button type="button" class="btn-ghost line-ai" title="AI 生成行描述">✨ AI</button>{% endif %}</span></td>
+    <td><span class="line-desc-wrap"><input type="text" name="line_description">{% if agnes_enabled %}<button type="button" class="btn-ghost line-ai" title="AI 生成行描述">AI</button>{% endif %}</span></td>
     <td><input type="text" name="line_unit"></td>
     <td><input type="number" name="line_quantity" min="1" value="1"></td>
     <td><span class="money-wrap"><span class="money-cur">$</span><input type="number" step="0.01" min="0" name="line_unit_price" class="line-price"></span></td>
@@ -336,7 +336,7 @@
         desc.focus();
       })
       .catch(function (err) { alert(err.message || "AI 生成失败，请稍后重试。"); })
-      .finally(function () { window.Agnes.setBusy(btn, false, "✨ AI"); });
+      .finally(function () { window.Agnes.setBusy(btn, false, "AI"); });
   });
   {% endif %}
 })();

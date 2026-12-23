@@ -37,10 +37,10 @@
         <textarea name="spec" id="spec" placeholder="如：无线演示遥控器，100 米接收距离，黑色">{{ product.spec if product else '' }}</textarea>
         <div style="margin-top:6px">
           {% if agnes_enabled %}
-          <button type="button" class="btn" id="ai-spec-btn">✨ AI 生成规格描述</button>
+          <button type="button" class="btn" id="ai-spec-btn">AI 生成规格描述</button>
           <span class="text-muted">根据名称、SKU、分类生成英文描述 + 规格，填入后可编辑。</span>
           {% else %}
-          <button type="button" class="btn" disabled title="未配置 Agnes API Key">✨ AI 生成规格描述</button>
+          <button type="button" class="btn" disabled title="未配置 Agnes API Key">AI 生成规格描述</button>
           <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
           {% endif %}
         </div>
@@ -88,7 +88,7 @@
         spec.focus();
       })
       .catch(function (err) { alert(err.message || "AI 生成失败，请稍后重试。"); })
-      .finally(function () { window.Agnes.setBusy(btn, false, "✨ AI 生成规格描述"); });
+      .finally(function () { window.Agnes.setBusy(btn, false, "AI 生成规格描述"); });
   });
 })();
 </script>

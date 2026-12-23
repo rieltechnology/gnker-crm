@@ -56,7 +56,7 @@
       window.Agnes.setBusy(replyBtn, true);
       window.Agnes.draftGuarded("/api/ai/messenger-reply", aiPayload, msgBody)
         .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
-        .finally(function () { window.Agnes.setBusy(replyBtn, false, "✨ AI 起草回复"); });
+        .finally(function () { window.Agnes.setBusy(replyBtn, false, "AI 起草回复"); });
     });
   }
   {% endif %}

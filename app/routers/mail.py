@@ -11,7 +11,7 @@ import json
 import re
 import secrets
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
@@ -774,8 +774,16 @@ def compose_page(
     )
 
 
+
+def _attach_error_url(reply_to: str) -> str:
+    msg = "附件超限：最多 10 个文件，单个不超过 10MB，合计不超过 20MB。草稿已保留，请调整后重发。"
+    from urllib.parse import quote as _q
+    if reply_to and reply_to.strip().isdigit():
+        return f"/mail/{reply_to.strip()}?error={_q(msg)}"
+    return f"/mail/compose?error={_q(msg)}"
+
 @router.post("/mail/send")
-def send_page(
+async def send_page(
     request: Request,
     account_id: int = Form(...),
     to: str = Form(...),
@@ -785,6 +793,7 @@ def send_page(
     reply_to: str = Form(""),
     quote_id: str = Form(""),
     asset_ids: list[str] = Form([]),
+    files: list[UploadFile] = File([]),
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -834,6 +843,23 @@ def send_page(
     # along; a stale selection or missing file aborts the send rather
     # than silently dropping the attachment the user picked.
     attachments = []
+    # Local uploads: max 10 files, 10MB each, 20MB total. Any breach
+    # aborts before sending; the page restores the draft from
+    # sessionStorage so typed text is not lost.
+    uploads = [f for f in (files or []) if f is not None and f.filename]
+    if len(uploads) > 10:
+        return RedirectResponse(url=_attach_error_url(reply_to), status_code=303)
+    total_upload = 0
+    for upload in uploads:
+        data = await upload.read(10 * 1024 * 1024 + 1)
+        if len(data) > 10 * 1024 * 1024:
+            return RedirectResponse(url=_attach_error_url(reply_to), status_code=303)
+        total_upload += len(data)
+        if total_upload > 20 * 1024 * 1024:
+            return RedirectResponse(url=_attach_error_url(reply_to), status_code=303)
+        attachments.append(
+            (upload.filename, data, upload.content_type or "application/octet-stream")
+        )
     seen_asset_ids = set()
     for raw_id in asset_ids or []:
         try:

@@ -59,7 +59,7 @@
   {% endif %}
 </div>
 <div class="console-composer mail-inline-reply">
-  <form method="post" action="/mail/send" id="mail-inline-reply-form">
+  <form method="post" action="/mail/send" id="mail-inline-reply-form" enctype="multipart/form-data" data-mail-draft="reply-{{ message.id }}">
     <input type="hidden" name="account_id" value="{{ reply_from_account.id if reply_from_account else account.id }}">
     <input type="hidden" name="reply_to" value="{{ message.id }}">
     <div class="mail-reply-head">
@@ -73,9 +73,13 @@
       <summary>引用原文</summary>
       <pre class="mail-body-text">{{ message.body_text or '' }}</pre>
     </details>
-    <details class="mail-reply-attach">
-      <summary>附件（报价单 / 资料）</summary>
-      <select name="quote_id" aria-label="附报价单 PDF">
+    <div class="mail-attach-box">
+      <span class="attach-title">附件</span>
+      <input type="file" name="files" multiple aria-label="添加本地附件">
+      <span class="attach-hint">本地文件：最多 10 个，单个 ≤10MB，合计 ≤20MB；发送失败草稿保留</span>
+      <div class="mail-attach-list"></div>
+      <label class="attach-title" for="reply-quote-select">附报价单 PDF</label>
+      <select name="quote_id" id="reply-quote-select" aria-label="附报价单 PDF">
         <option value="">不附报价单</option>
         {% for q in reply_quotes %}<option value="{{ q.id }}">{{ q.quote_number }}</option>{% endfor %}
       </select>
@@ -84,15 +88,15 @@
       <label class="mail-asset-check"><input type="checkbox" name="asset_ids" value="{{ asset.id }}"> {{ group.product.name }} · {{ asset.type_label }} · {{ asset.title }}</label>
       {% endfor %}
       {% endfor %}
-    </details>
+    </div>
     <p class="mail-reply-actions">
       {% if agnes_enabled %}
-      <button class="btn" type="button" id="mail-ai-draft-btn">✨ AI 起草回复</button>
+      <button class="btn" type="button" id="mail-ai-draft-btn">AI 起草回复</button>
       {% else %}
-      <button class="btn" type="button" disabled title="未配置 AI Key">✨ AI 起草回复</button>
+      <button class="btn" type="button" disabled title="未配置 AI Key">AI 起草回复</button>
       {% endif %}
       {% if agnes_enabled %}
-      <button class="btn" type="button" id="mail-translate-btn">{% if message.translated_body or message.translated_subject %}🌐 显示中文译文{% else %}🌐 翻译成中文{% endif %}</button>
+      <button class="btn" type="button" id="mail-translate-btn">{% if message.translated_body or message.translated_subject %}显示中文译文{% else %}翻译成中文{% endif %}</button>
       {% endif %}
       <button class="btn btn-primary" type="submit">发送回复</button>
       {% if message.is_read %}

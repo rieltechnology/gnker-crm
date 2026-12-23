@@ -45,4 +45,4 @@ def test_inline_mail_reply_rendered(client):
     assert 'value="Re: MOQ?"' in resp.text
     # Reply-from rule: cold mailbox mail answered from sales@.
     assert f'name="account_id" value="{sales_id}"' in resp.text
-    assert "引用原文" in resp.text and "附件（报价单 / 资料）" in resp.text
+    assert "引用原文" in resp.text and "附报价单 PDF" in resp.text and 'type="file" name="files"' in resp.text

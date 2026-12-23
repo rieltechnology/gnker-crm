@@ -57,7 +57,7 @@
       window.Agnes.setBusy(replyBtn, true);
       window.Agnes.draftGuarded("/api/ai/whatsapp-reply", aiPayload, msgBody)
         .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
-        .finally(function () { window.Agnes.setBusy(replyBtn, false, "✨ AI 起草回复"); });
+        .finally(function () { window.Agnes.setBusy(replyBtn, false, "AI 起草回复"); });
     });
   }
   var tplBtn = document.getElementById("ai-template-btn");
@@ -74,7 +74,7 @@
           tplDraft.focus();
         })
         .catch(function (err) { alert(err.message || "AI 起草失败，请稍后重试。"); })
-        .finally(function () { window.Agnes.setBusy(tplBtn, false, "✨ AI 起草模板正文"); });
+        .finally(function () { window.Agnes.setBusy(tplBtn, false, "AI 起草模板正文"); });
     });
   }
   {% endif %}
