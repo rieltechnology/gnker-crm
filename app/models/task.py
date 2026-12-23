@@ -39,4 +39,7 @@ class Task(Base):
     related_id: Mapped[int | None] = mapped_column()
     owner: Mapped[str] = mapped_column(String(255), default="")
     notes: Mapped[str] = mapped_column(Text, default="")
+    # high / normal / low (plain varchar, colour-coded in the UI).
+    priority: Mapped[str] = mapped_column(String(10), default="normal")
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

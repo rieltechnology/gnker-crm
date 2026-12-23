@@ -123,7 +123,7 @@ def test_notifications_saved_views_templates_preferences(client):
         "name": "首回", "category": "询盘", "channel": "all",
         "body": "Hello {name}"})
     items = client.get("/api/reply-templates?channel=whatsapp").json()["items"]
-    assert items[0]["name"] == "首回"
+    assert any(i["name"] == "首回" for i in items)  # built-ins seeded too
     assert client.get("/reply-templates").status_code == 200
     r = client.post("/api/preferences", json={"theme": "dark", "onboarded": True})
     assert r.json()["theme"] == "dark"

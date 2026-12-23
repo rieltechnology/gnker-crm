@@ -16,11 +16,13 @@
   </form>
 </section>
 <section class="card">
-  <div class="card-head"><h2>模板（{{ templates_list|length }}）</h2></div>
+  <div class="card-head"><h2>模板（{{ templates_list|length }}）</h2>
+  <form method="post" action="/reply-templates/restore-builtin"><button class="btn btn-sm" type="submit">恢复内置模板</button></form></div>
+  <p class="card-hint">内置模板为英文 B2B 话术（无价格/认证承诺），可编辑可删除，删除后不会自动恢复，点上方按钮可补回。</p>
   {% if templates_list %}
   <table class="table"><thead><tr><th>名称</th><th>分类</th><th>渠道</th><th>内容</th><th></th></tr></thead><tbody>
   {% for t in templates_list %}
-    <tr><td><strong>{{ t.name }}</strong></td><td>{{ t.category or "—" }}</td><td>{{ t.channel }}</td>
+    <tr><td><strong>{{ t.name }}</strong>{% if t.is_builtin %} <span class="badge">内置</span>{% endif %}</td><td>{{ t.category or "—" }}</td><td>{{ t.channel }}</td>
     <td>{{ t.body[:120] }}{% if t.body|length > 120 %}…{% endif %}</td>
     <td><form method="post" action="/reply-templates/{{ t.id }}/delete" onsubmit="return confirm('删除这个模板？')"><button class="btn btn-sm btn-danger" type="submit">删除</button></form></td></tr>
   {% endfor %}</tbody></table>

@@ -34,6 +34,10 @@
       <input type="text" name="subject_{{ t.step }}" value="{{ t.subject }}">
     </div>
     <div class="field">
+      <label>B 版主题（A/B 测试，留空不测）</label>
+      <input type="text" name="subject_b_{{ t.step }}" value="{{ t.subject_b }}" placeholder="填了即 50/50 分组测试打开率">
+    </div>
+    <div class="field">
       <label>正文</label>
       <textarea name="body_{{ t.step }}" rows="8">{{ t.body }}</textarea>
     </div>

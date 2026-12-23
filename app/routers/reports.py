@@ -234,6 +234,7 @@ def reports_page(request: Request, start: str = "", end: str = "",
         request,
         "reports.html",
         page_ctx(request, "reports", funnel=_funnel_data(db),
+                 funnel_extra=_funnel_reports(db),
                  extra=_extra_reports(
                      db, start_d, end_d,
                      current_user=getattr(request.state, "user", None),
@@ -244,3 +245,14 @@ def reports_page(request: Request, start: str = "", end: str = "",
 @router.get("/api/reports/funnel")
 def funnel_api(db: Session = Depends(get_db)):
     return _funnel_data(db)
+
+
+def _funnel_reports(db):
+    from app.services import funnel
+
+    return {
+        "acquisition": funnel.acquisition_funnel(db),
+        "ab": funnel.ab_stats(db),
+        "lost_reasons": funnel.lost_reason_stats(db),
+        "weighted": funnel.weighted_pipeline(db),
+    }

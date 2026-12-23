@@ -16,6 +16,14 @@
         <input type="date" name="due_date" value="{{ task.due_date if task and task.due_date else '' }}">
       </div>
       <div class="field">
+        <label>优先级</label>
+        <select name="priority">
+          <option value="high" {% if task and task.priority == "high" %}selected{% endif %}>高</option>
+          <option value="normal" {% if not task or task.priority == "normal" %}selected{% endif %}>中</option>
+          <option value="low" {% if task and task.priority == "low" %}selected{% endif %}>低</option>
+        </select>
+      </div>
+      <div class="field">
         <label>负责人</label>
         <select name="owner_user_id">
           <option value="">— 未分配 —</option>

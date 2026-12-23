@@ -498,6 +498,22 @@ async def create_page(
     return RedirectResponse(url=f"/quotes/{quote.id}", status_code=303)
 
 
+@router.get("/q/{token}")
+def public_quote_view(request: Request, token: str,
+                      db: Session = Depends(get_db)):
+    """Customer quote share link: records the view, shows a clean
+    summary (no bank details, no internal notes)."""
+    from app.services import funnel as _funnel
+
+    quote = _funnel.record_quote_view(db, token)
+    if quote is None:
+        return Response("Quotation not found.", status_code=404,
+                        media_type="text/plain")
+    return templates.TemplateResponse(
+        request, "quotes/public_view.html",
+        {"quote": quote, "app_name": settings.app_name})
+
+
 @router.get("/quotes/{quote_id}")
 def detail_page(
     request: Request,
@@ -514,6 +530,9 @@ def detail_page(
     opp = db.get(Opportunity, quote.opportunity_id)
     company_name = companies.get(opp.company_id, "") if opp else ""
     docs = quote_documents(db, quote.id)
+    from app.services import funnel as _funnel
+
+    _funnel.ensure_quote_view_token(db, quote)
     return templates.TemplateResponse(
         request,
         "quotes/detail.html",

@@ -107,7 +107,7 @@ def test_custom_step1_used_for_step1_only(client):
     acq.ensure_templates(db)
     assert acq.set_custom_step1(db, lead, CUSTOM_SUBJECT, CUSTOM_BODY) == []
     acq.start_sequence(db, lead)
-    now = datetime.utcnow()
+    now = datetime(2026, 11, 30, 10, 0, 0)  # Monday, recipient window
     _enable(db, now=now)
     calls = []
     stats = acq.run_outreach(db, now=now, send_fn=_fake_send(calls))
@@ -254,7 +254,7 @@ def test_bounce_pauses_sequence_and_marks_email_invalid(client):
     from app.database import SessionLocal
 
     db = SessionLocal()
-    now = datetime.utcnow()
+    now = datetime(2026, 11, 30, 10, 0, 0)  # Monday, recipient window
     lead, seq, send_row = _sent_lead(db, now)
     _bounce_message(db, now)
     marked = acq.detect_bounces(db, now=now)
@@ -283,7 +283,7 @@ def test_bounce_matches_by_message_id(client):
     from app.database import SessionLocal
 
     db = SessionLocal()
-    now = datetime.utcnow()
+    now = datetime(2026, 11, 30, 10, 0, 0)  # Monday, recipient window
     lead, seq, send_row = _sent_lead(db, now)
     _bounce_message(
         db, now,

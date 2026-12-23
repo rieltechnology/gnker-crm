@@ -700,6 +700,8 @@ async def acquisition_settings_save(
         subject = (form.get(f"subject_{t.step}") or "").strip()
         if subject:
             t.subject = subject[:500]
+        if f"subject_b_{t.step}" in form:
+            t.subject_b = (form.get(f"subject_b_{t.step}") or "").strip()[:500]
         body = (form.get(f"body_{t.step}") or "").strip()
         if body:
             t.body = body

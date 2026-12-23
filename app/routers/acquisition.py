@@ -31,6 +31,18 @@ from app.services.auth import get_current_user, get_manager_or_admin
 
 router = APIRouter(tags=["acquisition"])
 
+
+def _funnel_ctx(db):
+    from app.services import funnel
+
+    return {
+        "acquisition": funnel.acquisition_funnel(db),
+        "ab": funnel.ab_stats(db),
+        "hot": funnel.hot_leads(db),
+        "dup_companies": funnel.duplicate_company_suggestions(db, limit=5),
+        "temp_labels": funnel.TEMP_LABELS,
+    }
+
 MAX_IMPORT_BYTES = 5 * 1024 * 1024  # 5MB import cap (file or pasted text)
 
 
@@ -138,6 +150,7 @@ def acquisition_page(
                 SequenceStatus.COMPLETED: "已完成",
             },
             from_email=acq.resolve_from_email(db),
+            funnel=_funnel_ctx(db),
         ),
     )
 
@@ -208,8 +221,16 @@ def candidates_page(
             ai_labels=CandidateAIFit.LABELS,
             ai_engine_labels=candidate_ai.ENGINE_DISPLAY,
             notice=notice,
+            cand_flags=_cand_flags(db, pagination),
         ),
     )
+
+
+def _cand_flags(db, pagination):
+    from app.services import funnel
+
+    items = getattr(pagination, "items", []) or []
+    return funnel.candidate_flags(db, items)
 
 
 @router.post("/acquisition/candidates/{candidate_id}/rescreen")
@@ -329,6 +350,15 @@ async def candidates_bulk(
             .filter(AcquisitionCandidate.id.in_(ids))
             .all()
             if ids else []
+        )
+    if action == "screen":
+        from app.services import funnel
+
+        result = funnel.bulk_screen_candidates(
+            db, [c.id for c in targets])
+        return RedirectResponse(
+            f"/acquisition/candidates?notice=bulk-screen-{result['screened']}",
+            status_code=303,
         )
     done = 0
     for candidate in targets:
@@ -782,6 +812,9 @@ def leads_workbench(
     from app.routers.common import paginate_list
 
     acq.ensure_templates(db)
+    from app.services import funnel as _funnel
+
+    _funnel.refresh_lead_temperatures(db)
     counts = wb.queue_counts(db)
     filters = _wb_filters(request)
     if filters["queue"] not in wb.QUEUES:
@@ -830,6 +863,7 @@ def leads_workbench(
             timeline=timeline,
             detail_draft=detail_draft,
             back=_wb_back(request),
+            temp_labels=_funnel.TEMP_LABELS,
             notice=notice,
         ),
     )

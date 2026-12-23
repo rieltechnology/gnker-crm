@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quotation {{ quote.quote_number }} · GNKER</title>
+<style>
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f4f6f8;color:#12212f;margin:0;padding:24px}
+.card{max-width:760px;margin:0 auto;background:#fff;border-radius:14px;padding:28px;box-shadow:0 4px 24px rgba(10,33,56,.08)}
+h1{font-size:20px;margin:0 0 4px}.muted{color:#5b6b7a;font-size:13px}
+table{width:100%;border-collapse:collapse;margin-top:18px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid #e6ebef;font-size:14px}
+.total{font-size:17px;font-weight:700;text-align:right;margin-top:16px}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Quotation {{ quote.quote_number }}</h1>
+  <p class="muted">GNKER / RIELTECH{% if quote.valid_until %} · Valid until {{ quote.valid_until }}{% endif %}{% if quote.incoterms %} · {{ quote.incoterms }}{% endif %}</p>
+  {% if quote.lines %}
+  <table>
+    <thead><tr><th>Item</th><th>Qty</th><th>Unit price</th><th>Amount</th></tr></thead>
+    <tbody>
+    {% for line in quote.lines %}
+      <tr><td>{{ line.description }}</td><td>{{ line.quantity }}</td>
+      <td>{% if line.unit_price is not none %}{{ quote.currency }} {{ "%.2f"|format(line.unit_price) }}{% else %}—{% endif %}</td>
+      <td>{% if line.amount is not none %}{{ quote.currency }} {{ "%.2f"|format(line.amount) }}{% else %}—{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if quote.grand_total is not none %}
+  <p class="total">Total: {{ quote.currency }} {{ "%.2f"|format(quote.grand_total) }}</p>
+  {% endif %}
+  <p class="muted">Questions? Reply to our email or message us on WhatsApp and we will get back to you shortly.</p>
+</div>
+</body>
+</html>

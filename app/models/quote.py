@@ -67,6 +67,12 @@ class Quote(Base):
     total_cartons: Mapped[int | None] = mapped_column(Integer)
     total_gw_kg: Mapped[float | None] = mapped_column(Numeric(14, 2))
     total_volume_cbm: Mapped[float | None] = mapped_column(Numeric(14, 3))
+    # Funnel batch: customer quote-view tracking via share link
+    # /q/<view_token> (token generated lazily, never sequential).
+    view_token: Mapped[str] = mapped_column(String(64), default="", index=True)
+    view_count: Mapped[int] = mapped_column(Integer, default=0)
+    first_viewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_viewed_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     opportunity: Mapped["Opportunity | None"] = relationship(back_populates="quotes")

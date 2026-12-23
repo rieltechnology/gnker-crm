@@ -613,7 +613,7 @@ def test_migration_creates_sourcing_platform_copies(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/ai-copy-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["b2c3d4e5f601"]  # quote requests migration
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["d4e5f6a7b801"]  # quote requests migration
     command.upgrade(cfg, "head")
     inspector = inspect(create_engine(db_url))
     assert "sourcing_platform_copies" in inspector.get_table_names()

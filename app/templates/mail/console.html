@@ -56,7 +56,7 @@
     });
   }
   var btn = document.getElementById("mail-translate-btn");
-  if (!btn) return;
+  if (!btn || btn.disabled) return;
   var subjectEl = document.getElementById("mail-subject");
   var originalSubject = subjectEl.textContent;
   var box = document.getElementById("mail-translation");
@@ -69,6 +69,7 @@
     box.style.display = "";
     showing = true;
     btn.textContent = "显示原文";
+    box.scrollIntoView({ block: "nearest" });
   }
   btn.addEventListener("click", function () {
     if (loaded) {
@@ -84,7 +85,7 @@
       }
       return;
     }
-    window.Agnes.setBusy(btn, true);
+    btn.disabled = true;
     btn.textContent = "翻译中…";
     window.Agnes.post("/api/ai/mail-translate", { message_id: {{ selected.id }} })
       .then(function (data) {

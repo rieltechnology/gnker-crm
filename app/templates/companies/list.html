@@ -4,9 +4,14 @@
 {% block page_title %}公司{% endblock %}
 
 {% block content %}
-<section class="card">
-  <form class="toolbar" method="get" action="/companies">
-    <input type="text" name="q" value="{{ q }}" placeholder="搜索公司名 / 网址…">
+<div class="page-head">
+  <span class="page-head-hint">客户与潜在客户档案，点公司名看 360 详情</span>
+  <span class="spacer"></span>
+  <a class="btn btn-primary" href="/companies/new">+ 新建公司</a>
+</div>
+<section>
+  <form class="filter-bar" method="get" action="/companies">
+    <input type="search" name="q" value="{{ q }}" placeholder="搜索公司名 / 网址…" aria-label="搜索公司">
     <select name="type">
       <option value="">全部类型</option>
       {% for t in types %}
@@ -32,18 +37,20 @@
     <a class="btn" href="/companies/export.xlsx">导出 Excel</a>
     <a class="btn" href="/companies/import-template.xlsx">下载导入模板</a>
     {% endif %}
-    <a class="btn btn-primary" href="/companies/new">+ 新建公司</a>
   </form>
   {% if current_user and current_user.is_admin %}
-  <form class="toolbar" method="post" action="/companies/import" enctype="multipart/form-data" style="margin-top:8px">
-    <input type="file" name="file" accept=".xlsx" required aria-label="选择 Excel 文件">
-    <button class="btn" type="submit">导入 Excel</button>
-    <span class="text-muted">只接受 .xlsx；重复公司名跳过并报告，不覆盖。</span>
-  </form>
+  <details class="import-fold">
+    <summary>导入 Excel（管理员）</summary>
+    <form class="filter-bar" method="post" action="/companies/import" enctype="multipart/form-data">
+      <input type="file" name="file" accept=".xlsx" required aria-label="选择 Excel 文件">
+      <button class="btn" type="submit">导入 Excel</button>
+      <span class="text-muted">只接受 .xlsx；重复公司名跳过并报告，不覆盖。</span>
+    </form>
+  </details>
   {% endif %}
 </section>
 
-<section class="card">
+<section class="card list-card">
 
   <form class="bulk-bar" id="bulk-bar" method="post" action="/bulk/companies">
     <strong id="bulk-count">已选 0</strong>
@@ -102,17 +109,19 @@
   {% if companies %}
   <table class="table" data-columns="companies">
     <thead>
-      <tr><th><input type="checkbox" class="check-all" aria-label="全选"></th><th>公司</th><th>类型</th><th>国家</th><th>来源</th><th>网址</th></tr>
+      <tr><th><input type="checkbox" class="check-all" aria-label="全选"></th><th>公司</th><th>类型</th><th>国家</th><th>来源</th><th></th></tr>
     </thead>
     <tbody>
       {% for c in companies %}
       <tr>
         <td><input type="checkbox" class="row-check" value="{{ c.id }}" aria-label="选择"></td>
-        <td><a href="/companies/{{ c.id }}"><strong>{{ c.name }}</strong></a></td>
-        <td>{{ c.type or "—" }}</td>
+        <td><a class="row-main" href="/companies/{{ c.id }}">{{ c.name }}</a>
+          {% if c.website %}<div class="row-sub">{{ c.website }}</div>{% endif %}</td>
+        <td>{% if c.type %}<span class="tag">{{ c.type }}</span>{% else %}—{% endif %}</td>
         <td>{{ c.country or "—" }}</td>
         <td>{{ c.source or "—" }}</td>
-        <td>{% if c.website %}<a href="{{ c.website }}" target="_blank" rel="noopener">{{ c.website }}</a>{% else %}—{% endif %}</td>
+        <td class="row-actions"><a class="btn btn-sm" href="/companies/{{ c.id }}">详情</a>
+          <a class="btn btn-sm" href="/opportunities/new?company_id={{ c.id }}">+ 商机</a></td>
       </tr>
       {% endfor %}
     </tbody>

@@ -150,6 +150,7 @@
             {% if row.auto_approved %}<span class="cand-chip">自动通过</span>{% endif %}
             {% if row.custom %}<span class="cand-chip">定制首封</span>{% endif %}
             {% if lead.lead_type %}<span class="cand-chip">{{ lead.lead_type }}</span>{% endif %}
+            {% if lead.temperature %}<span class="cand-chip" title="温度分 {{ lead.temp_score }}（打开/回复信号）">{{ temp_labels.get(lead.temperature, lead.temperature) }}</span>{% endif %}
             <div class="sub">{{ lead.country or "—" }}{% if lead.city %} / {{ lead.city }}{% endif %}{% if lead.website %} · {{ lead.website }}{% endif %}</div>
           </td>
           <td>

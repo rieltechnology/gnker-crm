@@ -209,6 +209,16 @@ def sync_all_once() -> None:
             print(f"[worker] acquisition failed: {e}", flush=True)
             traceback.print_exc()
         try:
+            from app.services import funnel
+
+            stats = funnel.run_funnel_automation(db)
+            temps = funnel.refresh_lead_temperatures(db)
+            if stats.get("tasks") or stats.get("escalated"):
+                print(f"[worker] funnel: {stats} temps={temps}", flush=True)
+        except Exception as e:
+            print(f"[worker] funnel failed: {e}", flush=True)
+            traceback.print_exc()
+        try:
             from app.services import candidate_mining
 
             # Free candidate mining (phase 2): a scheduled web search

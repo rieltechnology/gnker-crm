@@ -10,6 +10,34 @@
   <div class="card kpi"><div class="kpi-label">7 天内到期报价</div><div class="kpi-value">{{ overview.expiring_quotes|length }}</div></div>
   <div class="card kpi"><div class="kpi-label">样品待问反馈</div><div class="kpi-value">{{ overview.sample_followups|length }}</div></div>
 </section>
+<section class="follow-grid" aria-label="今日跟进区">
+  <div class="card">
+    <div class="card-head"><h2>逾期 + 今日任务</h2><a href="/tasks">全部任务 →</a></div>
+    {% for t in overview.overdue_tasks + overview.due_today_tasks %}
+    <div class="follow-item">
+      <form method="post" action="/today/tasks/{{ t.id }}/complete">
+        <button class="task-check" type="submit" title="一键完成" aria-label="完成任务">✓</button>
+      </form>
+      <div class="task-main">
+        <div class="task-title"><a href="/tasks/{{ t.id }}/edit">{{ t.title }}</a></div>
+        <div class="task-meta"><span class="due-badge {% if t in overview.overdue_tasks %}overdue{% else %}today{% endif %}">{{ t.due_date }}</span></div>
+      </div>
+      <form method="post" action="/tasks/{{ t.id }}/postpone">
+        <input type="hidden" name="days" value="1">
+        <button class="btn btn-sm" type="submit">延期1天</button>
+      </form>
+    </div>
+    {% else %}<p class="empty">没有逾期或今日到期任务，节奏很好。</p>{% endfor %}
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>停滞商机</h2><a href="/opportunities/board">商机看板 →</a></div>
+    <table class="table"><thead><tr><th>商机</th><th>阶段</th><th>未更新</th></tr></thead><tbody>
+    {% for r in overview.rotting[:15] %}
+      <tr><td><a href="/opportunities/{{ r.opportunity.id }}">{{ r.opportunity.title }}</a></td><td><span class="stage-pill">{{ r.opportunity.stage.value }}</span></td><td>{{ r.days }} 天</td></tr>
+    {% else %}<tr><td colspan="3" class="empty">没有停滞商机。</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</section>
 <section class="card">
   <div class="card-head"><h2>报价审核</h2><a href="/quote-requests">审核队列 →</a></div>
   <section class="kpi-row">
@@ -59,25 +87,6 @@
 </section>
 <section class="grid-2">
   <div class="card">
-    <div class="card-head"><h2>逾期 + 今日任务</h2><a href="/tasks">全部任务 →</a></div>
-    <table class="table"><thead><tr><th>任务</th><th>截止日</th><th>操作</th></tr></thead><tbody>
-    {% for t in overview.overdue_tasks + overview.due_today_tasks %}
-      <tr><td><a href="/tasks/{{ t.id }}/edit">{{ t.title }}</a></td><td>{{ t.due_date }}</td>
-      <td><form method="post" action="/today/tasks/{{ t.id }}/complete" style="display:inline"><button class="btn btn-sm" type="submit">一键完成</button></form></td></tr>
-    {% else %}<tr><td colspan="3" class="empty">没有逾期或今日到期任务，节奏很好。</td></tr>{% endfor %}
-    </tbody></table>
-  </div>
-  <div class="card">
-    <div class="card-head"><h2>停滞商机</h2><a href="/opportunities/board">商机看板 →</a></div>
-    <table class="table"><thead><tr><th>商机</th><th>阶段</th><th>未更新</th></tr></thead><tbody>
-    {% for r in overview.rotting[:15] %}
-      <tr><td><a href="/opportunities/{{ r.opportunity.id }}">{{ r.opportunity.title }}</a></td><td><span class="stage-pill">{{ r.opportunity.stage.value }}</span></td><td>{{ r.days }} 天</td></tr>
-    {% else %}<tr><td colspan="3" class="empty">没有停滞商机。</td></tr>{% endfor %}
-    </tbody></table>
-  </div>
-</section>
-<section class="grid-2">
-  <div class="card">
     <div class="card-head"><h2>即将到期报价</h2><a href="/quotes">全部报价 →</a></div>
     <table class="table"><thead><tr><th>报价编号</th><th>有效期</th></tr></thead><tbody>
     {% for q in overview.expiring_quotes[:15] %}
@@ -94,5 +103,26 @@
     </tbody></table>
     {% if overview.tag_cloud %}<p class="card-hint">标签：{% for tag, n in overview.tag_cloud %}<a href="/workbench/scores?tag={{ tag }}">{{ tag }}({{ n }})</a> {% endfor %}</p>{% endif %}
   </div>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>询盘 SLA 与高意向</h2><span class="card-hint">询盘超 4 小时未推进提醒负责人，超 24 小时升级主管</span></div>
+  {% if funnel_today.sla %}
+  <table class="table"><thead><tr><th>超时询盘</th><th>公司</th><th>等待</th><th></th></tr></thead><tbody>
+  {% for item in funnel_today.sla %}
+    <tr><td><a href="/opportunities/{{ item.opp.id }}">{{ item.opp.title }}</a></td><td>{{ item.company }}</td>
+    <td>{{ item.hours }} 小时{% if item.escalated %} <span class="badge badge-warn">已升级</span>{% endif %}</td>
+    <td><a class="btn btn-sm btn-primary" href="/opportunities/{{ item.opp.id }}">立即跟进</a></td></tr>
+  {% endfor %}</tbody></table>
+  {% else %}<p class="empty">没有 SLA 超时询盘。</p>{% endif %}
+  {% if funnel_today.hot_leads %}
+  <h3>🔥 高意向线索（打开/回复信号）</h3>
+  <table class="table"><thead><tr><th>公司</th><th>国家</th><th>温度分</th><th></th></tr></thead><tbody>
+  {% for lead in funnel_today.hot_leads %}
+    <tr><td><strong>{{ lead.company_name }}</strong></td><td>{{ lead.country or "—" }}</td><td>{{ lead.temp_score }}</td>
+    <td><a class="btn btn-sm" href="/acquisition/leads?detail={{ lead.id }}">跟进</a></td></tr>
+  {% endfor %}</tbody></table>
+  {% endif %}
+  <p class="card-hint">预计成交金额（金额 × 预测概率）：{% for cur, amt in funnel_today.weighted.weighted.items() %}{{ cur }} {{ "{:,.0f}".format(amt) }}{% if not loop.last %} · {% endif %}{% else %}暂无进行中商机金额{% endfor %}</p>
 </section>
 {% endblock %}

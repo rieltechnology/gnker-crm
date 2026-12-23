@@ -81,6 +81,7 @@
       <span class="cand-filter-label">批量（勾选下方卡片）</span>
       <button class="btn btn-sm btn-primary" type="submit" name="action" value="approve">批量通过</button>
       <button class="btn btn-sm" type="submit" name="action" value="reject">批量丢弃</button>
+      <button class="btn btn-sm" type="submit" name="action" value="screen">批量 AI 筛查（≤20）</button>
     </div>
     <div class="cand-filter-group">
       <span class="cand-filter-label">按门槛一键</span>
@@ -97,6 +98,7 @@
       <div class="cand-id">
         {% if status == "pending" %}<label class="cand-check"><input type="checkbox" name="ids" value="{{ c.id }}" form="bulk-form"> 勾选</label>{% endif %}
         <h3 class="cand-name">{{ c.company_name }}</h3>
+        {% for flag in cand_flags.get(c.id, []) %}<span class="badge badge-warn">{{ flag }}</span>{% endfor %}
         {% if c.website %}<a class="cand-url" href="{{ c.website }}" target="_blank" rel="noopener">{{ c.website }}</a>{% endif %}
         <span class="cand-loc">{{ c.country or "—" }}{% if c.city %} / {{ c.city }}{% endif %}</span>
       </div>

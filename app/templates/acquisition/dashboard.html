@@ -176,4 +176,43 @@
   {% endif %}
   <p><a class="btn btn-sm btn-primary" href="/acquisition/leads">打开线索工作台</a></p>
 </section>
+
+<section class="card">
+  <div class="card-head"><h2>获客漏斗</h2><span class="card-hint">挖掘 → 筛选 → 导入 → 联系 → 回复 → 商机；温度按打开/回复信号</span></div>
+  <section class="kpi-row">
+    {% for s in funnel.acquisition.stages %}
+    <div class="card kpi"><div class="kpi-label">{{ s.label }}</div><div class="kpi-value">{{ s.count }}</div><div class="kpi-sub">{% if s.rate is not none %}上一步转化 {{ s.rate }}%{% else %}—{% endif %}</div></div>
+    {% endfor %}
+  </section>
+  {% if funnel.hot %}
+  <h3>🔥 高意向线索</h3>
+  <table class="table"><thead><tr><th>公司</th><th>国家</th><th>温度分</th><th>状态</th><th></th></tr></thead><tbody>
+  {% for lead in funnel.hot %}
+    <tr><td><strong>{{ lead.company_name }}</strong></td><td>{{ lead.country or "—" }}</td><td>{{ lead.temp_score }}</td><td>{{ lead_labels.get(lead.status, lead.status) }}</td>
+    <td><a class="btn btn-sm" href="/acquisition/leads?detail={{ lead.id }}">跟进</a></td></tr>
+  {% endfor %}</tbody></table>
+  {% endif %}
+  {% if funnel.acquisition.by_source %}
+  <h3>来源质量</h3>
+  <table class="table"><thead><tr><th>来源</th><th>线索</th><th>回复</th><th>回复率</th><th>转商机</th></tr></thead><tbody>
+  {% for r in funnel.acquisition.by_source %}
+    <tr><td>{{ r.source }}</td><td>{{ r.leads }}</td><td>{{ r.replied }}</td><td>{% if r.reply_rate is not none %}{{ r.reply_rate }}%{% else %}—{% endif %}</td><td>{{ r.deals }}</td></tr>
+  {% endfor %}</tbody></table>
+  {% endif %}
+  {% if funnel.ab %}
+  <h3>A/B 主题测试</h3>
+  <table class="table"><thead><tr><th>步骤</th><th>版本</th><th>发送</th><th>打开</th><th>打开率</th></tr></thead><tbody>
+  {% for r in funnel.ab %}
+    <tr><td>第 {{ r.step }} 封</td><td>{{ r.variant|upper }}</td><td>{{ r.sent }}</td><td>{{ r.opened }}</td><td>{% if r.open_rate is not none %}{{ r.open_rate }}%{% else %}—{% endif %}</td></tr>
+  {% endfor %}</tbody></table>
+  <p class="card-hint">在获客设置里给模板填 B 版主题即开启测试，线索按编号自动 50/50 分组；发送自动避开收件人当地非工作时段。</p>
+  {% endif %}
+  {% if funnel.dup_companies %}
+  <h3>疑似重复客户（合并建议）</h3>
+  <table class="table"><thead><tr><th>客户 A</th><th>客户 B</th><th>原因</th></tr></thead><tbody>
+  {% for s in funnel.dup_companies %}
+    <tr><td><a href="/companies/{{ s.a.id }}">{{ s.a.name }}</a></td><td><a href="/companies/{{ s.b.id }}">{{ s.b.name }}</a></td><td>{{ s.reason }}</td></tr>
+  {% endfor %}</tbody></table>
+  {% endif %}
+</section>
 {% endblock %}

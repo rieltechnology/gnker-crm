@@ -706,7 +706,7 @@ def test_run_outreach_uses_edited_template_subject(client):
     templates[1].subject = "EDITED subject {{company_name}}"
     db.add(templates[1])
     db.commit()
-    now = datetime(2026, 11, 29, 10, 0, 0)
+    now = datetime(2026, 11, 30, 10, 0, 0)  # Monday: inside recipient send window
     acq.start_sequence(db, lead, now=now)
     _enable_outreach(db, now)
     calls: list[dict] = []
@@ -723,7 +723,7 @@ def test_run_outreach_disabled_step2_completes_after_step1(client):
     templates[2].is_active = False
     db.add(templates[2])
     db.commit()
-    now = datetime(2026, 11, 29, 10, 0, 0)
+    now = datetime(2026, 11, 30, 10, 0, 0)  # Monday: inside recipient send window
     acq.start_sequence(db, lead, now=now)
     _enable_outreach(db, now)
     calls: list[dict] = []
@@ -741,7 +741,7 @@ def test_run_outreach_uses_sender_override(client):
     _account(db, email="dev2@mail.gnker.com")
     lead = _lead(db)
     app_settings.set_setting(db, "acquisition_from_email", "dev2@mail.gnker.com")
-    now = datetime(2026, 11, 29, 10, 0, 0)
+    now = datetime(2026, 11, 30, 10, 0, 0)  # Monday: inside recipient send window
     acq.start_sequence(db, lead, now=now)
     _enable_outreach(db, now)
     calls: list[dict] = []

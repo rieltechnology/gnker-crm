@@ -137,8 +137,32 @@
     {% endfor %}</tbody></table>
   </div>
 </section>
-{% endblock %}
 
+
+<section class="card">
+  <div class="card-head"><h2>获客漏斗与输单分析</h2><span class="card-hint">预计成交 = 金额 × 预测概率（阶段+停滞+报价查看）</span></div>
+  <section class="kpi-row">
+    {% for s in funnel_extra.acquisition.stages %}
+    <div class="card kpi"><div class="kpi-label">{{ s.label }}</div><div class="kpi-value">{{ s.count }}</div><div class="kpi-sub">{% if s.rate is not none %}转化 {{ s.rate }}%{% else %}—{% endif %}</div></div>
+    {% endfor %}
+    <div class="card kpi"><div class="kpi-label">预计成交金额</div><div class="kpi-value">{% for cur, amt in funnel_extra.weighted.weighted.items() %}{{ cur }} {{ "{:,.0f}".format(amt) }}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</div></div>
+  </section>
+  {% if funnel_extra.lost_reasons %}
+  <h3>输单原因</h3>
+  <table class="table"><thead><tr><th>原因</th><th>单数</th><th>占比</th></tr></thead><tbody>
+  {% for r in funnel_extra.lost_reasons %}
+    <tr><td>{{ r.reason }}</td><td>{{ r.count }}</td><td>{% if r.rate is not none %}{{ r.rate }}%{% else %}—{% endif %}</td></tr>
+  {% endfor %}</tbody></table>
+  {% endif %}
+  {% if funnel_extra.acquisition.by_source %}
+  <h3>获客来源质量</h3>
+  <table class="table"><thead><tr><th>来源</th><th>线索</th><th>回复率</th><th>转商机</th></tr></thead><tbody>
+  {% for r in funnel_extra.acquisition.by_source %}
+    <tr><td>{{ r.source }}</td><td>{{ r.leads }}</td><td>{% if r.reply_rate is not none %}{{ r.reply_rate }}%{% else %}—{% endif %}</td><td>{{ r.deals }}</td></tr>
+  {% endfor %}</tbody></table>
+  {% endif %}
+</section>
+{% endblock %}
 {% block scripts %}
 <script>
 (function () {

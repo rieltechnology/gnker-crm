@@ -200,3 +200,21 @@ def test_mail_console_and_topbar_css():
     assert ".topbar-tools, .topbar-user-group { display: none; }" in css
     assert ".topbar { flex-wrap: nowrap" in css
     assert ".topbar-menu-panel" in css
+
+
+def test_translate_button_in_mail_head_always_visible(client):
+    """Owner 2026-12-23: translate button 'gone' — it was buried in the
+    reply actions below the attach box and hidden entirely when no AI
+    key was configured. It now sits in the mail head action area and
+    always renders (disabled with a hint when AI is unconfigured)."""
+    db = SessionLocal()
+    _seed(db)
+    msg_id = db.query(Message).first().id
+    db.close()
+    resp = client.get(f"/mail/{msg_id}")
+    assert resp.status_code == 200, resp.text
+    head = resp.text.split("mail-head-meta")[0]
+    assert 'id="mail-translate-btn"' in head
+    assert "翻译成中文" in head or "显示中文译文" in head
+    # Exactly one translate button (not duplicated in reply actions).
+    assert resp.text.count('id="mail-translate-btn"') == 1

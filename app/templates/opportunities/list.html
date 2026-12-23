@@ -4,9 +4,18 @@
 {% block page_title %}商机{% endblock %}
 
 {% block content %}
-<section class="card">
-  <form class="toolbar" method="get" action="/opportunities">
-    <input type="text" name="q" value="{{ q }}" placeholder="搜索商机标题…">
+<div class="page-head">
+  <div class="view-switch" role="tablist" aria-label="商机视图">
+    <a href="/opportunities" role="tab" class="active" aria-selected="true">列表</a>
+    <a href="/opportunities/board" role="tab">看板</a>
+  </div>
+  <span class="page-head-hint">询盘到成交的全部商机</span>
+  <span class="spacer"></span>
+  <a class="btn btn-primary" href="/opportunities/new">+ 新建商机</a>
+</div>
+<section>
+  <form class="filter-bar" method="get" action="/opportunities">
+    <input type="search" name="q" value="{{ q }}" placeholder="搜索商机 / 公司…" aria-label="搜索商机">
     <select name="stage">
       <option value="">全部阶段</option>
       {% for s in stages %}
@@ -22,12 +31,10 @@
     <button class="btn" type="submit">筛选</button>
     <span class="spacer"></span>
     <a class="btn" href="/opportunities/export.xlsx">导出 Excel</a>
-    <a class="btn" href="/opportunities/board">看板视图</a>
-    <a class="btn btn-primary" href="/opportunities/new">+ 新建商机</a>
   </form>
 </section>
 
-<section class="card">
+<section class="card list-card">
 
   <form class="bulk-bar" id="bulk-bar" method="post" action="/bulk/opportunities">
     <strong id="bulk-count">已选 0</strong>
@@ -85,16 +92,18 @@
   </script>
   {% if opportunities %}
   <table class="table" data-columns="opportunities">
-    <thead><tr><th><input type="checkbox" class="check-all" aria-label="全选"></th><th><input type="checkbox" class="check-all" aria-label="全选"></th><th>商机</th><th>公司</th><th>阶段</th><th>金额</th><th>预计成交</th></tr></thead>
+    <thead><tr><th><input type="checkbox" class="check-all" aria-label="全选"></th><th>商机</th><th>公司</th><th>阶段</th><th>金额</th><th>预计成交</th><th></th></tr></thead>
     <tbody>
       {% for o in opportunities %}
       <tr>
         <td><input type="checkbox" class="row-check" value="{{ o.id }}" aria-label="选择"></td>
-        <td><a href="/opportunities/{{ o.id }}"><strong>{{ o.title }}</strong></a></td>
+        <td><a class="row-main" href="/opportunities/{{ o.id }}">{{ o.title }}</a>
+          {% if o.source %}<div class="row-sub">{{ o.source }}</div>{% endif %}</td>
         <td><a href="/companies/{{ o.company_id }}">{{ company_map.get(o.company_id, "—") }}</a></td>
         <td><span class="stage-pill">{{ o.stage.value }}</span></td>
-        <td>{% if o.amount is not none %}{{ o.currency }} {{ "%.2f"|format(o.amount) }}{% else %}—{% endif %}</td>
+        <td class="amount-cell">{% if o.amount is not none %}{{ o.currency }} {{ "{:,.0f}".format(o.amount) }}{% else %}—{% endif %}</td>
         <td>{{ o.expected_close_date or "—" }}</td>
+        <td class="row-actions"><a class="btn btn-sm" href="/opportunities/{{ o.id }}">跟进</a></td>
       </tr>
       {% endfor %}
     </tbody>

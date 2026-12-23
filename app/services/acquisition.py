@@ -1055,10 +1055,28 @@ def run_outreach(
             )
             db.add(send_row)
             db.flush()
+        # Recipient-timezone send window (funnel batch): defer to
+        # the next local business window instead of sending at 3am
+        # their time. Unknown country = send as before.
+        from app.services import funnel as _funnel
+
+        window = _funnel.next_send_window(lead.country, now)
+        if window is not None:
+            seq.next_send_at = window
+            db.add(seq)
+            db.commit()
+            stats["deferred_tz"] = stats.get("deferred_tz", 0) + 1
+            continue
+        variant = _funnel.ab_variant_for(lead, template)
+        send_row.ab_variant = variant
+        if not lead.ab_variant:
+            lead.ab_variant = variant
         if seq.current_step == 1 and has_custom_step1(lead):
             subject, body = render_step1(db, lead)
         else:
             subject, body = render_template(template, lead)
+            if variant == "b" and (template.subject_b or "").strip():
+                subject = _substitute(template.subject_b.strip(), lead)
         body = body + compliance_footer(lead)
         try:
             sent_msg = send_fn(db, account, [lead.contact_email], [], subject, body)

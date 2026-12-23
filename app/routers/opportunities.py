@@ -28,6 +28,20 @@ from app.routers.common import (
 
 router = APIRouter(tags=["opportunities"])
 
+def _funnel_opp(db, opp):
+    from app.services import funnel
+
+    for q in opp.quotes:
+        funnel.ensure_quote_view_token(db, q)
+    return {
+        "predicted": funnel.predicted_probability(db, opp),
+        "lost_reasons": funnel.LOST_REASONS,
+        "sla_hours": round(
+            (__import__("datetime").datetime.utcnow() - opp.created_at)
+            .total_seconds() / 3600, 1) if opp.created_at else None,
+    }
+
+
 STAGES = list(OpportunityStage)
 OPEN_STAGES = [s for s in STAGES if s not in (OpportunityStage.WON, OpportunityStage.LOST)]
 
@@ -111,30 +125,133 @@ def list_page(
 
 
 @router.get("/opportunities/board")
-def board_page(request: Request, db: Session = Depends(get_db)):
+def board_page(
+    request: Request,
+    q: str | None = None,
+    owner: str | None = None,
+    stage: str | None = None,
+    sort: str = "new",
+    db: Session = Depends(get_db),
+):
     # Read-only: stuck-task upkeep runs from the dashboard (manager/
     # admin) and the daily workflow, never from a board GET — a
     # sales/readonly view must not write or retire others' tasks.
-    opportunities = (
-        db.query(Opportunity)
-        .filter(Opportunity.deleted_at.is_(None))
-        .order_by(Opportunity.id.desc())
+    from datetime import datetime
+
+    from app.models import CustomerTag, User
+    from app.models.task import TaskStatus
+    from app.services import funnel
+
+    query = db.query(Opportunity).filter(Opportunity.deleted_at.is_(None))
+    if q:
+        like = f"%{q}%"
+        query = query.join(Company, Opportunity.company_id == Company.id).filter(
+            Opportunity.title.ilike(like) | Company.name.ilike(like)
+        )
+    if owner == "pool":
+        query = query.filter(Opportunity.owner_user_id.is_(None))
+    elif owner and owner.isdigit():
+        query = query.filter(Opportunity.owner_user_id == int(owner))
+    opportunities = query.order_by(Opportunity.id.desc()).all()
+
+    companies = {c.id: c for c in db.query(Company).all()}
+    people = {p.id: p for p in db.query(Person).all()}
+    users = {u.id: u for u in db.query(User).all()}
+    tags: dict[int, list[str]] = {}
+    for t in db.query(CustomerTag).filter(
+        CustomerTag.company_id.isnot(None)).all():
+        tags.setdefault(t.company_id, []).append(t.name)
+    next_tasks: dict[int, Task] = {}
+    for t in (
+        db.query(Task)
+        .filter(Task.related_type == "opportunity",
+                Task.status == TaskStatus.OPEN)
+        .order_by(Task.due_date.asc().nullslast(), Task.id.asc())
         .all()
-    )
-    companies = db.query(Company).order_by(Company.name.asc()).all()
-    company_map = {c.id: c.name for c in companies}
-    columns = {stage: [] for stage in STAGES}
-    for opp in opportunities:
-        columns[opp.stage].append(opp)
+    ):
+        if t.related_id and t.related_id not in next_tasks:
+            next_tasks[t.related_id] = t
+
+    now = datetime.utcnow()
+    cards: dict[int, dict] = {}
+    for o in opportunities:
+        changed = o.stage_changed_at or o.updated_at or o.created_at
+        days = max(0, (now - changed).days) if changed else 0
+        owner_user = users.get(o.owner_user_id)
+        owner_name = (
+            (owner_user.display_name or owner_user.email.split("@")[0])
+            if owner_user else ""
+        )
+        task = next_tasks.get(o.id)
+        cards[o.id] = {
+            "opp": o,
+            "company": companies.get(o.company_id),
+            "person": people.get(o.person_id) if o.person_id else None,
+            "owner_name": owner_name,
+            "owner_initial": (owner_name[:1] or "?").upper(),
+            "days_in_stage": days,
+            "stale": ("red" if days >= 14 else "amber" if days >= 7 else ""),
+            "probability": o.probability or funnel.predicted_probability(db, o),
+            "predicted": not o.probability,
+            "next_task": task,
+            "tags": tags.get(o.company_id, [])[:3],
+            "last_activity": o.updated_at or o.created_at,
+        }
+
+    def sort_key(card):
+        o = card["opp"]
+        if sort == "amount":
+            return (-(float(o.amount) if o.amount is not None else -1), -o.id)
+        if sort == "stale":
+            return (-card["days_in_stage"], -o.id)
+        return (-o.id,)
+
+    visible = STAGES
+    if stage:
+        try:
+            visible = [OpportunityStage(stage)]
+        except ValueError:
+            visible = STAGES
+    counts_all = {s: 0 for s in STAGES}
+    for o in opportunities:
+        counts_all[o.stage] += 1
+    board_columns = []
+    for idx, s in enumerate(STAGES):
+        if s not in visible:
+            continue
+        col_cards = sorted(
+            (cards[o.id] for o in opportunities if o.stage == s), key=sort_key)
+        totals: dict[str, float] = {}
+        for c in col_cards:
+            if c["opp"].amount is not None:
+                cur = c["opp"].currency or "USD"
+                totals[cur] = totals.get(cur, 0) + float(c["opp"].amount)
+        nxt = STAGES[idx + 1] if idx + 1 < len(STAGES) else None
+        hint = ""
+        if nxt and counts_all[s]:
+            hint = f"→{nxt.value} {counts_all[nxt]}"
+        board_columns.append({
+            "stage": s, "cards": col_cards, "count": len(col_cards),
+            "totals": sorted(totals.items()), "hint": hint,
+        })
+    owners = [
+        {"id": u.id, "name": u.display_name or u.email}
+        for u in sorted(users.values(), key=lambda u: u.id)
+    ]
     return templates.TemplateResponse(
         request,
         "opportunities/board.html",
         page_ctx(
             request,
             "opportunities",
-            columns=columns,
+            board_columns=board_columns,
             stages=STAGES,
-            company_map=company_map,
+            owners=owners,
+            q=q or "",
+            owner=owner or "",
+            stage=stage or "",
+            sort=sort if sort in ("new", "amount", "stale") else "new",
+            lost_reasons=funnel.LOST_REASONS,
         ),
     )
 
@@ -240,6 +357,7 @@ def detail_page(request: Request, opp_id: int, db: Session = Depends(get_db)):
             person=person,
             tasks=tasks,
             stages=STAGES,
+            funnel_opp=_funnel_opp(db, opp),
         ),
     )
 
@@ -282,6 +400,7 @@ def update_page(
     expected_close_date: str = Form(""),
     source: str = Form(""),
     notes: str = Form(""),
+    lost_reason: str = Form(""),
     db: Session = Depends(get_db),
 ):
     opp = db.get(Opportunity, opp_id)
@@ -305,10 +424,16 @@ def update_page(
                      preselect_company=opp.company_id, error=err),
             status_code=400,
         )
+    from app.services import funnel as _funnel
+
+    if _funnel.record_stage_change(opp, stage_value, lost_reason):
+        db.rollback()
+        return RedirectResponse(
+            url=f"/opportunities/{opp.id}?error=lost-reason",
+            status_code=303)
     opp.company_id = company_id
     opp.person_id = parse_int(person_id)
     opp.title = title.strip()
-    opp.stage = stage_value
     opp.amount = parse_decimal(amount)
     opp.currency = (currency or "USD").strip().upper()[:3]
     opp.probability = prob
@@ -337,6 +462,7 @@ def move_stage_page(
     opp_id: int,
     stage: str = Form(...),
     format: str = Form(""),
+    lost_reason: str = Form(""),
     db: Session = Depends(get_db),
 ):
     """Move a stage from the board (drag-and-drop, format=json) or the
@@ -347,11 +473,22 @@ def move_stage_page(
             return JSONResponse({"error": "not found"}, status_code=404)
         return RedirectResponse(url="/opportunities", status_code=303)
     try:
-        opp.stage = OpportunityStage(stage)
+        new_stage = OpportunityStage(stage)
     except ValueError:
         if format == "json":
             return JSONResponse({"error": "invalid stage"}, status_code=400)
         return RedirectResponse(url=f"/opportunities/{opp_id}", status_code=303)
+    from app.services import funnel as _funnel
+
+    err = _funnel.record_stage_change(opp, new_stage, lost_reason)
+    if err:
+        db.rollback()
+        if format == "json":
+            return JSONResponse(
+                {"error": err, "need_lost_reason": True}, status_code=400)
+        return RedirectResponse(
+            url=f"/opportunities/{opp_id}?error=lost-reason",
+            status_code=303)
     db.commit()
     if format == "json":
         return JSONResponse({"ok": True, "stage": opp.stage.value})
@@ -382,6 +519,23 @@ def one_click_sample_page(opp_id: int, db: Session = Depends(get_db),
         return RedirectResponse(url="/opportunities", status_code=303)
     sample = create_sample_for_opportunity(db, opp, creator_id=current_user.id)
     return RedirectResponse(url=f"/samples/{sample.id}/edit", status_code=303)
+
+
+@router.post("/opportunities/{opp_id}/sample-to-bulk")
+def sample_to_bulk_page(opp_id: int, db: Session = Depends(get_db),
+                        current_user=Depends(get_current_user)):
+    """样品转批量单：one-click bulk quote from a sampled deal."""
+    opp = db.get(Opportunity, opp_id)
+    if opp is None:
+        return RedirectResponse(url="/opportunities", status_code=303)
+    quote = create_quote_for_opportunity(db, opp, creator_id=current_user.id)
+    if opp.samples:
+        sample = opp.samples[-1]
+        quote.notes = (quote.notes or "") + (
+            f"\n批量单（样品 {sample.product_name} 转）")
+        db.add(quote)
+        db.commit()
+    return RedirectResponse(url=f"/quotes/{quote.id}/edit", status_code=303)
 
 
 # ---- JSON API ----
@@ -462,7 +616,14 @@ def api_update(opp_id: int, payload: dict, db: Session = Depends(get_db)):
         opp.title = (payload["title"] or "").strip()
     if "stage" in payload:
         try:
-            opp.stage = OpportunityStage(payload["stage"])
+            from app.services import funnel as _funnel
+
+            err = _funnel.record_stage_change(
+                opp, OpportunityStage(payload["stage"]),
+                str(payload.get("lost_reason") or ""))
+            if err:
+                db.rollback()
+                raise HTTPException(status_code=400, detail=err)
         except ValueError:
             pass
     if "amount" in payload:

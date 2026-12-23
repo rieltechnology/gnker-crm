@@ -58,6 +58,10 @@ class ReplyTemplate(Base):
     channel: Mapped[str] = mapped_column(String(30), default="all")
     body: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # Built-in library seed key (funnel batch): stable identity so
+    # seeding is idempotent; empty for user-created templates.
+    seed_key: Mapped[str] = mapped_column(String(80), default="", index=True)
+    is_builtin: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow

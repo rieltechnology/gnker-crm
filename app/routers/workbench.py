@@ -19,6 +19,18 @@ from app.services.permissions import owner_visible
 router = APIRouter(tags=["workbench"])
 
 
+def _funnel_today(db):
+    from app.services import funnel
+
+    funnel.refresh_lead_temperatures(db)
+    return {
+        "hot_leads": funnel.hot_leads(db),
+        "sla": funnel.sla_overdue(db)[:10],
+        "weighted": funnel.weighted_pipeline(db),
+        "temp_labels": funnel.TEMP_LABELS,
+    }
+
+
 @router.get("/today")
 def today_page(request: Request, db: Session = Depends(get_db), msg: str = ""):
     # whatsapp_stats is the expensive aggregate; compute it once and
@@ -34,6 +46,7 @@ def today_page(request: Request, db: Session = Depends(get_db), msg: str = ""):
             quote_requests_pending=qr_service.pending_count(db),
             webchat_high_intent_pending=web_chat_service.high_intent_pending_count(db),
             insight=insights_today.today_insight(db, whatsapp=stats),
+            funnel_today=_funnel_today(db),
             msg=msg,
         ),
     )

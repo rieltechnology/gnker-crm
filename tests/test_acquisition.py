@@ -314,7 +314,7 @@ def test_run_outreach_sends_step1_and_advances(client):
     db_session = _db()
     _account(db_session)
     lead = _lead(db_session)
-    now = datetime(2026, 11, 29, 10, 0, 0)
+    now = datetime(2026, 11, 30, 10, 0, 0)  # Monday: inside recipient send window
     acq.start_sequence(db_session, lead, now=now)
     _enable_outreach(db_session, now)
     calls: list[dict] = []
@@ -338,7 +338,7 @@ def test_run_outreach_completes_after_step3_and_never_sends_a_fourth(client):
     db_session = _db()
     _account(db_session)
     lead = _lead(db_session)
-    now = datetime(2026, 11, 29, 10, 0, 0)
+    now = datetime(2026, 11, 30, 10, 0, 0)  # Monday: inside recipient send window
     acq.start_sequence(db_session, lead, now=now)
     _enable_outreach(db_session, now)
     calls: list[dict] = []
@@ -375,13 +375,14 @@ def test_run_outreach_failed_send_is_recorded_and_retried(client):
     db_session = _db()
     _account(db_session)
     lead = _lead(db_session)
-    acq.start_sequence(db_session, lead)
-    _enable_outreach(db_session)
+    now = datetime(2026, 11, 30, 10, 0, 0)  # Monday, recipient window
+    acq.start_sequence(db_session, lead, now=now)
+    _enable_outreach(db_session, now)
 
     def boom(db, account, to_addrs, cc_addrs, subject, body_text, **_kw):
         raise RuntimeError("SMTP refused")
 
-    stats = acq.run_outreach(db_session, send_fn=boom)
+    stats = acq.run_outreach(db_session, now=now, send_fn=boom)
     assert stats["failed"] == 1
     from app.models import OutreachSend
 
@@ -667,7 +668,7 @@ def test_migration_creates_acquisition_tables(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/acq-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["b2c3d4e5f601"]  # quote requests migration
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["d4e5f6a7b801"]  # quote requests migration
     command.upgrade(cfg, "head")
     inspector = inspect(create_engine(db_url))
     for table in (

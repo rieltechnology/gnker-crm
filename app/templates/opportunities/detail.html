@@ -18,7 +18,9 @@
     <dt>公司</dt><dd>{% if company %}<a href="/companies/{{ company.id }}">{{ company.name }}</a>{% else %}—{% endif %}</dd>
     <dt>联系人</dt><dd>{{ person.name if person else "—" }}</dd>
     <dt>金额</dt><dd>{% if opportunity.amount is not none %}{{ opportunity.currency }} {{ "%.2f"|format(opportunity.amount) }}{% else %}—{% endif %}</dd>
-    <dt>成交概率</dt><dd>{{ opportunity.probability }}%</dd>
+    <dt>成交概率</dt><dd>{{ opportunity.probability }}%（系统预测 {{ funnel_opp.predicted }}%）</dd>
+    {% if opportunity.stage.value == "询盘" and funnel_opp.sla_hours is not none %}<dt>询盘等待</dt><dd>{{ funnel_opp.sla_hours }} 小时{% if funnel_opp.sla_hours >= 24 %} <span class="badge badge-warn">SLA 已升级</span>{% elif funnel_opp.sla_hours >= 4 %} <span class="badge badge-warn">SLA 超时</span>{% endif %}</dd>{% endif %}
+    {% if opportunity.lost_reason %}<dt>输单原因</dt><dd>{{ opportunity.lost_reason }}</dd>{% endif %}
     <dt>预计成交日</dt><dd>{{ opportunity.expected_close_date or "—" }}</dd>
     <dt>跟进备注</dt><dd>{{ opportunity.notes or "—" }}</dd>
   </dl>
@@ -28,11 +30,21 @@
   <div class="card-head"><h2>移动阶段</h2></div>
   <div class="toolbar">
     {% for s in stages %}
+    {% if s.value != "丢单" %}
     <form method="post" action="/opportunities/{{ opportunity.id }}/stage">
       <input type="hidden" name="stage" value="{{ s.value }}">
       <button class="btn {% if opportunity.stage == s %}btn-primary{% endif %}" type="submit">{{ s.value }}</button>
     </form>
+    {% endif %}
     {% endfor %}
+    <form method="post" action="/opportunities/{{ opportunity.id }}/stage" style="display:inline-flex;gap:6px;align-items:center">
+      <input type="hidden" name="stage" value="丢单">
+      <select name="lost_reason" required aria-label="输单原因">
+        <option value="">输单原因（必填）</option>
+        {% for r in funnel_opp.lost_reasons %}<option value="{{ r }}">{{ r }}</option>{% endfor %}
+      </select>
+      <button class="btn {% if opportunity.stage.value == "丢单" %}btn-primary{% endif %}" type="submit">丢单</button>
+    </form>
   </div>
 </section>
 
@@ -48,7 +60,9 @@
           <td><strong>{{ q.quote_number }}</strong></td>
           <td>{% if q.amount is not none %}{{ q.currency }} {{ "%.2f"|format(q.amount) }}{% else %}—{% endif %}</td>
           <td>{{ q.valid_until or "—" }}</td>
-          <td><a class="btn-ghost" href="/quotes/{{ q.id }}">开形式发票 / 销售合同 →</a></td>
+          <td><a class="btn-ghost" href="/quotes/{{ q.id }}">一键转 PI / 合同 →</a>
+          <div class="sub">客户查看 {{ q.view_count }} 次{% if q.last_viewed_at %} · 最近 {{ q.last_viewed_at | shanghai('%m-%d %H:%M') }}{% endif %}</div>
+          <div class="sub">分享链接 <code>/q/{{ q.view_token }}</code></div></td>
         </tr>
         {% endfor %}
       </tbody>
@@ -72,6 +86,7 @@
         {% endfor %}
       </tbody>
     </table>
+    <form method="post" action="/opportunities/{{ opportunity.id }}/sample-to-bulk" style="margin-top:10px"><button class="btn btn-sm btn-primary" type="submit">样品转批量单（一键报价）</button></form>
     {% else %}
     <p class="empty">暂无样品。</p>
     {% endif %}

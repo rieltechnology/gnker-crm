@@ -277,6 +277,13 @@ class AcquisitionLead(Base):
     # Outreach wave (2026-12-18): 首波 / 第二波 / 待定. Defaults
     # to 待定 so wave assignment is always an explicit decision.
     wave: Mapped[str] = mapped_column(String(20), default="待定")
+    # Engagement temperature (funnel batch): hot/warm/cold computed
+    # from opens/replies by app.services.funnel; "" = not computed.
+    temperature: Mapped[str] = mapped_column(String(10), default="", index=True)
+    temp_score: Mapped[int] = mapped_column(Integer, default=0)
+    last_engaged_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # A/B subject variant assigned at first send ("a"/"b").
+    ab_variant: Mapped[str] = mapped_column(String(1), default="")
     # CRM records created at import-confirm time (null until confirmed).
     company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"))
     person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"))
@@ -314,6 +321,9 @@ class OutreachTemplate(Base):
     key: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
     step: Mapped[int] = mapped_column(Integer, nullable=False)
     subject: Mapped[str] = mapped_column(String(500), nullable=False)
+    # A/B test alternative subject (funnel batch); empty = no test,
+    # every lead gets subject (variant A).
+    subject_b: Mapped[str] = mapped_column(String(500), default="")
     body: Mapped[str] = mapped_column(Text, nullable=False)
     # Days to wait after the PREVIOUS step before sending this one.
     # Step 1 is 0 (send immediately when the sequence starts).
@@ -398,6 +408,8 @@ class OutreachSend(Base):
     # matched in synced mail (2026-12-18); status becomes
     # "bounced" and the sequence pauses. Null = no bounce seen.
     bounced_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Subject variant actually sent ("a"/"b", funnel batch).
+    ab_variant: Mapped[str] = mapped_column(String(1), default="")
     error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 

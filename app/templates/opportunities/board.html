@@ -4,30 +4,138 @@
 {% block page_title %}商机看板{% endblock %}
 
 {% block content %}
-<section class="card">
-  <div class="toolbar">
-    <span class="text-muted">拖动卡片到另一列即可移动阶段；也可以在商机详情页点选阶段。</span>
-    <span class="spacer"></span>
-    <a class="btn" href="/opportunities">列表视图</a>
-    <a class="btn btn-primary" href="/opportunities/new">+ 新建商机</a>
+<div class="page-head">
+  <div class="view-switch" role="tablist" aria-label="商机视图">
+    <a href="/opportunities" role="tab">列表</a>
+    <a href="/opportunities/board" role="tab" class="active" aria-selected="true">看板</a>
   </div>
-</section>
+  <span class="page-head-hint">拖动卡片移动阶段；键盘聚焦卡片后按 ← → 也可移动</span>
+  <span class="spacer"></span>
+  <a class="btn btn-primary" href="/opportunities/new">+ 新建商机</a>
+</div>
 
-<section class="board">
-  {% for stage in stages %}
-  <div class="board-col" data-stage="{{ stage.value }}">
-    <h3>{{ stage.value }}</h3>
-    <div class="col-count">{{ columns[stage] | length }} 个</div>
-    {% for o in columns[stage] %}
-    <div class="kanban-card" draggable="true" data-id="{{ o.id }}">
-      <div class="card-title"><a href="/opportunities/{{ o.id }}">{{ o.title }}</a></div>
-      <div class="card-meta">{{ company_map.get(o.company_id, "") }}</div>
-      <div class="card-meta">{% if o.amount is not none %}{{ o.currency }} {{ "%.2f"|format(o.amount) }}{% endif %}</div>
-    </div>
+<form class="filter-bar" method="get" action="/opportunities/board">
+  <input type="search" name="q" value="{{ q }}" placeholder="搜索商机 / 公司…" aria-label="搜索商机或公司">
+  <select name="owner" aria-label="负责人">
+    <option value="">全部负责人</option>
+    <option value="pool" {% if owner == "pool" %}selected{% endif %}>公共池（未分配）</option>
+    {% for u in owners %}
+    <option value="{{ u.id }}" {% if owner|string == u.id|string %}selected{% endif %}>{{ u.name }}</option>
     {% endfor %}
+  </select>
+  <select name="stage" aria-label="阶段">
+    <option value="">全部阶段</option>
+    {% for s in stages %}
+    <option value="{{ s.value }}" {% if stage == s.value %}selected{% endif %}>{{ s.value }}</option>
+    {% endfor %}
+  </select>
+  <select name="sort" aria-label="排序">
+    <option value="new" {% if sort == "new" %}selected{% endif %}>最新优先</option>
+    <option value="amount" {% if sort == "amount" %}selected{% endif %}>金额优先</option>
+    <option value="stale" {% if sort == "stale" %}selected{% endif %}>停滞最久</option>
+  </select>
+  <button class="btn" type="submit">筛选</button>
+  {% if q or owner or stage %}
+  <a class="btn btn-ghost" href="/opportunities/board">清除</a>
+  {% endif %}
+  <span class="spacer"></span>
+  <div class="density-toggle" role="group" aria-label="卡片密度">
+    <button type="button" data-density="comfortable" class="active">舒展</button>
+    <button type="button" data-density="compact">紧凑</button>
+  </div>
+</form>
+
+<section class="board" id="board" aria-label="商机阶段看板">
+  {% for col in board_columns %}
+  <div class="board-col stage-{{ loop.index }}" data-stage="{{ col.stage.value }}">
+    <header class="board-col-head">
+      <span class="stage-dot" aria-hidden="true"></span>
+      <h3>{{ col.stage.value }}</h3>
+      <span class="board-count">{{ col.count }}</span>
+      <span class="spacer"></span>
+      {% if col.hint %}<span class="board-hint" title="下一阶段当前数量">{{ col.hint }}</span>{% endif %}
+      <div class="board-total">
+        {% for cur, total in col.totals %}<span>{{ cur }} {{ "{:,.0f}".format(total) }}</span>{% else %}<span class="text-muted">—</span>{% endfor %}
+      </div>
+    </header>
+    <div class="board-cards">
+      {% for c in col.cards %}
+      {% set o = c.opp %}
+      <article class="kanban-card{% if c.stale %} stale-{{ c.stale }}{% endif %}"
+               draggable="true" tabindex="0" data-id="{{ o.id }}"
+               data-stage="{{ o.stage.value }}"
+               aria-label="{{ o.title }}，{{ o.stage.value }}，停滞 {{ c.days_in_stage }} 天">
+        <div class="kc-top">
+          <a class="kc-title" href="/opportunities/{{ o.id }}">{{ o.title }}</a>
+          {% if o.amount is not none %}
+          <span class="kc-amount">{{ o.currency }} {{ "{:,.0f}".format(o.amount) }}</span>
+          {% endif %}
+        </div>
+        <div class="kc-company">
+          {% if c.company %}<a href="/companies/{{ c.company.id }}">{{ c.company.name }}</a>{% endif %}
+          {% if c.company and c.company.country %}<span class="kc-country">{{ c.company.country }}</span>{% endif %}
+          {% if c.person %}<span class="kc-person">· {{ c.person.name }}</span>{% endif %}
+        </div>
+        {% if o.source or c.tags %}
+        <div class="kc-tags">
+          {% if o.source %}<span class="tag tag-source">{{ o.source }}</span>{% endif %}
+          {% for t in c.tags %}<span class="tag">{{ t }}</span>{% endfor %}
+        </div>
+        {% endif %}
+        <div class="kc-prob" title="{% if c.predicted %}系统预测{% else %}人工概率{% endif %} {{ c.probability }}%">
+          <span class="kc-prob-bar"><i style="width:{{ c.probability }}%"></i></span>
+          <span class="kc-prob-num">{{ c.probability }}%{% if c.predicted %} 预测{% endif %}</span>
+        </div>
+        {% if c.next_task %}
+        <div class="kc-task" title="下一步任务">
+          <span aria-hidden="true">✓</span> {{ c.next_task.title }}
+          {% if c.next_task.due_date %}<time>{{ c.next_task.due_date.strftime("%m-%d") }}</time>{% endif %}
+        </div>
+        {% endif %}
+        <footer class="kc-foot">
+          <span class="kc-days{% if c.stale %} stale-{{ c.stale }}{% endif %}"
+                title="在本阶段停留天数">{{ c.days_in_stage }} 天</span>
+          {% if c.last_activity %}
+          <span class="kc-activity" title="最近更新">{{ c.last_activity.strftime("%m-%d") }} 更新</span>
+          {% endif %}
+          <span class="spacer"></span>
+          {% if c.owner_name %}
+          <span class="kc-owner" title="负责人 {{ c.owner_name }}">{{ c.owner_initial }}</span>
+          {% else %}
+          <span class="kc-owner kc-owner-pool" title="公共池，未分配">池</span>
+          {% endif %}
+        </footer>
+      </article>
+      {% else %}
+      <div class="board-empty">
+        <p>本阶段暂无商机</p>
+        <span>把卡片拖到这里，或新建一笔询盘</span>
+      </div>
+      {% endfor %}
+    </div>
   </div>
   {% endfor %}
 </section>
+
+<div class="board-skeleton" id="board-skeleton" hidden aria-hidden="true">
+  {% for i in range(4) %}<div class="skeleton" style="height:180px"></div>{% endfor %}
+</div>
+
+<dialog id="lost-dialog" class="lost-dialog">
+  <form method="dialog" id="lost-form">
+    <h3>输单原因（必填）</h3>
+    <p class="text-muted">选择原因后商机移入「丢单」，用于输单统计。</p>
+    <div class="lost-reasons">
+      {% for r in lost_reasons %}
+      <label><input type="radio" name="lost_reason" value="{{ r }}" required> {{ r }}</label>
+      {% endfor %}
+    </div>
+    <div class="form-actions">
+      <button class="btn" value="cancel" formnovalidate>取消</button>
+      <button class="btn btn-danger" value="confirm" id="lost-confirm">确认丢单</button>
+    </div>
+  </form>
+</dialog>
 {% endblock %}
 
 {% block scripts %}

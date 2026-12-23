@@ -11,6 +11,11 @@
     <strong id="mail-subject">{{ message.subject or "(无主题)" }}</strong>
     <span class="sub text-muted">{{ message.sender }} → {{ message.recipients }}</span>
   </div>
+  {% if agnes_enabled or message.translated_body or message.translated_subject %}
+  <button class="btn btn-sm btn-primary mail-translate-btn" type="button" id="mail-translate-btn">{% if message.translated_body or message.translated_subject %}显示中文译文{% else %}翻译成中文{% endif %}</button>
+  {% else %}
+  <button class="btn btn-sm mail-translate-btn" type="button" id="mail-translate-btn" disabled title="未配置 AI Key，配置后可翻译（设置 → 搜索与 AI Key）">翻译成中文</button>
+  {% endif %}
   <button class="btn btn-sm console-profile-btn" id="console-profile-toggle" type="button">档案</button>
 </div>
 <p class="text-muted mail-head-meta">
@@ -94,9 +99,6 @@
       <button class="btn" type="button" id="mail-ai-draft-btn">AI 起草回复</button>
       {% else %}
       <button class="btn" type="button" disabled title="未配置 AI Key">AI 起草回复</button>
-      {% endif %}
-      {% if agnes_enabled %}
-      <button class="btn" type="button" id="mail-translate-btn">{% if message.translated_body or message.translated_subject %}显示中文译文{% else %}翻译成中文{% endif %}</button>
       {% endif %}
       <button class="btn btn-primary" type="submit">发送回复</button>
       {% if message.is_read %}

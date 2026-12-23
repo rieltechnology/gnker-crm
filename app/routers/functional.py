@@ -240,6 +240,9 @@ def saved_view_delete(view_id: int, page: str = Form("companies"),
 # -------------------------------------------------------- reply templates
 @router.get("/reply-templates")
 def reply_templates_page(request: Request, db: Session = Depends(get_db)):
+    from app.services import funnel
+
+    funnel.ensure_builtin_templates(db)
     rows = db.query(ReplyTemplate).order_by(ReplyTemplate.category,
                                             ReplyTemplate.name).all()
     return templates.TemplateResponse(
@@ -271,11 +274,24 @@ def reply_template_delete(tid: int, db: Session = Depends(get_db),
 
 @router.get("/api/reply-templates")
 def reply_templates_api(channel: str = "all", db: Session = Depends(get_db)):
+    from app.services import funnel
+
+    funnel.ensure_builtin_templates(db)
     rows = (db.query(ReplyTemplate)
             .filter(ReplyTemplate.channel.in_(["all", channel]))
             .order_by(ReplyTemplate.name).all())
     return {"items": [{"id": t.id, "name": t.name, "category": t.category,
-                       "body": t.body} for t in rows]}
+                       "body": t.body, "is_builtin": bool(t.is_builtin)}
+                      for t in rows]}
+
+
+@router.post("/reply-templates/restore-builtin")
+def reply_templates_restore(db: Session = Depends(get_db),
+                            user: User = Depends(get_current_user)):
+    from app.services import funnel
+
+    created = funnel.ensure_builtin_templates(db, force=True)
+    return _back("/reply-templates", f"内置模板已恢复（新增 {created} 条）")
 
 
 # ------------------------------------------------------------ CSV import
