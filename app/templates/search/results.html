@@ -23,6 +23,11 @@
   ("quotes", "报价"),
   ("samples", "样品"),
   ("messages", "邮件"),
+  ("whatsapp", "WhatsApp"),
+  ("messenger", "Messenger"),
+  ("web_chat", "网站聊天"),
+  ("products", "产品"),
+  ("tasks", "任务"),
 ] %}
 {% for key, title in sections %}
 {% if groups[key] %}
@@ -33,7 +38,7 @@
       {% for item in groups[key] %}
       <tr>
         <td><a href="{{ item.url }}"><strong>{{ item.label }}</strong></a></td>
-        <td>{{ item.detail }}</td>
+        <td>{{ item.detail }}{% if item.snippet %}<div class="sub">{{ item.snippet }}</div>{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>

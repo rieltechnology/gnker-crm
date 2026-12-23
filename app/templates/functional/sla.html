@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}SLA 超时看板 · {{ app_name }}{% endblock %}
+{% block page_title %}SLA 超时看板{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>待回复会话（{{ waiting|length }}）</h2>
+  <span class="card-hint">客户发消息后未回复时长；&gt;4h 黄、&gt;24h 红</span></div>
+  {% if waiting %}
+  <table class="table"><thead><tr><th>渠道</th><th>等待</th><th>状态</th><th>客户消息时间</th><th></th></tr></thead><tbody>
+  {% for w in waiting %}
+    <tr><td>{{ w.channel }}</td><td><strong>{{ w.hours }} 小时</strong></td>
+    <td><span class="badge {% if w.level == '超时24h' %}badge-danger{% elif w.level == '超时4h' %}badge-warn{% endif %}">{{ w.level }}</span></td>
+    <td>{{ w.since.strftime("%m-%d %H:%M") }}</td>
+    <td><a class="btn btn-sm" href="{{ w.url }}">去回复</a></td></tr>
+  {% endfor %}</tbody></table>
+  {% else %}<p class="empty">没有待回复会话，全部跟上了。</p>{% endif %}
+</section>
+<section class="card">
+  <div class="card-head"><h2>停滞商机（14 天未更新，{{ stale|length }}）</h2></div>
+  {% if stale %}
+  <table class="table"><tbody>
+  {% for o in stale %}
+    <tr><td><a href="/opportunities/{{ o.id }}"><strong>{{ o.title }}</strong></a></td>
+    <td><span class="stage-pill">{{ o.stage.value }}</span></td>
+    <td>最后更新 {{ o.updated_at.strftime("%Y-%m-%d") if o.updated_at else "—" }}</td></tr>
+  {% endfor %}</tbody></table>
+  {% else %}<p class="empty">没有停滞商机。</p>{% endif %}
+</section>
+{% endblock %}

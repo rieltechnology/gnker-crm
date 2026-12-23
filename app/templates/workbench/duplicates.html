@@ -3,10 +3,18 @@
 {% block page_title %}重复客户检测{% endblock %}
 {% block content %}
 <section class="card">
-  <div class="card-head"><h2>疑似重复（只提示，不自动合并/删除）</h2><span class="card-hint">确认后请人工处理，避免误删商机与报价</span></div>
+  <div class="card-head"><h2>疑似重复</h2><span class="card-hint">老板可一键合并：保留第一家，其余联系人/商机/备注/标签移入后删除</span></div>
   <h3>同官网域名</h3>
   <table class="table"><thead><tr><th>域名</th><th>公司</th></tr></thead><tbody>
-  {% for g in dup.same_domain %}<tr><td>{{ g.key }}</td><td>{% for c in g.companies %}<a href="/companies/{{ c.id }}">{{ c.name }}</a>{% if not loop.last %}、{% endif %}{% endfor %}</td></tr>
+  {% for g in dup.same_domain %}<tr><td>{{ g.key }}</td><td>{% for c in g.companies %}<a href="/companies/{{ c.id }}">{{ c.name }}</a>{% if not loop.last %}、{% endif %}{% endfor %}{% if current_user and current_user.is_admin and g.companies|length > 1 %}
+      <form method="post" action="/companies/{{ g.companies[0].id }}/merge" style="display:inline"
+        onsubmit="return confirm('把其余公司合并进 {{ g.companies[0].name }}？')">
+        <input type="hidden" name="source_id" value="{{ g.companies[1].id }}">
+        <button class="btn btn-sm" type="submit">一键合并（保留第一家）</button></form>{% endif %}{% if current_user and current_user.is_admin and g.companies|length > 1 %}
+      <form method="post" action="/companies/{{ g.companies[0].id }}/merge" style="display:inline"
+        onsubmit="return confirm('把其余公司合并进 {{ g.companies[0].name }}？')">
+        <input type="hidden" name="source_id" value="{{ g.companies[1].id }}">
+        <button class="btn btn-sm" type="submit">一键合并（保留第一家）</button></form>{% endif %}</td></tr>
   {% else %}<tr><td colspan="2" class="empty">没有同域名公司。</td></tr>{% endfor %}
   </tbody></table>
   <h3>同名公司</h3>

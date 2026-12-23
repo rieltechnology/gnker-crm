@@ -197,21 +197,44 @@ def _apply_filters(db: Session, q: str | None, status: str | None, platform: str
 # ---- Pages ----
 
 @router.get("/sourcing")
-def list_page(
+def list_page(request: Request):
+    """Old entry -> 货源中心采集列表 tab (query preserved)."""
+    qs = request.url.query
+    return RedirectResponse(
+        url="/sourcing-center?tab=list" + (f"&{qs}" if qs else ""),
+        status_code=303)
+
+
+@router.get("/sourcing-center")
+def center_page(
     request: Request,
+    tab: str = "list",
     q: str | None = None,
     status: str | None = None,
     platform: str | None = None,
+    item: int | None = None,
     db: Session = Depends(get_db),
 ):
+    """货源中心：采集列表 / 采集插件 / AI 文案 / 平台导出 one module."""
+    from app.services import platform_export as export_service
+
+    if tab not in ("list", "plugin", "ai", "export"):
+        tab = "list"
     pagination = paginate_query(_apply_filters(db, q, status, platform), request)
     items = pagination.items
+    all_items = db.query(SourcingItem).order_by(SourcingItem.id.desc()).all()
     return templates.TemplateResponse(
         request,
-        "sourcing/list.html",
+        "sourcing/center.html",
         page_ctx(
             request,
             "sourcing",
+            tab=tab,
+            export_items=all_items,
+            targets=TARGET_PLATFORMS,
+            preselected=item,
+            templates={p: export_service.load_template(p)
+                       for p in TARGET_PLATFORMS},
             items=items,
             pagination=pagination,
             statuses=STATUSES,

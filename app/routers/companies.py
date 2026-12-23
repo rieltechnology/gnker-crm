@@ -363,12 +363,39 @@ def _timeline(db: Session, company: Company, opportunities, quotes, samples):
     return events
 
 
+
+def _company_tasks(db, company_id):
+    from app.models import Task
+    return (db.query(Task).filter(Task.related_type == "company",
+            Task.related_id == company_id).order_by(Task.id.desc()).limit(20).all())
+
+
+def _company_tags(db, company_id):
+    from app.models import CustomerTag
+    return db.query(CustomerTag).filter(CustomerTag.company_id == company_id).all()
+
+
+def _pinned_notes(db, company_id):
+    from app.models import Note
+    return (db.query(Note).filter(Note.company_id == company_id,
+            Note.pinned == True).order_by(Note.id.desc()).all())  # noqa: E712
+
+
+def _staff_list(db):
+    from app.models import User
+    return db.query(User).filter(User.is_active == True).order_by(User.id).all()  # noqa: E712
+
+
+def _merge_candidates(db, company):
+    return (db.query(Company).filter(Company.id != company.id)
+            .order_by(Company.name).limit(200).all())
+
 @router.get("/companies/{company_id}")
 def detail_page(request: Request, company_id: int, db: Session = Depends(get_db)):
     company = db.get(Company, company_id)
     from app.services.permissions import owner_visible
     viewer = getattr(request.state, "user", None)
-    if company is None or not owner_visible(company, viewer):
+    if company is None or company.deleted_at or not owner_visible(company, viewer):
         return RedirectResponse(url="/companies", status_code=303)
     if viewer is not None and getattr(viewer, "is_sales", False):
         log_audit(db, viewer, "view", "company", company.id, company.name,
@@ -408,12 +435,18 @@ def detail_page(request: Request, company_id: int, db: Session = Depends(get_db)
             samples=samples,
             timeline=_timeline(db, company, opportunities, quotes, samples),
             note_types=list(NoteType),
+            company_tasks=_company_tasks(db, company_id),
+            company_tags=_company_tags(db, company_id),
+            pinned_notes=_pinned_notes(db, company_id),
+            staff=_staff_list(db),
+            merge_candidates=_merge_candidates(db, company),
         ),
     )
 
 
 @router.post("/companies/{company_id}/notes")
 def add_note_page(
+    request: Request,
     company_id: int,
     type: str = Form("备注"),
     content: str = Form(...),
@@ -445,7 +478,22 @@ def add_note_page(
         content=content.strip(),
         recorded_at=recorded or datetime.utcnow(),
     )
+    author = getattr(request.state, "user", None)
+    note.author_user_id = author.id if author else None
     db.add(note)
+    db.flush()
+    # @mention colleagues in internal notes -> notification center.
+    from app.models import User as _User
+    from app.services.functional import notify as _notify
+    for colleague in db.query(_User).filter(_User.is_active == True).all():  # noqa: E712
+        if author and colleague.id == author.id:
+            continue
+        names = [colleague.display_name, colleague.email.split("@")[0]]
+        if any(n and f"@{n}" in content for n in names):
+            _notify(db, colleague.id, "mention",
+                    f"备注里@你：{company.name}", content.strip()[:120],
+                    f"/companies/{company_id}",
+                    dedupe_key=f"note-mention:{note.id}:{colleague.id}")
     db.commit()
     return RedirectResponse(url=f"/companies/{company_id}", status_code=303)
 

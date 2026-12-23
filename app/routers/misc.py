@@ -23,11 +23,10 @@ EXTENSION_DIR = Path(__file__).resolve().parent.parent.parent / "extension"
 
 @router.get("/plugins")
 def plugins_page(request: Request):
-    return templates.TemplateResponse(
-        request,
-        "misc/plugins.html",
-        page_ctx(request, "plugins"),
-    )
+    """Old entry -> 货源中心采集插件 tab."""
+    from fastapi.responses import RedirectResponse
+
+    return RedirectResponse(url="/sourcing-center?tab=plugin", status_code=303)
 
 
 @router.get("/plugins/download/gnker-collector.zip")

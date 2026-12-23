@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}内部聊天 · {{ app_name }}{% endblock %}
+{% block page_title %}内部聊天{% endblock %}
+{% block content %}
+<div class="console internal-console{% if selected %} console--selected{% endif %}">
+  <aside class="console-list card">
+    <div class="card-head"><h2>同事会话</h2></div>
+    <form method="post" action="/internal-chat/dm" class="toolbar">
+      <select name="peer_id" required aria-label="选择同事">
+        <option value="">选择同事私聊…</option>
+        {% for s in staff %}<option value="{{ s.id }}">{{ s.display_name or s.email }}（{{ s.role_label }}）</option>{% endfor %}
+      </select>
+      <button class="btn btn-sm btn-primary" type="submit">私聊</button>
+    </form>
+    <details>
+      <summary class="btn btn-sm">新建群聊</summary>
+      <form method="post" action="/internal-chat/group">
+        <input name="title" placeholder="群名，如：销售组" style="width:100%;margin:6px 0">
+        {% for s in staff %}
+        <label style="display:block"><input type="checkbox" name="member_ids" value="{{ s.id }}"> {{ s.display_name or s.email }}</label>
+        {% endfor %}
+        <button class="btn btn-sm btn-primary" type="submit">建群</button>
+      </form>
+    </details>
+    <div class="console-rows">
+      {% for c in conversations %}
+      <a class="console-row{% if selected and selected.id == c.conv.id %} active{% endif %}{% if c.unread %} unread{% endif %}"
+         href="/internal-chat?conv={{ c.conv.id }}">
+        <span class="console-row-main">
+          <span class="console-row-top"><span class="console-row-name">{{ c.title }}</span>
+          {% if c.unread %}<span class="nav-badge">{{ c.unread }}</span>{% endif %}</span>
+          <span class="console-row-snippet">{{ c.last or "暂无消息" }}</span>
+          <span class="console-row-meta">{{ "群聊 · " ~ c.members ~ " 人" if c.conv.kind == "group" else "私聊" }}</span>
+        </span>
+      </a>
+      {% else %}
+      <p class="empty">还没有会话。选一位同事开始私聊，或建个群。</p>
+      {% endfor %}
+    </div>
+  </aside>
+  <section class="console-chat card">
+    {% if selected %}
+    <div class="card-head"><h2>{{ selected_title }}</h2>
+      <span class="card-hint">{% for m in members %}{{ m.display_name or m.email }}{% if not loop.last %}、{% endif %}{% endfor %}</span></div>
+    <div class="console-thread" id="internal-thread">
+      {% for item in messages %}
+      <div class="bubble-row{% if item.mine %} mine{% endif %}">
+        <div class="bubble{% if item.mine %} bubble-own{% endif %}{% if item.mentions_me %} bubble-mention{% endif %}">
+          <div class="bubble-meta">{{ item.sender_name }} · {{ item.msg.created_at.strftime("%m-%d %H:%M") }}
+            <button type="button" class="btn-ghost quote-btn" data-id="{{ item.msg.id }}"
+                    data-text="{{ item.msg.body[:60] }}">引用</button></div>
+          {% if item.reply_to %}<div class="bubble-quote">{{ item.reply_to.body[:80] or "（附件/卡片）" }}</div>{% endif %}
+          {% if item.card %}
+          <a class="record-card" href="{{ item.card.url }}">
+            <strong>{{ item.card.title }}</strong>
+            <span>{{ item.card.subtitle }} · 点开直达</span>
+          </a>
+          {% endif %}
+          {% if item.msg.body %}<div class="bubble-body">{{ item.msg.body }}</div>{% endif %}
+          {% if item.msg.attachment_name %}
+            {% if item.msg.attachment_mime.startswith("image/") %}
+            <a href="/internal-chat/attachment/{{ item.msg.id }}" target="_blank" rel="noopener">
+              <img class="bubble-img" src="/internal-chat/attachment/{{ item.msg.id }}" alt="{{ item.msg.attachment_name }}"></a>
+            {% else %}
+            <a class="btn btn-sm" href="/internal-chat/attachment/{{ item.msg.id }}">附件：{{ item.msg.attachment_name }}</a>
+            {% endif %}
+          {% endif %}
+        </div>
+      </div>
+      {% else %}<p class="empty">暂无消息，打个招呼吧。输入 @同事名 可以提及对方。</p>{% endfor %}
+    </div>
+    <form class="console-reply" method="post" enctype="multipart/form-data"
+          action="/internal-chat/{{ selected.id }}/send">
+      <div id="quote-bar" class="quote-bar" hidden></div>
+      <input type="hidden" name="reply_to_id" id="reply-to-id">
+      <textarea name="body" id="internal-body" rows="2" data-draft="internal:{{ selected.id }}"
+                placeholder="发消息… @同事名 提及对方"></textarea>
+      <div class="toolbar">
+        <label class="btn btn-sm">图片/文件<input type="file" name="file" hidden></label>
+        <span class="spacer"></span>
+        <button class="btn btn-primary" type="submit">发送</button>
+      </div>
+    </form>
+    {% else %}
+    <p class="empty">从左侧选择会话，或新建私聊/群聊。客户卡片可在公司/商机页转发给同事。</p>
+    {% endif %}
+  </section>
+</div>
+<script>
+document.querySelectorAll(".quote-btn").forEach(function(b){
+  b.addEventListener("click",function(){
+    document.getElementById("reply-to-id").value=b.dataset.id;
+    var bar=document.getElementById("quote-bar");
+    bar.hidden=false; bar.textContent="引用："+b.dataset.text+"（点发送生效）";
+    document.getElementById("internal-body").focus();
+  });
+});
+var th=document.getElementById("internal-thread");
+if(th) th.scrollTop=th.scrollHeight;
+</script>
+{% endblock %}

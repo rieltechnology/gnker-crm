@@ -99,6 +99,44 @@
   <p class="empty">没有 7 天内到期的报价。</p>
   {% endif %}
 </section>
+
+<section class="card">
+  <form class="toolbar" method="get" action="/reports">
+    <label>开始 <input type="date" name="start" value="{{ extra.start }}"></label>
+    <label>结束 <input type="date" name="end" value="{{ extra.end }}"></label>
+    <button class="btn" type="submit">按日期范围</button>
+  </form>
+  <div class="card-head"><h2>漏斗图（SVG）</h2></div>
+  {% set max_count = (funnel.by_stage | map(attribute='count') | max) or 1 %}
+  <svg viewBox="0 0 640 {{ funnel.by_stage|length * 34 }}" style="width:100%;max-width:720px" role="img" aria-label="销售漏斗">
+  {% for s in funnel.by_stage %}
+    <text x="0" y="{{ loop.index0 * 34 + 20 }}" font-size="13" fill="currentColor">{{ s.stage }}</text>
+    <rect x="90" y="{{ loop.index0 * 34 + 6 }}" height="20" rx="6" fill="#0f766e"
+          width="{{ (s.count / max_count * 480) | round(1) }}"></rect>
+    <text x="{{ 98 + s.count / max_count * 480 }}" y="{{ loop.index0 * 34 + 20 }}" font-size="13" fill="currentColor">{{ s.count }}</text>
+  {% endfor %}
+  </svg>
+</section>
+<section class="detail-grid">
+  <div class="card">
+    <div class="card-head"><h2>员工工作量</h2><span class="card-hint">所选日期范围内新增商机</span></div>
+    <table class="table"><thead><tr><th>员工</th><th>角色</th><th>商机</th><th>成交</th><th>完成任务</th></tr></thead><tbody>
+    {% for u in extra.staff %}
+      <tr><td><strong>{{ u.name }}</strong></td><td>{{ u.role }}</td>
+      <td>{{ u.opps }}</td><td>{{ u.won }}</td><td>{{ u.tasks_done }}</td></tr>
+    {% else %}<tr><td colspan="5" class="empty">暂无员工数据</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>WhatsApp 首响趋势</h2><span class="card-hint">每周首响中位分钟数，无样本显示 —</span></div>
+    <table class="table"><thead><tr><th>周</th><th>中位首响</th><th>样本</th></tr></thead><tbody>
+    {% for w in extra.response_trend %}
+      <tr><td>{{ w.week }}</td>
+      <td>{% if w.median_minutes is not none %}{{ "%.0f"|format(w.median_minutes) }} 分钟{% else %}—{% endif %}</td>
+      <td>{{ w.samples }}</td></tr>
+    {% endfor %}</tbody></table>
+  </div>
+</section>
 {% endblock %}
 
 {% block scripts %}

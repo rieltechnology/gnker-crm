@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}数据备份状态 · {{ app_name }}{% endblock %}
+{% block page_title %}数据备份状态{% endblock %}
+{% block content %}
+<section class="kpi-row">
+  <div class="card kpi"><div class="kpi-label">公司</div><div class="kpi-value">{{ counts.companies }}</div></div>
+  <div class="card kpi"><div class="kpi-label">联系人</div><div class="kpi-value">{{ counts.people }}</div></div>
+  <div class="card kpi"><div class="kpi-label">商机</div><div class="kpi-value">{{ counts.opportunities }}</div></div>
+</section>
+<section class="card">
+  <div class="card-head"><h2>备份文件</h2><span class="card-hint">每日 05:05 自动备份数据库+上传文件，保留 30 天</span></div>
+  {% if files %}
+  <table class="table"><thead><tr><th>文件</th><th>大小</th><th>时间</th></tr></thead><tbody>
+  {% for f in files %}
+    <tr><td>{{ f.name }}</td><td>{{ "%.1f"|format(f.size / 1048576) }} MB</td>
+    <td>{{ f.mtime.strftime("%Y-%m-%d %H:%M") }}</td></tr>
+  {% endfor %}</tbody></table>
+  {% else %}
+  <p class="empty">备份目录在应用容器内不可见（备份在服务器宿主机执行）。状态以每日备份任务报告为准；如需页面直读，部署时把备份目录只读挂载并设置 BACKUP_DIR。</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -45,6 +45,7 @@ def _load_scoped():
         "AcquisitionCandidate", "AcquisitionLead", "OutreachTemplate",
         "OutreachSequence", "OutreachSend", "Task", "Note", "Document",
         "ExternalLinkPlatform", "Workflow", "CustomerTag", "ApiToken",
+        "Notification", "SavedView", "ReplyTemplate", "InternalConversation",
     ]
     SCOPED_MODELS.extend(getattr(m, n) for n in names)
     return SCOPED_MODELS

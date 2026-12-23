@@ -150,12 +150,82 @@ def _funnel_data(db: Session) -> dict:
     }
 
 
+def _extra_reports(db, start, end):
+    """Staff workload + first-response trend within [start, end]."""
+    from datetime import datetime as _dt, time as _time
+
+    from app.models import (Task, User, WhatsappConversation,
+                            WhatsappMessage)
+    from app.models.mail import MessageDirection
+    from app.models.task import TaskStatus
+
+    start_dt = _dt.combine(start, _time.min)
+    end_dt = _dt.combine(end, _time.max)
+    staff = []
+    for user in db.query(User).filter(User.is_active == True).all():  # noqa: E712
+        opps = (db.query(Opportunity)
+                .filter(Opportunity.owner_user_id == user.id,
+                        Opportunity.created_at >= start_dt,
+                        Opportunity.created_at <= end_dt).all())
+        won = [o for o in opps if o.stage == OpportunityStage.WON]
+        tasks_done = (db.query(Task)
+                      .filter(Task.owner_user_id == user.id,
+                              Task.status == TaskStatus.DONE).count())
+        staff.append({"name": user.display_name or user.email,
+                      "role": user.role_label, "opps": len(opps),
+                      "won": len(won), "tasks_done": tasks_done})
+    # WhatsApp first-response minutes per week (honest zeros).
+    weeks = []
+    cursor = start
+    while cursor <= end and len(weeks) < 12:
+        weeks.append(cursor)
+        cursor += timedelta(days=7)
+    trend = []
+    convs = db.query(WhatsappConversation).all()
+    for week_start in weeks:
+        week_end = week_start + timedelta(days=7)
+        samples = []
+        for conv in convs:
+            msgs = (db.query(WhatsappMessage)
+                    .filter(WhatsappMessage.account_id == conv.account_id,
+                            WhatsappMessage.wa_id == conv.wa_id)
+                    .order_by(WhatsappMessage.id).all())
+            first_in = next((m for m in msgs
+                             if m.direction == MessageDirection.INCOMING), None)
+            if not first_in or not first_in.created_at:
+                continue
+            if not (week_start <= first_in.created_at.date() < week_end):
+                continue
+            reply = next((m for m in msgs if m.id > first_in.id
+                          and m.direction != MessageDirection.INCOMING), None)
+            if reply and reply.created_at:
+                samples.append((reply.created_at - first_in.created_at)
+                               .total_seconds() / 60)
+        trend.append({"week": week_start.isoformat(),
+                      "median_minutes": (sorted(samples)[len(samples) // 2]
+                                         if samples else None),
+                      "samples": len(samples)})
+    return {"staff": staff, "response_trend": trend,
+            "start": start.isoformat(), "end": end.isoformat()}
+
+
 @router.get("/reports")
-def reports_page(request: Request, db: Session = Depends(get_db)):
+def reports_page(request: Request, start: str = "", end: str = "",
+                 db: Session = Depends(get_db)):
+    today = date.today()
+    try:
+        start_d = date.fromisoformat(start) if start else today - timedelta(days=84)
+    except ValueError:
+        start_d = today - timedelta(days=84)
+    try:
+        end_d = date.fromisoformat(end) if end else today
+    except ValueError:
+        end_d = today
     return templates.TemplateResponse(
         request,
         "reports.html",
-        page_ctx(request, "reports", funnel=_funnel_data(db)),
+        page_ctx(request, "reports", funnel=_funnel_data(db),
+                 extra=_extra_reports(db, start_d, end_d)),
     )
 
 

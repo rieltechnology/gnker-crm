@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}API 文档 · {{ app_name }}{% endblock %}
+{% block page_title %}API 文档{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>对外接口</h2><span class="card-hint">令牌在 设置 → API 令牌 管理；请求头 X-Api-Token</span></div>
+  <table class="table"><thead><tr><th>方法</th><th>路径</th><th>说明</th></tr></thead><tbody>
+    <tr><td>POST</td><td><code>/api/inquiries</code></td><td>官网询盘表单接入（自动建公司/联系人/商机）</td></tr>
+    <tr><td>POST</td><td><code>/api/quote-requests</code></td><td>官网报价申请（审核后自动发报价）</td></tr>
+    <tr><td>GET</td><td><code>/api/quote-models</code></td><td>精确型号列表（无价格）</td></tr>
+    <tr><td>GET</td><td><code>/api/companies</code></td><td>公司列表（登录会话）</td></tr>
+    <tr><td>GET</td><td><code>/api/search?q=</code></td><td>全局搜索（登录会话，权限过滤）</td></tr>
+    <tr><td>GET</td><td><code>/api/reports/funnel</code></td><td>销售漏斗数据</td></tr>
+    <tr><td>POST</td><td><code>/api/whatsapp/webhook</code></td><td>Meta WhatsApp 回调（签名校验）</td></tr>
+    <tr><td>POST</td><td><code>/api/messenger/webhook</code></td><td>Meta Messenger 回调（签名校验）</td></tr>
+  </tbody></table>
+  <p class="card-hint">完整 OpenAPI 规范（登录后）：<a href="/openapi.json">/openapi.json</a> · 交互文档：<a href="/docs">/docs</a></p>
+</section>
+{% endblock %}

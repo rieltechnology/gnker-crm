@@ -205,21 +205,14 @@ def _prepare_ctx(db: Session, items, target: str, category: str, batch: dict,
 # ---- Pages ----
 
 @router.get("/export")
-def export_hub(request: Request, item: int | None = None, db: Session = Depends(get_db)):
-    """Pick items and a target platform. `?item=<id>` pre-checks one item."""
-    items = db.query(SourcingItem).order_by(SourcingItem.id.desc()).all()
-    return templates.TemplateResponse(
-        request,
-        "export/hub.html",
-        page_ctx(
-            request,
-            "export",
-            items=items,
-            targets=TARGET_PLATFORMS,
-            preselected=item,
-            templates={p: export_service.load_template(p) for p in TARGET_PLATFORMS},
-        ),
-    )
+def export_hub(request: Request, item: int | None = None):
+    """Old entry -> 货源中心平台导出 tab."""
+    from fastapi.responses import RedirectResponse
+
+    url = "/sourcing-center?tab=export"
+    if item:
+        url += f"&item={item}"
+    return RedirectResponse(url=url, status_code=303)
 
 
 @router.post("/export/prepare")
@@ -237,7 +230,7 @@ async def export_prepare(
             page_ctx(
                 request,
                 "export",
-                items=db.query(SourcingItem).order_by(SourcingItem.id.desc()).all(),
+                export_items=db.query(SourcingItem).order_by(SourcingItem.id.desc()).all(),
                 targets=TARGET_PLATFORMS,
                 preselected=None,
                 templates={p: export_service.load_template(p) for p in TARGET_PLATFORMS},
@@ -252,7 +245,7 @@ async def export_prepare(
             page_ctx(
                 request,
                 "export",
-                items=db.query(SourcingItem).order_by(SourcingItem.id.desc()).all(),
+                export_items=db.query(SourcingItem).order_by(SourcingItem.id.desc()).all(),
                 targets=TARGET_PLATFORMS,
                 preselected=None,
                 templates={p: export_service.load_template(p) for p in TARGET_PLATFORMS},

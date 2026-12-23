@@ -54,7 +54,7 @@
     {% for m in messages %}
     {% set who = m.sender if m.direction.value == 'incoming' else m.recipients %}
     <a class="console-row{% if selected and selected.id == m.id %} active{% endif %}{% if not m.is_read %} unread row-unread{% endif %}"
-       href="/mail/{{ m.id }}?{{ acct_q }}{{ q_q }}{{ hw_q }}folder={{ folder }}">
+       href="/mail/{{ m.id }}?{{ acct_q }}{{ q_q }}{{ hw_q }}folder={{ folder }}" data-read-url="/swipe/mail/{{ m.id }}/read">
       <span class="console-avatar" aria-hidden="true">{{ (who or '?')[:1] | upper }}</span>
       <span class="console-row-main">
         <span class="console-row-top">

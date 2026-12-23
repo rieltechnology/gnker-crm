@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}通知中心 · {{ app_name }}{% endblock %}
+{% block page_title %}通知中心{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>通知（{{ notifications|length }}）</h2>
+  <button class="btn btn-sm" id="notif-read-all" type="button">全部标为已读</button></div>
+  {% if notifications %}
+  <table class="table"><tbody>
+  {% for n in notifications %}
+    <tr class="{% if not n.is_read %}row-unread{% endif %}">
+      <td><span class="badge">{{ n.kind }}</span></td>
+      <td>{% if n.url %}<a href="{{ n.url }}"><strong>{{ n.title }}</strong></a>{% else %}<strong>{{ n.title }}</strong>{% endif %}
+      {% if n.body %}<div class="sub">{{ n.body }}</div>{% endif %}</td>
+      <td>{{ n.created_at.strftime("%Y-%m-%d %H:%M") if n.created_at else "" }}</td>
+      <td>{% if not n.is_read %}<span class="badge badge-accent">未读</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody></table>
+  {% else %}<p class="empty">暂无通知。新询盘、待审核报价、任务到期、客户消息和同事@你会出现在这里。</p>{% endif %}
+</section>
+<script>document.getElementById("notif-read-all").addEventListener("click",function(){fetch("/api/notifications/read",{method:"POST"}).then(function(){location.reload();});});</script>
+{% endblock %}

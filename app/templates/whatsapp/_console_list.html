@@ -33,7 +33,7 @@
     {% for c in conversations %}
     {% set cname = c.person.name if c.person else (c.last_message.customer_name or c.wa_id) %}
     <a class="console-row{% if selected and selected[0] == c.account_id and selected[1] == c.wa_id %} active{% endif %}{% if c.unread %} unread{% endif %}"
-       href="/whatsapp/{{ c.account_id }}/{{ c.wa_id }}{% if status_filter or mine_filter or search_q or filter_account %}?{{ acct_q }}{{ q_q }}{% if status_filter %}status={{ status_filter }}{% elif mine_filter %}mine=1{% endif %}{% endif %}">
+       href="/whatsapp/{{ c.account_id }}/{{ c.wa_id }}{% if status_filter or mine_filter or search_q or filter_account %}?{{ acct_q }}{{ q_q }}{% if status_filter %}status={{ status_filter }}{% elif mine_filter %}mine=1{% endif %}{% endif %}" data-read-url="/swipe/whatsapp/{{ c.account_id }}:{{ c.wa_id }}/read" data-assign-url="/swipe/whatsapp/{{ c.account_id }}:{{ c.wa_id }}/assign">
       <span class="console-avatar" aria-hidden="true">{{ cname[:1] | upper }}</span>
       <span class="console-row-main">
         <span class="console-row-top">

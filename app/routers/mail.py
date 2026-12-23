@@ -685,13 +685,24 @@ def mark_all_read_page(
     mark_all_read is best-effort and never blocks the redirect.
     """
     account = db.get(MailAccount, account_id)
+    undo_token = ""
     if account is not None:
+        unread_ids = [m.id for m in db.query(Message).filter(
+            Message.account_id == account.id,
+            Message.is_read == False).all()]  # noqa: E712
         mark_all_read(db, account)
+        if unread_ids:
+            from app.services.functional import make_undo
+            undo_token = make_undo(db, user, "mail_mark_read",
+                                   {"ids": unread_ids},
+                                   f"已全部标为已读（{len(unread_ids)} 封）")
     url = "/mail"
     if account is not None:
         url = f"/mail?account_id={account.id}"
         if folder in [f for f, _ in FOLDERS]:
             url += f"&folder={folder}"
+    if undo_token:
+        url += ("&" if "?" in url else "?") + f"msg=已全部标为已读&undo={undo_token}"
     return RedirectResponse(url=url, status_code=303)
 
 

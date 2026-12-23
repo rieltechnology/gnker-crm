@@ -45,7 +45,9 @@ from app.routers import (
     documents,
     engagement,
     exports,
+    functional,
     help,
+    internal_chat,
     inquiries,
     library,
     links,
@@ -75,6 +77,7 @@ from app.routers import (
     workbench,
 )
 from app.services.auth import current_user_from_request
+from app.services import functional as _functional_service  # noqa: F401  (soft-delete filter)
 from app.services import permissions, site_context
 from app.services.sequence_replies import count_unread_sequence_replies
 from app.services.pipeline import ensure_stuck_followup_tasks, pipeline_overview
@@ -366,7 +369,9 @@ app.include_router(dashboard_api.router)
 app.include_router(agnes.router)
 for module in (
     exports,
+    functional,
     help,
+    internal_chat,
     companies,
     people,
     opportunities,
@@ -395,6 +400,8 @@ for module in (
     misc,
     ownership,
     engagement,
+    functional,
+    internal_chat,
     workflows,
     visitors,
     workbench,

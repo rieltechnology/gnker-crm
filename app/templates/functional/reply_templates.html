@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}快捷回复模板库 · {{ app_name }}{% endblock %}
+{% block page_title %}快捷回复 / 邮件模板库{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>新建模板</h2><span class="card-hint">四渠道回复框统一调用；变量用 {name} {company} {product} 占位，插入时自动替换已知信息</span></div>
+  <form method="post" action="/reply-templates" class="form-grid">
+    <div class="field"><label>名称 *</label><input name="name" required placeholder="如：首次询盘回复"></div>
+    <div class="field"><label>分类</label><input name="category" placeholder="询盘/报价/样品/售后"></div>
+    <div class="field"><label>渠道</label><select name="channel">
+      <option value="all">全部渠道</option><option value="mail">邮件</option>
+      <option value="whatsapp">WhatsApp</option><option value="messenger">Messenger</option>
+      <option value="web_chat">网站聊天</option></select></div>
+    <div class="field full"><label>内容 *</label><textarea name="body" rows="4" required placeholder="Hello {name}, thanks for your inquiry about {product}…"></textarea></div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">保存模板</button></div>
+  </form>
+</section>
+<section class="card">
+  <div class="card-head"><h2>模板（{{ templates_list|length }}）</h2></div>
+  {% if templates_list %}
+  <table class="table"><thead><tr><th>名称</th><th>分类</th><th>渠道</th><th>内容</th><th></th></tr></thead><tbody>
+  {% for t in templates_list %}
+    <tr><td><strong>{{ t.name }}</strong></td><td>{{ t.category or "—" }}</td><td>{{ t.channel }}</td>
+    <td>{{ t.body[:120] }}{% if t.body|length > 120 %}…{% endif %}</td>
+    <td><form method="post" action="/reply-templates/{{ t.id }}/delete" onsubmit="return confirm('删除这个模板？')"><button class="btn btn-sm btn-danger" type="submit">删除</button></form></td></tr>
+  {% endfor %}</tbody></table>
+  {% else %}<p class="empty">还没有模板。先建一条常用回复，四渠道回复框里一键插入。</p>{% endif %}
+</section>
+{% endblock %}

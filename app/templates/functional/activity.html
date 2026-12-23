@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}活动日志 · {{ app_name }}{% endblock %}
+{% block page_title %}活动日志{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>最近活动</h2><span class="card-hint">{% if current_user and current_user.is_manager_or_admin %}全员{% else %}仅自己{% endif %}</span></div>
+  {% if logs %}
+  <table class="table"><thead><tr><th>时间</th><th>员工</th><th>动作</th><th>对象</th><th>详情</th></tr></thead><tbody>
+  {% for log in logs %}
+    <tr><td>{{ log.created_at.strftime("%m-%d %H:%M") if log.created_at else "" }}</td>
+    <td>{{ log.actor_email }}</td><td><span class="badge">{{ log.action }}</span></td>
+    <td>{{ log.entity }}{% if log.entity_id %} #{{ log.entity_id }}{% endif %}</td>
+    <td>{{ log.detail }}</td></tr>
+  {% endfor %}</tbody></table>
+  {% else %}<p class="empty">暂无活动记录。</p>{% endif %}
+</section>
+{% endblock %}

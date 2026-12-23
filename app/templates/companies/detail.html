@@ -26,6 +26,61 @@
   </div>
 </section>
 
+
+<section class="detail-grid">
+  <div class="card">
+    <div class="card-head"><h2>标签与任务</h2></div>
+    <p>{% for t in company_tags %}<span class="badge badge-accent">{{ t.name }}</span> {% else %}<span class="text-muted">暂无标签（列表页可批量打标签）</span>{% endfor %}</p>
+    {% if company_tasks %}
+    <table class="table"><tbody>
+    {% for task in company_tasks %}
+      <tr><td>{{ task.title }}</td><td>{{ task.due_date or "—" }}</td>
+      <td><span class="badge">{{ task.status.value }}</span></td></tr>
+    {% endfor %}</tbody></table>
+    {% else %}<p class="empty">暂无关联任务。</p>{% endif %}
+    {% if pinned_notes %}
+    <div class="card-head"><h2>置顶内部备注</h2></div>
+    {% for n in pinned_notes %}<p>📌 {{ n.content }}
+      <form method="post" action="/companies/{{ company.id }}/notes/{{ n.id }}/pin" style="display:inline">
+      <button class="btn btn-sm" type="submit">取消置顶</button></form></p>{% endfor %}
+    {% endif %}
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>转发给同事 / 合并</h2></div>
+    <form method="post" action="/internal-chat/dm" class="toolbar">
+      <select name="peer_id" required><option value="">选择同事…</option>
+      {% for u in staff %}{% if not current_user or u.id != current_user.id %}
+        <option value="{{ u.id }}">{{ u.display_name or u.email }}</option>{% endif %}{% endfor %}
+      </select>
+      <button class="btn btn-sm" type="submit">打开私聊</button>
+      <span class="card-hint">在私聊里可转发本客户卡片（公司/商机页转发入口）</span>
+    </form>
+    <form method="post" action="/internal-chat/forward" class="toolbar" id="forward-form">
+      <input type="hidden" name="card_kind" value="company">
+      <input type="hidden" name="card_id" value="{{ company.id }}">
+      <select name="conv_id" id="forward-conv" required><option value="">选择会话转发卡片…</option></select>
+      <input name="note" placeholder="附言（可选）">
+      <button class="btn btn-sm btn-primary" type="submit">转发客户卡片</button>
+    </form>
+    {% if current_user and current_user.is_admin %}
+    <form method="post" action="/companies/{{ company.id }}/merge" class="toolbar"
+          onsubmit="return confirm('把所选公司合并进本公司？联系人/商机/备注/标签全部移过来，源公司删除。')">
+      <select name="source_id" required><option value="">选择要合并进来的重复公司…</option>
+      {% for c in merge_candidates %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+      </select>
+      <button class="btn btn-sm" type="submit">合并到本公司</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+<script>
+fetch("/api/internal-chat/conversations").then(function(r){return r.json();}).then(function(d){
+  var sel=document.getElementById("forward-conv");
+  d.items.forEach(function(c){var o=document.createElement("option");
+    o.value=c.id;o.textContent=c.title;sel.appendChild(o);});
+}).catch(function(){});
+</script>
+
 <section class="card">
   <div class="card-head"><h2>联系人（{{ company.people | length }}）</h2></div>
   {% if company.people %}

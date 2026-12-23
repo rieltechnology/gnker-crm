@@ -19,7 +19,7 @@
   <div class="console-rows">
     {% for c in conversations %}
     <a class="console-row{% if selected and selected.id == c.conv.id %} active{% endif %}{% if c.unread %} unread{% endif %}"
-       href="/web-chat/{{ c.conv.id }}{% if status_filter or mine_filter or search_q %}?{{ q_q }}{% if status_filter %}status={{ status_filter }}{% elif mine_filter %}mine=1{% endif %}{% endif %}">
+       href="/web-chat/{{ c.conv.id }}{% if status_filter or mine_filter or search_q %}?{{ q_q }}{% if status_filter %}status={{ status_filter }}{% elif mine_filter %}mine=1{% endif %}{% endif %}" data-read-url="/swipe/web_chat/{{ c.conv.id }}/read" data-assign-url="/swipe/web_chat/{{ c.conv.id }}/assign">
       <span class="console-avatar" aria-hidden="true">{{ c.name[:1] | upper }}</span>
       <span class="console-row-main">
         <span class="console-row-top">

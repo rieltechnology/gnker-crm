@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}货源中心 · {{ app_name }}{% endblock %}
+{% block page_title %}货源中心{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="console-tabs" role="tablist">
+    <a class="console-tab{% if tab == 'list' %} active{% endif %}" href="/sourcing-center?tab=list">采集列表</a>
+    <a class="console-tab{% if tab == 'plugin' %} active{% endif %}" href="/sourcing-center?tab=plugin">采集插件</a>
+    <a class="console-tab{% if tab == 'ai' %} active{% endif %}" href="/sourcing-center?tab=ai">AI 文案</a>
+    <a class="console-tab{% if tab == 'export' %} active{% endif %}" href="/sourcing-center?tab=export">平台导出</a>
+  </div>
+  <p class="card-hint">采集插件采进列表 → 找货源定成本 → AI 生成各平台文案 → 按平台格式导出上架文件，一个模块走完。</p>
+</section>
+{% if tab == 'plugin' %}
+  {% include "misc/_plugins_panel.html" %}
+{% elif tab == 'export' %}
+  {% include "export/_hub_panel.html" %}
+{% elif tab == 'ai' %}
+<section class="card">
+  <div class="card-head"><h2>AI 文案进度</h2><span class="card-hint">点商品进详情生成/审核各平台文案</span></div>
+  {% if items %}
+  <table class="table"><thead><tr><th>商品</th><th>SKU</th><th>AI 文案</th><th></th></tr></thead><tbody>
+  {% for item in items %}
+    <tr><td><a href="/sourcing/{{ item.id }}"><strong>{{ item.title or "（未命名）" }}</strong></a></td>
+    <td><span class="mono">{{ item.sku }}</span></td>
+    <td>{% set cs = copy_summaries.get(item.id, {"approved": [], "draft": [], "pending": []}) %}
+    {% if cs.approved %}已批准：{{ cs.approved | join("、") }}<br>{% endif %}
+    {% if cs.draft %}草稿：{{ cs.draft | join("、") }}<br>{% endif %}
+    {% if cs.pending %}<span class="badge badge-warn">待确认：{{ cs.pending | join("、") }}</span>{% endif %}
+    {% if not cs.approved and not cs.draft and not cs.pending %}未生成{% endif %}</td>
+    <td><a class="btn btn-sm" href="/sourcing/{{ item.id }}#ai-copy">生成/审核文案</a></td></tr>
+  {% endfor %}</tbody></table>
+  {% else %}<p class="empty">还没有采集记录，先装采集插件或新建采集。</p>{% endif %}
+</section>
+{% else %}
+  {% include "sourcing/_list_panel.html" %}
+{% endif %}
+{% endblock %}

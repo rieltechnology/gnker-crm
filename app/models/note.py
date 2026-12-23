@@ -10,7 +10,7 @@ timeline honestly shows only what exists here.
 import enum
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, Text, Integer
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, String, Text, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -42,6 +42,8 @@ class Note(Base):
     type: Mapped[NoteType] = mapped_column(
         Enum(NoteType), default=NoteType.NOTE, nullable=False
     )
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False)
+    author_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     content: Mapped[str] = mapped_column(Text, nullable=False, default="")
     # When the communication happened (defaults to now; back-dating allowed).
     recorded_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

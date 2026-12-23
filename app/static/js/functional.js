@@ -1,0 +1,383 @@
+/* Functional commercial batch (2026-12-23): Ctrl+K search palette,
+   console keyboard shortcuts, mobile swipe, draft autosave, undo
+   toast, notification bell, dark mode, column prefs, reply-template
+   insertion, onboarding tour. No framework, presentation only. */
+(function () {
+  "use strict";
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  function highlight(text, q) {
+    var t = esc(text); if (!q) return t;
+    var i = t.toLowerCase().indexOf(q.toLowerCase());
+    if (i < 0) return t;
+    return t.slice(0, i) + "<mark>" + t.slice(i, i + q.length) + "</mark>" + t.slice(i + q.length);
+  }
+
+  /* ---------- dark mode + preferences ---------- */
+  try {
+    if (localStorage.getItem("crm-theme") === "dark") document.documentElement.dataset.theme = "dark";
+  } catch (e) {}
+  fetch("/api/preferences").then(function (r) { return r.json(); }).then(function (p) {
+    if (p.theme === "dark") document.documentElement.dataset.theme = "dark";
+    applyColumns(p.columns || {});
+    if (!p.onboarded) startTour();
+  }).catch(function () {});
+  window.toggleTheme = function () {
+    var dark = document.documentElement.dataset.theme !== "dark";
+    document.documentElement.dataset.theme = dark ? "dark" : "";
+    try { localStorage.setItem("crm-theme", dark ? "dark" : "light"); } catch (e) {}
+    fetch("/api/preferences", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({theme: dark ? "dark" : "light"})}).catch(function () {});
+  };
+
+  /* ---------- column customization (list tables) ---------- */
+  function applyColumns(prefs) {
+    var table = $("table.table[data-columns]");
+    if (!table) return;
+    var page = table.dataset.columns;
+    var hidden = (prefs[page] || []);
+    $$("th, td", table).forEach(function (cell) {
+      var idx = cell.cellIndex;
+      cell.style.display = hidden.indexOf(idx) >= 0 ? "none" : "";
+    });
+    var btn = $("#columns-btn");
+    if (btn && !btn.dataset.bound) {
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", function () {
+        var heads = $$("thead th", table).map(function (th, i) {
+          return {i: i, label: th.textContent.trim() || ("列" + (i + 1))};
+        }).filter(function (h) { return h.label; });
+        var menu = document.createElement("div");
+        menu.className = "columns-menu card";
+        menu.innerHTML = heads.map(function (h) {
+          return '<label><input type="checkbox" data-col="' + h.i + '"' +
+            (hidden.indexOf(h.i) >= 0 ? "" : " checked") + "> " + esc(h.label) + "</label>";
+        }).join("");
+        document.body.appendChild(menu);
+        var r = btn.getBoundingClientRect();
+        menu.style.top = (r.bottom + window.scrollY + 6) + "px";
+        menu.style.left = Math.max(8, r.left - 80) + "px";
+        menu.addEventListener("change", function () {
+          hidden = $$("input:not(:checked)", menu).map(function (c) { return +c.dataset.col; });
+          prefs[page] = hidden; applyColumns(prefs);
+          fetch("/api/preferences", {method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({columns: prefs})}).catch(function () {});
+        });
+        setTimeout(function () {
+          document.addEventListener("click", function close(e) {
+            if (!menu.contains(e.target) && e.target !== btn) {
+              menu.remove(); document.removeEventListener("click", close);
+            }
+          });
+        }, 0);
+      });
+    }
+  }
+
+  /* ---------- Ctrl+K global search palette ---------- */
+  var palette = null, paletteItems = [], paletteIdx = 0, paletteTimer = null;
+  function openPalette() {
+    if (palette) { palette.remove(); palette = null; return; }
+    palette = document.createElement("div");
+    palette.className = "palette-overlay";
+    palette.innerHTML = '<div class="palette card" role="dialog" aria-label="全局搜索">' +
+      '<input type="search" id="palette-q" placeholder="搜索客户 / 邮件 / 聊天 / 产品 / 任务…" autocomplete="off">' +
+      '<div class="palette-results" id="palette-results"><p class="empty">输入至少 2 个字符，↑↓ 选择，Enter 打开，Esc 关闭</p></div></div>';
+    document.body.appendChild(palette);
+    var input = $("#palette-q", palette);
+    input.focus();
+    palette.addEventListener("click", function (e) { if (e.target === palette) openPalette(); });
+    input.addEventListener("input", function () {
+      clearTimeout(paletteTimer);
+      var q = input.value.trim();
+      if (q.length < 2) return;
+      paletteTimer = setTimeout(function () {
+        fetch("/api/search?q=" + encodeURIComponent(q)).then(function (r) { return r.json(); })
+        .then(function (data) {
+          paletteItems = [];
+          var html = "";
+          data.groups.forEach(function (g) {
+            html += '<div class="palette-group">' + esc(g.label) + "</div>";
+            g.items.forEach(function (item) {
+              var idx = paletteItems.length; paletteItems.push(item);
+              html += '<a class="palette-item" data-idx="' + idx + '" href="' + esc(item.url) + '">' +
+                "<strong>" + highlight(item.label, q) + "</strong>" +
+                (item.detail ? '<span class="sub">' + esc(item.detail) + "</span>" : "") +
+                (item.snippet ? '<span class="sub">' + highlight(item.snippet, q) + "</span>" : "") +
+                "</a>";
+            });
+          });
+          $("#palette-results", palette).innerHTML =
+            html || '<p class="empty">没有找到「' + esc(q) + '」</p>';
+          paletteIdx = 0; markPalette();
+        }).catch(function () {});
+      }, 220);
+    });
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        paletteIdx = Math.min(paletteItems.length - 1,
+          Math.max(0, paletteIdx + (e.key === "ArrowDown" ? 1 : -1)));
+        markPalette();
+      } else if (e.key === "Enter" && paletteItems[paletteIdx]) {
+        location.href = paletteItems[paletteIdx].url;
+      } else if (e.key === "Escape") { openPalette(); }
+    });
+  }
+  function markPalette() {
+    $$(".palette-item", palette).forEach(function (el, i) {
+      el.classList.toggle("active", i === paletteIdx);
+      if (i === paletteIdx) el.scrollIntoView({block: "nearest"});
+    });
+  }
+  document.addEventListener("keydown", function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault(); openPalette();
+    }
+  });
+  var searchBtn = $("#palette-open");
+  if (searchBtn) searchBtn.addEventListener("click", openPalette);
+
+  /* ---------- console keyboard shortcuts ---------- */
+  function typing(e) {
+    var t = e.target;
+    return t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" ||
+                 t.tagName === "SELECT" || t.isContentEditable);
+  }
+  document.addEventListener("keydown", function (e) {
+    if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    var rows = $$(".console-row");
+    if (e.key === "?") { showShortcuts(); return; }
+    if (!rows.length) return;
+    var current = rows.findIndex(function (r) { return r.classList.contains("kb-focus"); });
+    if (e.key === "j" || e.key === "k") {
+      var next = current < 0 ? 0 :
+        Math.min(rows.length - 1, Math.max(0, current + (e.key === "j" ? 1 : -1)));
+      rows.forEach(function (r) { r.classList.remove("kb-focus"); });
+      rows[next].classList.add("kb-focus");
+      rows[next].scrollIntoView({block: "nearest"});
+    } else if (e.key === "Enter" && current >= 0) {
+      location.href = rows[current].href;
+    } else if (e.key === "e") {
+      var row = current >= 0 ? rows[current] : $(".console-row.active");
+      if (row) swipeAction(row, "read");
+    } else if (e.key === "r") {
+      var box = $("#msg-body, #mail-reply-body, #internal-body, .console-reply textarea");
+      if (box) { e.preventDefault(); box.focus(); }
+    }
+  });
+  function showShortcuts() {
+    var old = $(".shortcut-overlay"); if (old) { old.remove(); return; }
+    var el = document.createElement("div");
+    el.className = "palette-overlay shortcut-overlay";
+    el.innerHTML = '<div class="palette card"><h2>键盘快捷键</h2><table class="table"><tbody>' +
+      "<tr><td><kbd>Ctrl+K</kbd></td><td>全局搜索</td></tr>" +
+      "<tr><td><kbd>j</kbd> / <kbd>k</kbd></td><td>会话列表下 / 上</td></tr>" +
+      "<tr><td><kbd>Enter</kbd></td><td>打开选中会话</td></tr>" +
+      "<tr><td><kbd>e</kbd></td><td>标已读 / 完结</td></tr>" +
+      "<tr><td><kbd>r</kbd></td><td>聚焦回复框</td></tr>" +
+      "<tr><td><kbd>?</kbd></td><td>本帮助</td></tr></tbody></table></div>";
+    el.addEventListener("click", function () { el.remove(); });
+    document.body.appendChild(el);
+  }
+
+  /* ---------- swipe + read/done/assign actions ---------- */
+  function swipeAction(row, action) {
+    var url = row.dataset[action + "Url"];
+    if (!url) { if (window.showToast) showToast("该渠道不支持此操作"); return; }
+    fetch(url, {method: "POST"}).then(function (r) {
+      if (r.ok) {
+        row.classList.remove("unread");
+        if (window.showToast) showToast(action === "read" ? "已标已读/完结" : "已分配给我");
+      }
+    }).catch(function () {});
+  }
+  $$(".console-row").forEach(function (row) {
+    var startX = null, startY = null;
+    row.addEventListener("touchstart", function (e) {
+      startX = e.touches[0].clientX; startY = e.touches[0].clientY;
+    }, {passive: true});
+    row.addEventListener("touchmove", function (e) {
+      if (startX === null) return;
+      var dx = e.touches[0].clientX - startX;
+      var dy = e.touches[0].clientY - startY;
+      if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 12) {
+        row.style.transform = "translateX(" + Math.max(-90, Math.min(90, dx)) + "px)";
+        row.classList.toggle("swipe-left", dx < -40);
+        row.classList.toggle("swipe-right", dx > 40);
+      }
+    }, {passive: true});
+    row.addEventListener("touchend", function (e) {
+      if (startX === null) return;
+      var dx = e.changedTouches[0].clientX - startX;
+      row.style.transform = "";
+      row.classList.remove("swipe-left", "swipe-right");
+      if (dx < -70) swipeAction(row, "read");
+      else if (dx > 70) swipeAction(row, "assign");
+      startX = null;
+    }, {passive: true});
+  });
+
+  /* ---------- draft autosave (all reply boxes) ---------- */
+  $$("textarea").forEach(function (box) {
+    var form = box.closest("form");
+    var action = form ? form.getAttribute("action") || location.pathname : location.pathname;
+    var key = "crm-draft:" + (box.dataset.draft || (location.pathname + ":" + (box.id || box.name || "") + ":" + action));
+    try {
+      var saved = localStorage.getItem(key);
+      if (saved && !box.value) box.value = saved;
+    } catch (e) {}
+    box.addEventListener("input", function () {
+      try {
+        if (box.value) localStorage.setItem(key, box.value);
+        else localStorage.removeItem(key);
+      } catch (e) {}
+    });
+    if (form) form.addEventListener("submit", function () {
+      try { localStorage.removeItem(key); } catch (e) {}
+    });
+  });
+
+  /* ---------- reply-template insertion ---------- */
+  $$(".console-reply textarea, #mail-reply-body, #msg-body").forEach(function (box) {
+    if (box.dataset.tplBound) return; box.dataset.tplBound = "1";
+    var channel = location.pathname.indexOf("whatsapp") >= 0 ? "whatsapp" :
+      location.pathname.indexOf("messenger") >= 0 ? "messenger" :
+      location.pathname.indexOf("web-chat") >= 0 ? "web_chat" : "mail";
+    var btn = document.createElement("button");
+    btn.type = "button"; btn.className = "btn btn-sm"; btn.textContent = "模板";
+    btn.title = "插入快捷回复模板";
+    box.parentNode.insertBefore(btn, box.nextSibling);
+    btn.addEventListener("click", function () {
+      fetch("/api/reply-templates?channel=" + channel).then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data.items.length) {
+          if (window.showToast) showToast("还没有模板，去「快捷回复模板库」新建");
+          return;
+        }
+        var menu = document.createElement("div");
+        menu.className = "columns-menu card tpl-menu";
+        menu.innerHTML = data.items.map(function (t, i) {
+          return '<button type="button" class="tpl-item" data-i="' + i + '">' +
+            esc(t.name) + (t.category ? ' <span class="sub">' + esc(t.category) + "</span>" : "") +
+            "</button>";
+        }).join("");
+        document.body.appendChild(menu);
+        var r = btn.getBoundingClientRect();
+        menu.style.top = (r.bottom + window.scrollY + 6) + "px";
+        menu.style.left = Math.max(8, r.left) + "px";
+        menu.addEventListener("click", function (e) {
+          var item = e.target.closest(".tpl-item"); if (!item) return;
+          var body = data.items[+item.dataset.i].body;
+          var title = ($(".console-chat-title strong") || {}).textContent || "";
+          body = body.replace(/\{name\}/g, title).replace(/\{company\}/g, title);
+          box.value = box.value ? box.value + "\n" + body : body;
+          box.dispatchEvent(new Event("input")); box.focus(); menu.remove();
+        });
+        setTimeout(function () {
+          document.addEventListener("click", function close(e) {
+            if (!menu.contains(e.target) && e.target !== btn) {
+              menu.remove(); document.removeEventListener("click", close);
+            }
+          });
+        }, 0);
+      }).catch(function () {});
+    });
+  });
+
+  /* ---------- undo toast (?undo=token) ---------- */
+  var params = new URLSearchParams(location.search);
+  if (params.get("undo")) {
+    var token = params.get("undo");
+    var wrap = $("#toast-wrap");
+    if (wrap) {
+      var t = document.createElement("div");
+      t.className = "toast undo-toast";
+      t.innerHTML = esc(params.get("msg") || "操作完成") +
+        ' <button type="button" class="btn btn-sm">撤销</button>';
+      wrap.appendChild(t);
+      var timer = setTimeout(function () { t.remove(); }, 8000);
+      t.querySelector("button").addEventListener("click", function () {
+        clearTimeout(timer);
+        fetch("/undo/" + encodeURIComponent(token), {method: "POST"})
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            t.textContent = d.ok ? "已撤销" : "撤销已过期";
+            setTimeout(function () { location.reload(); }, 600);
+          }).catch(function () { t.textContent = "撤销失败"; });
+      });
+    }
+  }
+
+  /* ---------- notification bell + internal chat badge ---------- */
+  function refreshBadges() {
+    fetch("/api/notifications").then(function (r) { return r.json(); }).then(function (d) {
+      var badge = $("#notif-badge");
+      if (badge) { badge.textContent = d.unread; badge.hidden = !d.unread; }
+      var list = $("#notif-list");
+      if (list) list.innerHTML = d.items.length ? d.items.map(function (n) {
+        return '<a class="notif-item' + (n.is_read ? "" : " unread") + '" href="' +
+          esc(n.url || "/notifications") + '" data-id="' + n.id + '"><strong>' +
+          esc(n.title) + "</strong>" + (n.body ? '<span class="sub">' + esc(n.body) + "</span>" : "") +
+          '<span class="sub">' + esc(n.created_at) + "</span></a>";
+      }).join("") : '<p class="empty">暂无通知</p>';
+    }).catch(function () {});
+    fetch("/api/internal-chat/unread").then(function (r) { return r.json(); }).then(function (d) {
+      $$(".internal-unread-badge").forEach(function (b) {
+        b.textContent = d.unread; b.hidden = !d.unread;
+      });
+    }).catch(function () {});
+  }
+  var bell = $("#notif-bell");
+  if (bell) {
+    refreshBadges();
+    setInterval(refreshBadges, 60000);
+    bell.addEventListener("click", function () {
+      var panel = $("#notif-panel");
+      if (panel) { panel.hidden = !panel.hidden; if (!panel.hidden) refreshBadges(); }
+    });
+    document.addEventListener("click", function (e) {
+      var item = e.target.closest && e.target.closest(".notif-item");
+      if (item) {
+        var fd = new FormData(); fd.append("id", item.dataset.id);
+        fetch("/api/notifications/read", {method: "POST", body: fd}).catch(function () {});
+      }
+    });
+  }
+
+  /* ---------- onboarding tour ---------- */
+  function startTour() {
+    if (location.pathname !== "/today" && location.pathname !== "/") return;
+    var steps = [
+      "欢迎使用 GNKER 工作台。左侧「触达」组是邮件/WhatsApp/Messenger/网站聊天，未读有红点。",
+      "按 Ctrl+K 全局搜索客户、邮件和聊天记录。",
+      "右上角铃铛是通知中心；内部聊天和同事沟通、转发客户卡片。",
+      "回复框草稿自动保存；误删可以点撤销。祝开单！"
+    ];
+    var i = 0;
+    var el = document.createElement("div");
+    el.className = "palette-overlay";
+    function render() {
+      el.innerHTML = '<div class="palette card"><h2>新手引导 ' + (i + 1) + "/" + steps.length +
+        "</h2><p>" + esc(steps[i]) + '</p><div class="toolbar">' +
+        '<button class="btn" id="tour-skip" type="button">跳过</button><span class="spacer"></span>' +
+        '<button class="btn btn-primary" id="tour-next" type="button">' +
+        (i === steps.length - 1 ? "开始使用" : "下一步") + "</button></div></div>";
+      $("#tour-skip", el).addEventListener("click", finish);
+      $("#tour-next", el).addEventListener("click", function () {
+        i += 1; if (i >= steps.length) finish(); else render();
+      });
+    }
+    function finish() {
+      el.remove();
+      fetch("/api/preferences", {method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({onboarded: true})}).catch(function () {});
+    }
+    render();
+    document.body.appendChild(el);
+  }
+})();

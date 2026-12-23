@@ -65,6 +65,16 @@ from app.models.sourcing import (  # noqa: F401
 from app.models.task import Task  # noqa: F401
 from app.models.user import User, UserRole  # noqa: F401
 from app.models.audit import AuditLog  # noqa: F401
+from app.models.functional import (  # noqa: F401
+    InternalConversation,
+    InternalMember,
+    InternalMessage,
+    Notification,
+    ReplyTemplate,
+    SavedView,
+    UndoAction,
+    UserPreference,
+)
 from app.models.engagement import AiDraftLog, Segment  # noqa: F401
 from app.models.visitor_stats import (  # noqa: F401
     VisitorAccount,

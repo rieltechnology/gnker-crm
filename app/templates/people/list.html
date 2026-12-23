@@ -20,12 +20,68 @@
 </section>
 
 <section class="card">
+
+  <form class="bulk-bar" id="bulk-bar" method="post" action="/bulk/people">
+    <strong id="bulk-count">已选 0</strong>
+    <input type="hidden" name="next" value="/people">
+    <span id="bulk-ids"></span>
+    <input name="tag" placeholder="标签名" style="width:110px">
+    <button class="btn btn-sm" name="action" value="tag" type="submit">批量打标签</button>
+    {% if current_user and current_user.is_manager_or_admin %}
+    <select name="owner_user_id" id="bulk-owner"><option value="">分配给…（空=公共池）</option></select>
+    <button class="btn btn-sm" name="action" value="assign" type="submit">批量分配</button>
+    {% endif %}
+    {% if current_user and current_user.is_admin %}
+    <button class="btn btn-sm" name="action" value="export" type="submit">导出选中</button>
+    <button class="btn btn-sm btn-danger" name="action" value="delete" type="submit"
+      onclick="return confirm('删除选中的记录？8 秒内可撤销。')">批量删除</button>
+    {% endif %}
+  </form>
+  <div class="saved-views" data-page="people"></div>
+  <script>
+  (function(){
+    var bar=document.getElementById("bulk-bar");
+    function sync(){
+      var checked=[].slice.call(document.querySelectorAll(".row-check:checked"));
+      bar.classList.toggle("on",checked.length>0);
+      document.getElementById("bulk-count").textContent="已选 "+checked.length;
+      document.getElementById("bulk-ids").innerHTML=checked.map(function(c){
+        return '<input type="hidden" name="ids" value="'+c.value+'">';}).join("");
+    }
+    document.querySelectorAll(".row-check,.check-all").forEach(function(c){
+      c.addEventListener("change",function(){
+        if(c.classList.contains("check-all"))
+          document.querySelectorAll(".row-check").forEach(function(r){r.checked=c.checked;});
+        sync();
+      });
+    });
+    fetch("/api/saved-views?page=people").then(function(r){return r.json();}).then(function(d){
+      var wrap=document.querySelector('.saved-views[data-page="people"]');
+      var html='<span class="card-hint">保存视图：</span>'+d.items.map(function(v){
+        return '<a class="btn btn-sm" href="/people?'+v.query+'">'+v.name+(v.shared?'（共享）':'')+'</a>';}).join("");
+      html+='<form method="post" action="/saved-views" style="display:inline-flex;gap:4px">'+
+        '<input type="hidden" name="page" value="people">'+
+        '<input type="hidden" name="query" value="'+location.search.slice(1).replace(/"/g,"")+'">'+
+        '<input name="name" placeholder="视图名" required style="width:100px">'+
+        '<label><input type="checkbox" name="shared" value="1">共享</label>'+
+        '<button class="btn btn-sm" type="submit">保存当前筛选</button></form>'+
+        '<button class="btn btn-sm" id="columns-btn" type="button">列自定义</button>';
+      wrap.innerHTML=html;
+    }).catch(function(){});
+    var owner=document.getElementById("bulk-owner");
+    if(owner) fetch("/api/staff").then(function(r){return r.json();}).then(function(d){
+      d.items.forEach(function(u){var o=document.createElement("option");
+        o.value=u.id;o.textContent=u.name;owner.appendChild(o);});
+    }).catch(function(){});
+  })();
+  </script>
   {% if people %}
-  <table class="table">
-    <thead><tr><th>姓名</th><th>公司</th><th>职位</th><th>邮箱</th><th>电话</th><th></th></tr></thead>
+  <table class="table" data-columns="people">
+    <thead><tr><th><input type="checkbox" class="check-all" aria-label="全选"></th><th><input type="checkbox" class="check-all" aria-label="全选"></th><th>姓名</th><th>公司</th><th>职位</th><th>邮箱</th><th>电话</th><th></th></tr></thead>
     <tbody>
       {% for p in people %}
       <tr>
+        <td><input type="checkbox" class="row-check" value="{{ p.id }}" aria-label="选择"></td>
         <td><strong>{{ p.name }}</strong></td>
         <td><a href="/companies/{{ p.company_id }}">{{ company_map.get(p.company_id, "—") }}</a></td>
         <td>{{ p.title or "—" }}</td>

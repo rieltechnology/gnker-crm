@@ -28,7 +28,7 @@
     {% for c in conversations %}
     {% set cname = c.customer_name or ('Messenger 客户 ' ~ c.psid[-4:]) %}
     <a class="console-row{% if selected and selected[0] == c.account_id and selected[1] == c.psid %} active{% endif %}{% if c.unread %} unread{% endif %}"
-       href="/messenger/{{ c.account_id }}/{{ c.psid }}{% if status_filter or mine_filter or search_q or filter_account %}?{{ acct_q }}{{ q_q }}{% if status_filter %}status={{ status_filter }}{% elif mine_filter %}mine=1{% endif %}{% endif %}">
+       href="/messenger/{{ c.account_id }}/{{ c.psid }}{% if status_filter or mine_filter or search_q or filter_account %}?{{ acct_q }}{{ q_q }}{% if status_filter %}status={{ status_filter }}{% elif mine_filter %}mine=1{% endif %}{% endif %}" data-read-url="/swipe/messenger/{{ c.account_id }}:{{ c.psid }}/read" data-assign-url="/swipe/messenger/{{ c.account_id }}:{{ c.psid }}/assign">
       <span class="console-avatar" aria-hidden="true">{{ cname[:1] | upper }}</span>
       <span class="console-row-main">
         <span class="console-row-top">

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}CSV 导入向导 · {{ app_name }}{% endblock %}
+{% block page_title %}CSV 导入向导{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>① 上传 CSV</h2><span class="card-hint">UTF-8，第一行表头；最多 500 行预览</span></div>
+  <form method="post" action="/import/preview" enctype="multipart/form-data" class="toolbar">
+    <select name="entity"><option value="companies">公司</option><option value="people">联系人</option></select>
+    <input type="file" name="file" accept=".csv" required>
+    <button class="btn btn-primary" type="submit">上传并预览</button>
+    <span class="spacer"></span>
+    <a class="btn" href="/export/companies.csv">导出公司 CSV</a>
+    <a class="btn" href="/export/people.csv">导出联系人 CSV</a>
+  </form>
+</section>
+{% if result %}
+<section class="card"><div class="card-head"><h2>导入结果</h2></div>
+  <p>成功导入 <strong>{{ result.created }}</strong> 条，跳过 <strong>{{ result.skipped }}</strong> 条（重复/缺名）。</p>
+  {% for r in result.reasons %}<div class="sub">{{ r }}</div>{% endfor %}
+</section>
+{% endif %}
+{% if preview %}
+<section class="card">
+  <div class="card-head"><h2>② 字段映射与预览（共 {{ preview.total }} 行）</h2></div>
+  <form method="post" action="/import/execute">
+    <input type="hidden" name="entity" value="{{ preview.entity }}">
+    <textarea name="raw" hidden>{{ preview.raw }}</textarea>
+    <div class="form-grid">
+    {% for key, label in fields[preview.entity] %}
+      <div class="field"><label>{{ label }}</label>
+        <select name="map_{{ key }}"><option value="">— 不导入 —</option>
+        {% for h in preview.headers %}
+          <option value="{{ loop.index0 }}" {% if preview.guess.get(key) == loop.index0 %}selected{% endif %}>{{ h }}</option>
+        {% endfor %}</select></div>
+    {% endfor %}
+    </div>
+    <table class="table" style="margin-top:12px"><thead><tr>
+      {% for h in preview.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>
+      {% for row in preview.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}
+    </tbody></table>
+    <p class="card-hint">③ 去重规则：公司同名跳过；联系人同邮箱跳过；联系人公司不存在自动建。确认后导入。</p>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">确认导入</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

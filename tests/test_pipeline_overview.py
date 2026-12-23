@@ -85,8 +85,8 @@ def test_dashboard_shows_pipeline_and_grouped_nav(client):
     assert "卡住的商机" in resp.text
     assert "卡住的询盘" in resp.text
     # Sidebar groups follow the pipeline order.
-    for label in ("流水线总览", "① 获客", "② 触达", "③ 询盘与跟进", "④ 报价与成交", "⑤ 产品库"):
+    for label in ("流水线总览", "① 获客", "触达 · 客户消息", "③ 询盘与跟进", "④ 报价与成交", "⑤ 产品库"):
         assert label in resp.text, label
     # Every module is still reachable from the nav.
-    for href in ("/sourcing", "/mail/replies", "/opportunities/board", "/quotes", "/products", "/settings/fees"):
+    for href in ("/sourcing-center", "/mail/replies", "/opportunities/board", "/quotes", "/products", "/settings/fees"):
         assert f'href="{href}"' in resp.text, href

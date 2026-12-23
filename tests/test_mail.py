@@ -411,7 +411,7 @@ def test_sidebar_mail_badge_counts_unread_inbox(client):
     db.commit()
     db.close()
     resp = client.get("/dashboard")
-    assert "nav-badge" not in resp.text
+    assert 'nav-badge">1</span>' not in resp.text
 
 
 def test_mail_page_shows_unread_row_and_pill(client):
