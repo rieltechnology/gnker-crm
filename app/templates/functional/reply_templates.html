@@ -2,9 +2,36 @@
 {% block title %}快捷回复模板库 · {{ app_name }}{% endblock %}
 {% block page_title %}快捷回复 / 邮件模板库{% endblock %}
 {% block content %}
+{% set builtin_n = templates_list | selectattr('is_builtin') | list | length %}
+{% set categories = templates_list | map(attribute='category') | select | unique | list %}
 <section class="card">
-  <div class="card-head"><h2>新建模板</h2><span class="card-hint">四渠道回复框统一调用；变量用 {name} {company} {product} 占位，插入时自动替换已知信息</span></div>
-  <form method="post" action="/reply-templates" class="form-grid">
+  <div class="card-head"><div><h2 style="margin:0">销冠话术模板库</h2>
+  <p class="card-hint" style="margin:4px 0 0">四渠道回复框统一调用（打 / 搜索插入）；变量用 {name} {company} {product} 占位，插入时自动替换已知信息。内置模板为英文 B2B 话术（无价格/认证承诺），可编辑可删除。</p></div>
+  <form method="post" action="/reply-templates/restore-builtin"><button class="btn btn-sm" type="submit">恢复内置模板</button></form></div>
+</section>
+<section class="kpi-row">
+  <div class="card kpi"><div class="kpi-value">{{ templates_list|length }}</div><div class="kpi-label">模板总数</div></div>
+  <div class="card kpi"><div class="kpi-value" style="color:var(--growth)">{{ builtin_n }}</div><div class="kpi-label">内置模板</div></div>
+  <div class="card kpi"><div class="kpi-value">{{ templates_list|length - builtin_n }}</div><div class="kpi-label">自建模板</div></div>
+  <div class="card kpi"><div class="kpi-value">{{ categories|length }}</div><div class="kpi-label">分类</div></div>
+</section>
+<section class="card">
+  <div class="card-head"><h2>模板列表</h2>
+    <input type="search" id="tpl-filter" placeholder="搜索模板名称/分类/内容…" aria-label="搜索模板" style="min-height:40px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted);color:var(--text)">
+  </div>
+  {% if templates_list %}
+  <table class="table" id="tpl-table"><thead><tr><th>名称</th><th>分类</th><th>渠道</th><th>内容</th><th>操作</th></tr></thead><tbody>
+  {% for t in templates_list %}
+    <tr><td><strong>{{ t.name }}</strong>{% if t.is_builtin %} <span class="badge">内置</span>{% endif %}</td><td>{{ t.category or "—" }}</td><td><span class="badge">{{ t.channel }}</span></td>
+    <td>{{ t.body[:120] }}{% if t.body|length > 120 %}…{% endif %}</td>
+    <td><form method="post" action="/reply-templates/{{ t.id }}/delete" onsubmit="return confirm('删除这个模板？')"><button class="btn btn-ghost" type="submit" style="color:var(--danger)">删除</button></form></td></tr>
+  {% endfor %}</tbody></table>
+  <p class="empty" id="tpl-noresult" hidden>没有匹配的模板。</p>
+  {% else %}<p class="empty">还没有模板。先建一条常用回复，四渠道回复框里一键插入。</p>{% endif %}
+</section>
+<details class="card">
+  <summary style="cursor:pointer;font-weight:700;font-size:16px">＋ 新建模板</summary>
+  <form method="post" action="/reply-templates" class="form-grid" style="margin-top:16px">
     <div class="field"><label>名称 *</label><input name="name" required placeholder="如：首次询盘回复"></div>
     <div class="field"><label>分类</label><input name="category" placeholder="询盘/报价/样品/售后"></div>
     <div class="field"><label>渠道</label><select name="channel">
@@ -14,18 +41,22 @@
     <div class="field full"><label>内容 *</label><textarea name="body" rows="4" required placeholder="Hello {name}, thanks for your inquiry about {product}…"></textarea></div>
     <div class="form-actions"><button class="btn btn-primary" type="submit">保存模板</button></div>
   </form>
-</section>
-<section class="card">
-  <div class="card-head"><h2>模板（{{ templates_list|length }}）</h2>
-  <form method="post" action="/reply-templates/restore-builtin"><button class="btn btn-sm" type="submit">恢复内置模板</button></form></div>
-  <p class="card-hint">内置模板为英文 B2B 话术（无价格/认证承诺），可编辑可删除，删除后不会自动恢复，点上方按钮可补回。</p>
-  {% if templates_list %}
-  <table class="table"><thead><tr><th>名称</th><th>分类</th><th>渠道</th><th>内容</th><th></th></tr></thead><tbody>
-  {% for t in templates_list %}
-    <tr><td><strong>{{ t.name }}</strong>{% if t.is_builtin %} <span class="badge">内置</span>{% endif %}</td><td>{{ t.category or "—" }}</td><td>{{ t.channel }}</td>
-    <td>{{ t.body[:120] }}{% if t.body|length > 120 %}…{% endif %}</td>
-    <td><form method="post" action="/reply-templates/{{ t.id }}/delete" onsubmit="return confirm('删除这个模板？')"><button class="btn btn-sm btn-danger" type="submit">删除</button></form></td></tr>
-  {% endfor %}</tbody></table>
-  {% else %}<p class="empty">还没有模板。先建一条常用回复，四渠道回复框里一键插入。</p>{% endif %}
-</section>
+</details>
+<script>
+(function () {
+  var input = document.getElementById("tpl-filter");
+  var table = document.getElementById("tpl-table");
+  if (!input || !table) return;
+  input.addEventListener("input", function () {
+    var q = input.value.trim().toLowerCase(), shown = 0;
+    table.querySelectorAll("tbody tr").forEach(function (row) {
+      var hit = !q || row.textContent.toLowerCase().indexOf(q) >= 0;
+      row.style.display = hit ? "" : "none";
+      if (hit) shown++;
+    });
+    var none = document.getElementById("tpl-noresult");
+    if (none) none.hidden = shown > 0;
+  });
+})();
+</script>
 {% endblock %}

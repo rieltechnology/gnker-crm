@@ -28,22 +28,45 @@
   </div>
 </section>
 
-<section class="card">
-  <div class="card-head"><h2>销售漏斗</h2><span class="card-hint">各阶段商机数量与金额，金额按币种分开、不换算</span></div>
-  <table class="table">
-    <thead><tr><th>阶段</th><th>数量</th><th>金额</th></tr></thead>
-    <tbody>
+{% set stage_cfg = {
+  '询盘': ('新询盘待首响', '4 小时内首响', 'sales', '允许起草'),
+  '已确认': ('需求已确认，待报价', '24 小时内报价', 'sales', '允许起草'),
+  '报价已发': ('报价已发送，待客户反馈', '3 天跟进', 'sales', '允许起草'),
+  '谈判': ('价格/条款谈判中', '按约定跟进', 'sales', '人工为主'),
+  '样品已发': ('样品寄出/待反馈', '签收 7 天催反馈', 'sales', '允许起草'),
+  '成交': ('已成交', '60/90 天复购关怀', 'sales', '允许起草'),
+  '丢单': ('已丢单（原因必填）', '—', 'sales', '—'),
+} %}
+<section class="stage-grid">
+  <div class="card">
+    <div class="card-head"><h2>阶段配置</h2><span class="card-hint">询盘 → 报价 → 样品 → 成交</span></div>
+    <table class="table">
+      <thead><tr><th>阶段</th><th>说明</th><th>默认跟进</th><th>负责角色</th><th>AI 接管</th></tr></thead>
+      <tbody>
       {% for s in funnel.by_stage %}
-      <tr>
-        <td><span class="stage-pill">{{ s.stage }}</span></td>
-        <td><strong>{{ s.count }}</strong></td>
-        <td>
-          {% if s.amounts %}{% for cur, amt in s.amounts.items() %}{{ cur }} {{ "{:,.2f}".format(amt) }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% else %}—{% endif %}
-        </td>
-      </tr>
+        {% set cfg = stage_cfg.get(s.stage, ('—', '—', 'sales', '—')) %}
+        <tr><td><span class="stage-pill">{{ s.stage }}</span></td><td>{{ cfg[0] }}</td>
+        <td>{{ cfg[1] }}</td><td><span class="badge">{{ cfg[2] }}</span></td>
+        <td><span class="badge">{{ cfg[3] }}</span></td></tr>
       {% endfor %}
-    </tbody>
-  </table>
+      </tbody>
+    </table>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>阶段客户分布</h2><span class="card-hint">金额按币种分开、不换算</span></div>
+    <table class="table">
+      <thead><tr><th>阶段</th><th>商机数</th><th>占比</th><th>平均停留</th><th>金额</th></tr></thead>
+      <tbody>
+      {% for s in funnel.by_stage %}
+        <tr><td><span class="stage-pill">{{ s.stage }}</span></td>
+        <td><strong>{{ s.count }}</strong></td>
+        <td><span class="stage-bar"><i style="width:{{ s.pct }}%"></i></span>{{ s.pct }}%</td>
+        <td>{% if s.avg_stay_days is not none %}{{ "%.1f"|format(s.avg_stay_days) }} 天{% else %}—{% endif %}</td>
+        <td>{% if s.amounts %}{% for cur, amt in s.amounts.items() %}{{ cur }} {{ "{:,.0f}".format(amt) }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% else %}—{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 
 <section class="card">

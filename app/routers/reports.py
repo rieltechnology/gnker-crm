@@ -4,7 +4,7 @@ Amounts are always grouped by currency; currencies are never converted
 or mixed, because there is no exchange-rate source in this app.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func
@@ -46,10 +46,19 @@ def _funnel_data(db: Session) -> dict:
         for opp in opps:
             if opp.amount is not None:
                 amounts[opp.currency] = amounts.get(opp.currency, 0.0) + float(opp.amount)
+        stays = []
+        for opp in opps:
+            since = opp.stage_changed_at or opp.updated_at or opp.created_at
+            if since is not None:
+                stays.append(max((datetime.utcnow() - since).total_seconds(), 0) / 86400)
         by_stage.append(
-            {"stage": stage.value, "count": len(opps), "amounts": amounts}
+            {"stage": stage.value, "count": len(opps), "amounts": amounts,
+             "avg_stay_days": (sum(stays) / len(stays)) if stays else None}
         )
 
+    total_opps = sum(s["count"] for s in by_stage) or 1
+    for s in by_stage:
+        s["pct"] = round(s["count"] / total_opps * 100, 1)
     won = next(s["count"] for s in by_stage if s["stage"] == OpportunityStage.WON.value)
     lost = next(s["count"] for s in by_stage if s["stage"] == OpportunityStage.LOST.value)
     win_rate = (won / (won + lost) * 100) if (won + lost) > 0 else None

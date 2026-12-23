@@ -235,7 +235,8 @@ def test_internal_chat_dm_group_mention_card_attachment(client):
 def test_nav_touch_group_on_top_and_pages(client):
     html = client.get("/today").text
     assert html.index("触达 · 客户消息") < html.index("① 获客")
-    assert html.index("/whatsapp") < html.index("/acquisition")
+    sidebar = html[html.index('class="sidebar"'):]
+    assert sidebar.index('href="/whatsapp"') < sidebar.index('href="/acquisition"')
     assert "/internal-chat" in html and "内部聊天" in html
     assert 'id="notif-bell"' in html
     for path in ["/sla", "/activity", "/api-docs", "/reports",
