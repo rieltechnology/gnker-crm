@@ -2817,3 +2817,59 @@ html[data-theme="dark"] .sidebar .nav-item:hover { background: rgba(255,255,255,
 @media (max-width: 1100px) and (min-width: 901px) {
   .console { height: calc(100dvh - 80px); }
 }
+
+/* ===== Composer pinned, thread shrinks (owner 2026-12-23 22:28) =====
+   Laptop screenshot: mail reply input / 发送 / 模板 all below the
+   screen — only the subject line showed at the bottom edge. Causes:
+   .console-thread kept a 200px min-height floor (list-crush batch),
+   mail head meta took 4 lines, and the chat pane could grow past
+   the console (align-items:start + height:100% circular sizing),
+   so on short laptop viewports the composer was pushed out.
+   Fix, all four channels: grid row is minmax(0,1fr), panes are
+   height:100% + min-height:0 + overflow hidden, the thread/body is
+   the ONLY flexible child (flex:1 1 0, min-height:0, internal
+   scroll), head/meta/composer flex:none — composer pinned at the
+   pane bottom, never clipped. Mail head meta collapses to one
+   small line on laptop heights; composer compacts further. */
+@media (min-width: 901px) {
+  .console {
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+    min-height: 0;
+  }
+  .console > .console-list,
+  .console > .console-chat,
+  .console > .console-profile {
+    height: 100%; max-height: 100%; min-height: 0;
+  }
+  .console-chat { overflow: hidden; }
+  .console-chat > *:not(.console-thread) { flex: none; }
+  .console-thread {
+    flex: 1 1 0; min-height: 0; overflow-y: auto;
+  }
+  .console-composer { flex: none; }
+}
+/* Laptop heights: mail head info one small line, composer compact,
+   so head + composer leave the body a usable scroll area. */
+@media (min-width: 901px) and (max-height: 920px) {
+  .console-chat { padding: 10px 12px; gap: 6px; }
+  .console-chat-title .sub { display: none; }
+  .mail-translate-btn { min-height: 32px; }
+  .mail-head-meta {
+    font-size: 12px; line-height: 1.45; margin: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .mail-head-meta br { display: none; }
+  .mail-inline-reply form { gap: 5px; }
+  .mail-reply-head input, .mail-reply-subject {
+    min-height: 32px; padding: 5px 10px; font-size: 13px;
+  }
+  .mail-inline-reply textarea {
+    min-height: 44px; max-height: 96px; padding: 8px 10px;
+  }
+  .mail-reply-toolbar .btn-sm { min-height: 28px; padding: 3px 8px; }
+  .mail-reply-toolbar .btn-primary { min-height: 32px; padding: 4px 14px; }
+  .mail-quote-pick select { min-height: 28px; }
+  .console-composer { padding-top: 6px; }
+  .console-composer textarea { min-height: 42px; }
+}

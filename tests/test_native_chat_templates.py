@@ -60,3 +60,14 @@ def test_list_rows_never_crush_laptop_fit():
     assert ".console-rows { flex: 1 1 auto; min-height: 240px;" in css
     assert "@media (min-width: 901px) and (max-height: 820px)" in css
     assert ".sidebar { height: calc(100dvh - 60px); top: 60px; }" in css
+
+
+def test_composer_pinned_thread_shrinks_laptop():
+    """Owner 2026-12-23 22:28: laptop mail reply input/发送/模板
+    below screen. Thread is the only flexible child (min-height:0),
+    composer flex:none pinned, mail head meta one line on laptop."""
+    assert "grid-template-rows: minmax(0, 1fr);" in CSS
+    assert ".console-chat > *:not(.console-thread) { flex: none; }" in CSS
+    assert "flex: 1 1 0; min-height: 0; overflow-y: auto;" in CSS
+    assert ".mail-head-meta br { display: none; }" in CSS
+    assert "@media (min-width: 901px) and (max-height: 920px)" in CSS
