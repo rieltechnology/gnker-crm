@@ -1617,3 +1617,56 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
   .mail-reply-quote, .mail-reply-attach { display: inline-block; margin-right: 14px; }
   .mail-reply-quote[open], .mail-reply-attach[open] { display: block; }
 }
+
+/* ---- Commercial polish batch 2 (2026-12-23) ---- */
+/* URGENT overlap fix: rows in flex column shrank below content when
+   20/page, text overlapped. Rows never shrink; normal line-height. */
+.console-row { flex: none; line-height: 1.45; }
+.console-row-main { gap: 3px; }
+.console-row-name, .mail-row-subject { line-height: 1.4; }
+.console-row-snippet, .console-row-meta { line-height: 1.45; }
+.console-thread > * { flex: none; }
+.wa-body, .bubble { line-height: 1.5; }
+/* Type + spacing rhythm */
+body { line-height: 1.55; }
+.card { margin-bottom: 14px; }
+.card-head h2 { font-size: 17px; letter-spacing: .01em; }
+.page-head h1, h1 { letter-spacing: .01em; }
+.btn { min-height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.btn-sm { min-height: 32px; }
+input, select, textarea { line-height: 1.45; }
+.badge, .pill, .tag-chip { line-height: 1.5; white-space: nowrap; }
+table { border-collapse: collapse; }
+th { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
+td { line-height: 1.5; vertical-align: middle; }
+td a { overflow-wrap: anywhere; }
+.table-wrap { position: relative; }
+.empty, .empty-state { text-align: center; padding: 28px 16px; color: var(--muted); line-height: 1.6; }
+.empty::before, .empty-state::before { content: "○"; display: block; font-size: 26px; opacity: .45; margin-bottom: 6px; }
+.kpi-sub { line-height: 1.5; }
+.pagination { gap: 6px; flex-wrap: wrap; }
+label { line-height: 1.5; }
+.form-hint, .card-hint, .hint { line-height: 1.55; }
+/* Top progress bar + toast + busy */
+#page-progress { position: fixed; top: 0; left: 0; height: 3px; width: 0; background: var(--accent); z-index: 9999; transition: width .25s ease, opacity .3s; opacity: 0; }
+#page-progress.on { opacity: 1; width: 72%; }
+#toast-wrap { position: fixed; top: 14px; right: 14px; z-index: 9998; display: flex; flex-direction: column; gap: 8px; max-width: min(92vw, 380px); }
+.toast { background: #12263a; color: #fff; padding: 12px 16px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.25); font-size: 14px; line-height: 1.5; animation: toast-in .25s ease; }
+.toast.err { background: #b91c1c; }
+@keyframes toast-in { from { transform: translateY(-8px); opacity: 0; } }
+.btn[aria-busy="true"] { opacity: .65; pointer-events: none; }
+.btn[aria-busy="true"]::after { content: ""; width: 14px; height: 14px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* Collapsible long-page cards */
+.card.collapsible > .card-head { cursor: pointer; user-select: none; }
+.card.collapsible > .card-head::after { content: "▾"; margin-left: auto; color: var(--muted); transition: transform .2s; }
+.card.collapsible.closed > .card-head::after { transform: rotate(-90deg); }
+.card.collapsible.closed > *:not(.card-head) { display: none; }
+@media (max-width: 900px) {
+  .btn { min-height: 44px; } .btn-sm { min-height: 38px; }
+  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch;
+    background: linear-gradient(to right, transparent 92%, rgba(0,0,0,.06)); }
+  .table-wrap table { min-width: 560px; }
+  .card { margin-bottom: 12px; }
+  #toast-wrap { left: 14px; right: 14px; max-width: none; }
+}

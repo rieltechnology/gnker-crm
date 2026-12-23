@@ -214,6 +214,45 @@
       });
     })();
   </script>
+  <div id="page-progress" aria-hidden="true"></div>
+  <div id="toast-wrap" aria-live="polite"></div>
+  <script>
+    (function () {
+      var bar = document.getElementById("page-progress");
+      function progress() { if (bar) bar.classList.add("on"); }
+      document.addEventListener("click", function (e) {
+        var a = e.target.closest && e.target.closest("a[href]");
+        if (a && a.origin === location.origin && !a.target && a.getAttribute("href")[0] !== "#") progress();
+      });
+      window.showToast = function (text, isErr) {
+        var wrap = document.getElementById("toast-wrap"); if (!wrap || !text) return;
+        var t = document.createElement("div"); t.className = "toast" + (isErr ? " err" : "");
+        t.textContent = text; wrap.appendChild(t);
+        setTimeout(function () { t.style.opacity = "0"; setTimeout(function () { t.remove(); }, 350); }, 4200);
+      };
+      var q = new URLSearchParams(location.search);
+      if (q.get("msg")) showToast(q.get("msg"));
+      if (q.get("error")) showToast(q.get("error"), true);
+      document.addEventListener("submit", function (e) {
+        progress();
+        var btn = e.target.querySelector("button[type=submit], button:not([type])");
+        if (btn) { btn.setAttribute("aria-busy", "true"); btn.disabled = true;
+          setTimeout(function () { btn.removeAttribute("aria-busy"); btn.disabled = false; }, 12000); }
+      });
+      // Long pages: make headed cards collapsible (today/settings).
+      if (document.documentElement.scrollHeight > 2200) {
+        document.querySelectorAll("section.card").forEach(function (card, i) {
+          var head = card.querySelector(":scope > .card-head");
+          if (!head || card.querySelector(":scope > .kpi-row") && i < 2) return;
+          card.classList.add("collapsible");
+          head.addEventListener("click", function (e) {
+            if (e.target.closest("a,button")) return;
+            card.classList.toggle("closed");
+          });
+        });
+      }
+    })();
+  </script>
   <script src="/static/js/voice-alerts.js?v=1"></script>
   {% block scripts %}{% endblock %}
 </body>

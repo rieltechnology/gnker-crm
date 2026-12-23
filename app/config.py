@@ -21,7 +21,7 @@ class Settings:
     )
 
     # Company identity shown in the UI and in outgoing mail signatures.
-    company_name: str = _get("COMPANY_NAME", "My Company")
+    company_name: str = _get("COMPANY_NAME", "RIEL TECHNOLOGY CO., LIMITED")
     company_email: str = _get("COMPANY_EMAIL", "sales@example.com")
     company_phone: str = _get("COMPANY_PHONE", "")
     company_website: str = _get("COMPANY_WEBSITE", "")
