@@ -5,10 +5,10 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import ExternalLinkPlatform, User
+from app.models import ExternalLinkPlatform, LinkSiteAccount, User
 from app.services.auth import get_manager_or_admin
 from app.services.security_guards import clean_http_url
-from app.models.external_link import LinkSite, LinkStatus, LinkValue
+from app.models.external_link import ACCOUNT_SITES, LinkSite, LinkStatus, LinkValue
 from app.rendering import templates
 from app.routers.common import page_ctx
 
@@ -25,6 +25,40 @@ def _parse_site(raw: str | None) -> LinkSite:
         return LinkSite(raw) if raw else LinkSite.CSOMALL
     except ValueError:
         return LinkSite.CSOMALL
+
+
+def _account_site(raw: str | None) -> str:
+    """Account-panel site value; unknown/empty means CSOMALL."""
+    domains = {domain for domain, _label in ACCOUNT_SITES}
+    return raw if raw in domains else "csomall.com"
+
+
+def _accounts_by_site(db: Session) -> dict:
+    return {a.site: a for a in db.query(LinkSiteAccount).all()}
+
+
+def _serialize_account(site: str, account: LinkSiteAccount | None) -> dict:
+    return {
+        "site": site,
+        "reg_email": account.reg_email if account else "",
+        "reg_username": account.reg_username if account else "",
+        "vault_ref": account.vault_ref if account else "",
+        "password_status": account.password_status if account else "未存",
+    }
+
+
+def _upsert_account(db: Session, site: str, reg_email: str,
+                    reg_username: str, vault_ref: str) -> LinkSiteAccount:
+    account = db.query(LinkSiteAccount).filter_by(site=site).first()
+    if account is None:
+        account = LinkSiteAccount(site=site)
+        db.add(account)
+    account.reg_email = (reg_email or "").strip()
+    account.reg_username = (reg_username or "").strip()
+    account.vault_ref = (vault_ref or "").strip()
+    db.commit()
+    db.refresh(account)
+    return account
 
 
 def _serialize(p: ExternalLinkPlatform) -> dict:
@@ -95,6 +129,7 @@ def list_page(
     status: str | None = None,
     value: str | None = None,
     site: str | None = None,
+    account_site: str | None = None,
     db: Session = Depends(get_db),
 ):
     platforms = _apply_filters(db, q, status, value, site).all()
@@ -130,8 +165,24 @@ def list_page(
             status=status or "",
             value=value or "",
             site=site or "",
+            account_sites=ACCOUNT_SITES,
+            accounts=_accounts_by_site(db),
+            account_site=_account_site(account_site or site),
         ),
     )
+
+
+@router.post("/links/account")
+def save_account_page(
+    site: str = Form("csomall.com"),
+    reg_email: str = Form(""),
+    reg_username: str = Form(""),
+    vault_ref: str = Form(""),
+    db: Session = Depends(get_db),
+):
+    domain = _account_site(site)
+    _upsert_account(db, domain, reg_email, reg_username, vault_ref)
+    return RedirectResponse(url=f"/links?account_site={domain}", status_code=303)
 
 
 @router.get("/links/new")
@@ -154,9 +205,6 @@ def create_page(
     value: str = Form(LinkValue.MEDIUM.value),
     site: str = Form(LinkSite.CSOMALL.value),
     notes: str = Form(""),
-    reg_email: str = Form(""),
-    reg_username: str = Form(""),
-    vault_ref: str = Form(""),
     db: Session = Depends(get_db),
 ):
     try:
@@ -174,9 +222,6 @@ def create_page(
         value=value_value,
         site=_parse_site(site),
         notes=notes.strip(),
-        reg_email=reg_email.strip(),
-        reg_username=reg_username.strip(),
-        vault_ref=vault_ref.strip(),
     )
     db.add(platform)
     db.commit()
@@ -207,9 +252,6 @@ def update_page(
     value: str = Form(...),
     site: str = Form(...),
     notes: str = Form(""),
-    reg_email: str = Form(""),
-    reg_username: str = Form(""),
-    vault_ref: str = Form(""),
     db: Session = Depends(get_db),
 ):
     platform = db.get(ExternalLinkPlatform, platform_id)
@@ -227,9 +269,6 @@ def update_page(
     platform.name = name.strip()
     platform.url = _clean_url_or_400(url)
     platform.notes = notes.strip()
-    platform.reg_email = reg_email.strip()
-    platform.reg_username = reg_username.strip()
-    platform.vault_ref = vault_ref.strip()
     db.commit()
     return RedirectResponse(url="/links", status_code=303)
 
@@ -257,6 +296,26 @@ def api_list(
     db: Session = Depends(get_db),
 ):
     return [_serialize(p) for p in _apply_filters(db, q, status, value, site).all()]
+
+
+@router.get("/api/links/account")
+def api_get_account(site: str | None = None, db: Session = Depends(get_db)):
+    domain = _account_site(site)
+    return _serialize_account(domain, _accounts_by_site(db).get(domain))
+
+
+@router.put("/api/links/account")
+def api_put_account(payload: dict, db: Session = Depends(get_db)):
+    domain = _account_site(payload.get("site"))
+    # A "password" key in the payload is ignored on purpose: the
+    # password itself only ever lives in the Secure Vault.
+    account = _upsert_account(
+        db, domain,
+        payload.get("reg_email") or "",
+        payload.get("reg_username") or "",
+        payload.get("vault_ref") or "",
+    )
+    return _serialize_account(domain, account)
 
 
 @router.get("/api/links/{platform_id}")

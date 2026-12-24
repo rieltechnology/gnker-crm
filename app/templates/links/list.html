@@ -11,6 +11,26 @@
 {% set skipped_count = counts["已跳过"] %}
 {% set csomall_count = site_counts["csomall.com"] %}
 {% set gnker_count = site_counts["gnker.com"] %}
+{% set acct = accounts.get(account_site) %}
+<section class="card cand-filter" id="link-account">
+  <div class="card-head">
+    <h2>外链注册账号</h2>
+    <span class="card-hint">一套账号统一用：选站点填一次，该站点所有外链平台共用，不用逐个输入。密码本体只存保险库（Secure Vault 安全录入），这里只填条目引用。</span>
+  </div>
+  <form class="toolbar" method="post" action="/links/account">
+    <select name="site" onchange="location.href='/links?account_site='+this.value">
+      {% for domain, label in account_sites %}
+      <option value="{{ domain }}" {% if account_site == domain %}selected{% endif %}>{{ label }} · {{ domain }}</option>
+      {% endfor %}
+    </select>
+    <input type="email" name="reg_email" placeholder="注册邮箱" value="{{ acct.reg_email if acct else '' }}">
+    <input type="text" name="reg_username" placeholder="注册用户名" value="{{ acct.reg_username if acct else '' }}">
+    <input type="text" name="vault_ref" placeholder="保险库引用标识" value="{{ acct.vault_ref if acct else '' }}">
+    <span class="badge {% if acct and acct.vault_ref %}badge-ok{% else %}badge-warn{% endif %}">密码{{ acct.password_status if acct else '未存' }}</span>
+    <button class="btn btn-primary" type="submit">保存账号</button>
+  </form>
+</section>
+
 <section class="card cand-filter">
   <div class="card-head">
     <h2>外链平台</h2>
@@ -95,9 +115,10 @@
         {% else %}<span class="badge badge-accent">{{ p.status.value }}</span>{% endif %}
       </div>
     </div>
+    {% set pacct = accounts.get(p.site.value) %}
     <div class="cand-scores">
-      <span class="cand-chip">账号：{{ p.reg_email or p.reg_username or '未填' }}</span>
-      <span class="badge {% if p.vault_ref %}badge-ok{% else %}badge-warn{% endif %}">密码{{ p.password_status }}</span>
+      <span class="cand-chip">账号：{{ (pacct.reg_email or pacct.reg_username) if pacct else '未填' }}</span>
+      <span class="badge {% if pacct and pacct.vault_ref %}badge-ok{% else %}badge-warn{% endif %}">密码{{ pacct.password_status if pacct else '未存' }}</span>
     </div>
     {% if p.notes %}
     <details class="cand-details">

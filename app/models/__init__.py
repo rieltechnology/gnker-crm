@@ -19,7 +19,7 @@ from app.models.documents import (  # noqa: F401
     ProformaInvoice,
     SalesContract,
 )
-from app.models.external_link import ExternalLinkPlatform  # noqa: F401
+from app.models.external_link import ExternalLinkPlatform, LinkSiteAccount  # noqa: F401
 from app.models.mail import MailAccount, MailProvider, Message, MessageDirection  # noqa: F401
 from app.models.whatsapp import (  # noqa: F401
     WhatsappAccount,
@@ -145,6 +145,7 @@ __all__ = [
     "DocumentCategory",
     "DocumentFolder",
     "ExternalLinkPlatform",
+    "LinkSiteAccount",
     "SourcingItem",
     "SourcingImage",
     "SupplierCandidate",
