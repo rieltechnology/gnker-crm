@@ -15,9 +15,9 @@ def test_unified_account_panel_and_card_badge(client):
     assert "外链注册账号" in page
     assert "reg@example.com" in page
     assert "密码已存保险库" in page
-    # GNKER card has no account yet: its badge stays 未存/未填.
-    assert "账号：未填" in page
-    assert "密码未存" in page
+    # Linked list (2026-12-24): CSOMALL selected, GNKER card absent.
+    assert "Dir A" in page
+    assert "Dir B" not in page
 
 
 def test_account_api_upsert_and_password_ignored(client):
@@ -52,3 +52,25 @@ def test_platform_form_has_no_per_card_account_fields(client):
     assert 'name="reg_email"' not in form
     assert 'name="vault_ref"' not in form
     assert "外链注册账号" in form
+
+
+def test_account_site_switch_filters_list_and_counts(client):
+    client.post("/api/links", json={
+        "name": "CS Live", "url": "https://example.com/1",
+        "site": "csomall.com", "status": "已上线"})
+    client.post("/api/links", json={
+        "name": "GK Queued", "url": "https://example.com/2",
+        "site": "gnker.com", "status": "排队中"})
+    # Default: CSOMALL account selected, list synced to CSOMALL only.
+    page = client.get("/links").text
+    assert "CS Live" in page and "GK Queued" not in page
+    assert "csomall.com · 共 1 家" in page
+    # Switch account site -> list + status counts switch with it.
+    page = client.get("/links?account_site=gnker.com").text
+    assert "GK Queued" in page and "CS Live" not in page
+    assert "gnker.com · 共 1 家" in page
+    # WagNest: account slot exists, no platform rows yet -> empty list.
+    page = client.get("/links?account_site=wagnestco.com").text
+    assert "CS Live" not in page and "GK Queued" not in page
+    assert "wagnestco.com · 共 0 家" in page
+    assert "WagNest · wagnestco.com" in page

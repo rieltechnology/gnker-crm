@@ -132,22 +132,43 @@ def list_page(
     account_site: str | None = None,
     db: Session = Depends(get_db),
 ):
-    platforms = _apply_filters(db, q, status, value, site).all()
-    # Header stat cards show global counts, not the filtered list's counts,
-    # so filtering by one status never zeroes the other cards.
+    # Owner ruling 2026-12-24: the account panel site and the platform
+    # list are linked — switching the account site switches the list
+    # to that site's platforms only (default CSOMALL). WagNest has an
+    # account slot but no platform rows yet, so its list is empty.
+    effective_site = _account_site(account_site or site)
+    try:
+        list_site = LinkSite(effective_site)
+    except ValueError:
+        list_site = None
+    if list_site is None:
+        platforms = []
+    else:
+        platforms = _apply_filters(
+            db, q, status, value, effective_site).all()
+    # Status cards count the selected site only, so they update when
+    # the account site switches; filtering by one status never zeroes
+    # the other cards within that site.
     counts = {
-        s.value: db.query(ExternalLinkPlatform)
-        .filter(ExternalLinkPlatform.status == s)
-        .count()
+        s.value: (
+            db.query(ExternalLinkPlatform)
+            .filter(ExternalLinkPlatform.status == s)
+            .filter(ExternalLinkPlatform.site == list_site)
+            .count()
+            if list_site is not None else 0
+        )
         for s in STATUSES
     }
-    # Same for the site cards: global per-site counts, so filtering by
-    # one site never hides the other site's total.
+    # Site cards stay global per-site counts (incl. WagNest = 0), so
+    # switching site never hides another site's total.
     site_counts = {
-        s.value: db.query(ExternalLinkPlatform)
-        .filter(ExternalLinkPlatform.site == s)
-        .count()
-        for s in SITES
+        domain: (
+            db.query(ExternalLinkPlatform)
+            .filter(ExternalLinkPlatform.site == LinkSite(domain))
+            .count()
+            if domain in {s.value for s in SITES} else 0
+        )
+        for domain, _label in ACCOUNT_SITES
     }
     return templates.TemplateResponse(
         request,
@@ -164,10 +185,10 @@ def list_page(
             q=q or "",
             status=status or "",
             value=value or "",
-            site=site or "",
+            site=effective_site,
             account_sites=ACCOUNT_SITES,
             accounts=_accounts_by_site(db),
-            account_site=_account_site(account_site or site),
+            account_site=effective_site,
         ),
     )
 

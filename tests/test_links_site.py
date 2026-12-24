@@ -96,15 +96,14 @@ def test_links_page_site_counts_chips_and_filter(client):
 
     page = client.get("/links")
     assert page.status_code == 200
-    # Default view (no site filter) shows both sites, unchanged.
+    # Default view syncs to the CSOMALL account site (2026-12-24).
     assert "Live CSOMALL" in page.text
-    assert "Queued GNKER" in page.text
+    assert "Queued GNKER" not in page.text
     # Site stat cards show global per-site counts.
     assert _site_stat(page.text, "CSOMALL · csomall.com") == 1
     assert _site_stat(page.text, "GNKER · gnker.com") == 1
     # Every card carries its site chip.
     assert "站点：csomall.com" in page.text
-    assert "站点：gnker.com" in page.text
 
     filtered = client.get("/links?site=gnker.com")
     assert filtered.status_code == 200

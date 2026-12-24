@@ -864,6 +864,7 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
    a 5-column stat grid (5 statuses, not 4) and the active stat state. */
 .link-stats-5 { grid-template-columns: repeat(5, 1fr); }
 .link-stats-2 { grid-template-columns: repeat(2, 1fr); }
+.link-stats-3 { grid-template-columns: repeat(3, 1fr); }
 .cand-stat.active {
   border-color: var(--accent); background: var(--accent-soft);
 }
@@ -1129,7 +1130,7 @@ td .money-wrap input { width: 100%; min-width: 0; padding-left: 26px; }
 }
 @media (max-width: 480px) {
   .wb-filters { grid-template-columns: minmax(0, 1fr); }
-  .cand-stats, .link-stats-5, .link-stats-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .cand-stats, .link-stats-5, .link-stats-2, .link-stats-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .cand-stat { padding: 10px 12px; }
   .cand-stat-num { font-size: 20px; }
   .thumb { width: 44px; height: 44px; }
