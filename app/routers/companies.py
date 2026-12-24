@@ -419,6 +419,40 @@ def _staff_list(db):
     return db.query(User).filter(User.is_active == True).order_by(User.id).all()  # noqa: E712
 
 
+def _company_aggregates(company, opportunities, quotes, samples):
+    """Fixed related-record aggregates for the company page (borrowed
+    idea: Twenty formula fields — we do fixed metrics, no engine).
+    Amounts grouped by currency, never mixed; empty = honest 暂无."""
+    live = [o for o in opportunities if not getattr(o, "deleted_at", None)]
+    won = [o for o in live if o.stage.value == "成交"]
+    open_ = [o for o in live if o.stage.value not in ("成交", "丢单")]
+
+    def by_currency(rows):
+        totals = {}
+        for o in rows:
+            if o.amount is not None:
+                cur = o.currency or "USD"
+                totals[cur] = totals.get(cur, 0.0) + float(o.amount)
+        return [
+            f"{cur} {amt:,.2f}" for cur, amt in sorted(totals.items())
+        ]
+
+    latest_quote = max(quotes, key=lambda q: q.created_at or q.id, default=None)
+    latest_sample = max(samples, key=lambda s: s.created_at or s.id, default=None)
+    return {
+        "people_count": len(company.people or []),
+        "opp_total": len(live),
+        "opp_open": len(open_),
+        "opp_won": len(won),
+        "won_amounts": by_currency(won),
+        "open_amounts": by_currency(open_),
+        "quote_count": len(quotes),
+        "latest_quote": latest_quote,
+        "sample_count": len(samples),
+        "latest_sample": latest_sample,
+    }
+
+
 def _merge_candidates(db, company):
     return (db.query(Company).filter(Company.id != company.id)
             .order_by(Company.name).limit(200).all())
@@ -467,6 +501,7 @@ def detail_page(request: Request, company_id: int, db: Session = Depends(get_db)
             quotes=quotes,
             samples=samples,
             timeline=_timeline(db, company, opportunities, quotes, samples),
+            agg=_company_aggregates(company, opportunities, quotes, samples),
             note_types=list(NoteType),
             company_tasks=_company_tasks(db, company_id),
             company_tags=_company_tags(db, company_id),

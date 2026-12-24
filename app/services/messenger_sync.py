@@ -32,7 +32,7 @@ from app.models.messenger import (
     MessengerMessage,
     MessengerWebhookEvent,
 )
-from app.services import app_settings, messenger_api
+from app.services import app_settings, attention, messenger_api
 from app.services.crypto import decrypt_str, encrypt_str
 from app.services.whatsapp_sync import WAITING_ALERT_HOURS, waiting_label
 
@@ -338,14 +338,28 @@ def list_conversations(
                     and since is not None
                     and now - since > timedelta(hours=WAITING_ALERT_HOURS)
                 ),
+                "attention": attention.classify(
+                    status=conv.status,
+                    assigned_user_id=conv.assigned_user_id,
+                    unread=conv.unread_count or 0,
+                    last_inbound_at=since,
+                    last_outbound_at=conv.last_outbound_at,
+                    last_inbound_text=(
+                        last_message.body_text
+                        if last_message.direction == DIRECTION_INCOMING
+                        else ""
+                    ),
+                    snoozed_until=conv.snoozed_until,
+                    now=now,
+                ),
             }
         )
     return sorted(
         entries,
         key=lambda e: (
-            e["last_message"].sent_at or e["last_message"].created_at
+            e["attention"]["snoozed"],
+            -(e["last_message"].sent_at or e["last_message"].created_at).timestamp(),
         ),
-        reverse=True,
     )
 
 

@@ -1,0 +1,15 @@
+{# Snooze （稍后处理）: expects snooze_action (POST url) + snoozed_until #}
+<div class="snooze-box">
+  <span class="text-muted">稍后处理：</span>
+  {% if snoozed_until %}<span class="badge attention-grey" title="到期自动回待回复">💤 至 {{ snoozed_until | shanghai('%m-%d %H:%M') }}</span>{% endif %}
+  <form method="post" action="{{ snooze_action }}" style="display:inline">
+    <select name="option" aria-label="稍后处理时长">
+      <option value="3h">3 小时后</option>
+      <option value="tomorrow" selected>明天 09:00</option>
+      <option value="3d">3 天后</option>
+      {% if snoozed_until %}<option value="clear">取消稍后</option>{% endif %}
+    </select>
+    <button class="btn btn-sm" type="submit">Snooze</button>
+  </form>
+  <span class="sub">等客户回 / 等工厂确认时先放下，到期自动回待回复。</span>
+</div>

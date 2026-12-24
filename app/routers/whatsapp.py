@@ -1424,6 +1424,29 @@ def save_conversation_note(
     return RedirectResponse(url=f"/whatsapp/{account_id}/{wa_id}", status_code=303)
 
 
+@router.post("/whatsapp/{account_id}/{wa_id}/snooze")
+def snooze_conversation(
+    account_id: int,
+    wa_id: str,
+    option: str = Form("tomorrow"),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    from app.services import attention
+
+    conversation = _management_conversation(db, account_id, wa_id, user)
+    if conversation is None:
+        return PlainTextResponse("会话不存在或无权查看", status_code=404)
+    try:
+        conversation.snoozed_until = attention.snooze_until(option)
+    except ValueError:
+        return PlainTextResponse("稍后处理选项无效", status_code=400)
+    conversation.updated_at = datetime.utcnow()
+    db.add(conversation)
+    db.commit()
+    return RedirectResponse(url=f"/whatsapp/{account_id}/{wa_id}", status_code=303)
+
+
 @router.post("/whatsapp/messages/{message_id}/retry-media")
 def retry_media(
     message_id: int,

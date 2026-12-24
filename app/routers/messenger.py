@@ -32,7 +32,7 @@ from app.models.messenger import (
 from app.rendering import templates
 from app.services.profile_rail import build_profile_rail
 from app.routers.common import page_ctx, paginate_list
-from app.services import messenger_api
+from app.services import attention, messenger_api
 from app.services.auth import get_admin_user, get_current_user
 from app.services.messenger_sync import (
     WAITING_ALERT_HOURS,
@@ -466,6 +466,27 @@ def save_conversation_note(
     return RedirectResponse(
         url=f"/messenger/{account_id}/{psid}", status_code=303
     )
+
+
+@router.post("/messenger/{account_id}/{psid}/snooze")
+def snooze_conversation(
+    account_id: int,
+    psid: str,
+    option: str = Form("tomorrow"),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    conversation = _management_conversation(db, account_id, psid, user)
+    if conversation is None:
+        return PlainTextResponse("会话不存在或无权查看", status_code=404)
+    try:
+        conversation.snoozed_until = attention.snooze_until(option)
+    except ValueError:
+        return PlainTextResponse("稍后处理选项无效", status_code=400)
+    conversation.updated_at = datetime.utcnow()
+    db.add(conversation)
+    db.commit()
+    return RedirectResponse(url=f"/messenger/{account_id}/{psid}", status_code=303)
 
 
 @router.post("/messenger/{account_id}/{psid}/link")

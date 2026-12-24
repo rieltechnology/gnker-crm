@@ -28,6 +28,18 @@
   </div>
 </section>
 
+<section class="card">
+  <div class="card-head"><h2>关联聚合</h2><span class="card-hint">由关联记录自动汇总，金额按币种分开、不混算</span></div>
+  <div class="company-agg">
+    <div class="agg-card"><div class="agg-label">商机</div><div class="agg-value">{{ agg.opp_total }}</div><div class="agg-sub">进行中 {{ agg.opp_open }} · 成交 {{ agg.opp_won }}</div></div>
+    <div class="agg-card"><div class="agg-label">成交额</div><div class="agg-value">{{ agg.won_amounts | join(' / ') if agg.won_amounts else '暂无' }}</div><div class="agg-sub">成交商机金额合计</div></div>
+    <div class="agg-card"><div class="agg-label">在谈金额</div><div class="agg-value">{{ agg.open_amounts | join(' / ') if agg.open_amounts else '暂无' }}</div><div class="agg-sub">进行中商机金额合计</div></div>
+    <div class="agg-card"><div class="agg-label">报价</div><div class="agg-value">{{ agg.quote_count }}</div><div class="agg-sub">{% if agg.latest_quote %}最近 {{ agg.latest_quote.quote_number }}{% if agg.latest_quote.total is not none %} · {{ agg.latest_quote.currency }} {{ "%.2f"|format(agg.latest_quote.total) }}{% endif %}{% else %}暂无报价{% endif %}</div></div>
+    <div class="agg-card"><div class="agg-label">样品</div><div class="agg-value">{{ agg.sample_count }}</div><div class="agg-sub">{% if agg.latest_sample %}最近 {{ agg.latest_sample.product_name }} × {{ agg.latest_sample.quantity }}{% else %}暂无样品{% endif %}</div></div>
+    <div class="agg-card"><div class="agg-label">联系人</div><div class="agg-value">{{ agg.people_count }}</div><div class="agg-sub">关联联系人总数</div></div>
+  </div>
+</section>
+
 <section class="detail-grid">
   <div class="card">
     <div class="card-head"><h2>标签与任务</h2></div>

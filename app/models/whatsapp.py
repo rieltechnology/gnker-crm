@@ -225,6 +225,8 @@ class WhatsappConversation(Base):
     opt_out: Mapped[bool] = mapped_column(Boolean, default=False)
     last_inbound_at: Mapped[datetime | None] = mapped_column(DateTime)
     last_outbound_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Snooze （稍后处理）: future = greyed in lists, expires back to pending.
+    snoozed_until: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow

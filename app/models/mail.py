@@ -110,6 +110,8 @@ class Message(Base):
     company_id: Mapped[int | None] = mapped_column(ForeignKey("companies.id"))
     person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"))
     received_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Snooze （稍后处理） for this message; future = greyed in the list.
+    snoozed_until: Mapped[datetime | None] = mapped_column(DateTime)
     # Cached Chinese translation of subject/body (workbench 翻译
     # button); empty until first translated. See
     # app/services/mail_translate.py.

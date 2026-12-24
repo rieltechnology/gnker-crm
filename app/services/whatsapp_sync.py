@@ -32,7 +32,7 @@ from app.models.whatsapp import (
     CONVERSATION_STATUS_FOLLOWING,
     CONVERSATION_STATUS_PENDING,
 )
-from app.services import app_settings, whatsapp_api
+from app.services import app_settings, attention, whatsapp_api
 from app.services.crypto import decrypt_str, encrypt_str
 from app.services.image_store import uploads_dir
 
@@ -458,6 +458,7 @@ def list_conversations(
                 ),
                 "has_note": bool(conv and (conv.internal_note or "").strip()),
                 "last_inbound_at": conv.last_inbound_at if conv else None,
+                "last_inbound_text": "",
             }
             grouped[key] = entry
         if msg.direction == MessageDirection.INCOMING:
@@ -468,6 +469,8 @@ def list_conversations(
             # first, so the first inbound seen wins).
             if entry["last_inbound_at"] is None:
                 entry["last_inbound_at"] = msg.received_at or msg.created_at
+            if not entry["last_inbound_text"]:
+                entry["last_inbound_text"] = msg.body_text or ""
     entries = list(grouped.values())
     for entry in entries:
         since = entry["last_inbound_at"]
@@ -481,6 +484,18 @@ def list_conversations(
             and since is not None
             and now - since > timedelta(hours=WAITING_ALERT_HOURS)
         )
+        conv = entry["conversation"]
+        entry["attention"] = attention.classify(
+            status=entry["status"],
+            assigned_user_id=conv.assigned_user_id if conv else None,
+            current_user_id=ctx[0] if ctx else None,
+            unread=entry["unread"],
+            last_inbound_at=since,
+            last_outbound_at=conv.last_outbound_at if conv else None,
+            last_inbound_text=entry.get("last_inbound_text"),
+            snoozed_until=conv.snoozed_until if conv else None,
+            now=now,
+        )
     if status:
         entries = [e for e in entries if e["status"] == status]
     if assigned_user_id is not None:
@@ -490,10 +505,13 @@ def list_conversations(
             if e["conversation"] is not None
             and e["conversation"].assigned_user_id == assigned_user_id
         ]
+    # Snoozed rows sink below active ones; newest first within each.
     return sorted(
         entries,
-        key=lambda e: (e["last_message"].received_at or e["last_message"].created_at),
-        reverse=True,
+        key=lambda e: (
+            e["attention"]["snoozed"],
+            -(e["last_message"].received_at or e["last_message"].created_at).timestamp(),
+        ),
     )
 
 

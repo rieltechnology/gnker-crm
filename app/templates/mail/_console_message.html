@@ -38,6 +38,7 @@
   <span class="text-muted">（附件内容暂不下载，只记录了文件名和大小）</span>
 </p>
 {% endif %}
+{% set snooze_action = "/mail/" ~ message.id ~ "/snooze" %}{% set snoozed_until = message.snoozed_until %}{% include "_snooze_form.html" %}
 <div class="console-thread mail-body-scroll" id="mail-original">
   {% if body_html_safe %}
   <div class="mail-body-html">{{ body_html_safe | safe }}</div>

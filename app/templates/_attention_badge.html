@@ -1,0 +1,2 @@
+{# Attention grading badge: expects `att` dict from app.services.attention.classify #}
+{% if att and att.level in ('red', 'yellow', 'grey') %}<span class="badge attention-{{ att.level }}" title="{{ att.reason }}">{{ '🔴' if att.level == 'red' else ('🟡' if att.level == 'yellow' else '💤') }} {{ att.label }} · {{ att.reason }}</span>{% endif %}

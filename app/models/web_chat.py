@@ -103,6 +103,7 @@ class WebChatConversation(Base):
     offline_emails_today: Mapped[int] = mapped_column(Integer, default=0)
     offline_email_date: Mapped[str] = mapped_column(String(10), default="")
     last_visitor_at: Mapped[datetime | None] = mapped_column(DateTime)
+    snoozed_until: Mapped[datetime | None] = mapped_column(DateTime)
     summary_sent_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow

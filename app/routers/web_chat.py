@@ -57,7 +57,7 @@ from app.models.web_chat import (
 from app.services.profile_rail import build_profile_rail
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_list
-from app.services import web_chat as chat
+from app.services import attention, web_chat as chat
 from app.services import web_chat_presets as presets
 from app.services.auth import get_admin_user, get_current_user
 from app.services.language import contains_cjk, language_name
@@ -567,6 +567,15 @@ def _entry(db, conv, unread_n, user_id):
         "lang_name": language_name(chat.conversation_language(db, conv)),
         "waiting_label": waiting_label,
         "waiting_overdue": waiting_overdue,
+        "attention": attention.classify(
+            status=conv.mgmt_status,
+            assigned_user_id=conv.assigned_user_id,
+            current_user_id=user_id or None,
+            unread=unread_n or 0,
+            last_inbound_at=conv.last_visitor_at,
+            last_inbound_text=(last.body if last and last.sender == SENDER_VISITOR else ""),
+            snoozed_until=conv.snoozed_until,
+        ),
     }
 
 
@@ -596,6 +605,7 @@ def _list_context(request, db, user):
         .all()
     )
     entries = [_entry(db, conv, n, user.id if user else 0) for conv, n in rows]
+    entries.sort(key=lambda e: e["attention"]["snoozed"])  # snoozed sink, stable
     counts = {"all": len(entries), "mine": 0}
     for e in entries:
         counts[e["conv"].mgmt_status] = counts.get(e["conv"].mgmt_status, 0) + 1
@@ -828,6 +838,23 @@ def assign(conversation_id: int, assigned_user_id: str = Form(""),
         if target is None or not target.is_active:
             return PlainTextResponse("指派人无效", status_code=400)
         conv.assigned_user_id = target.id
+    db.add(conv)
+    db.commit()
+    return RedirectResponse(url=f"/web-chat/{conversation_id}", status_code=303)
+
+
+@router.post("/web-chat/{conversation_id}/snooze")
+def snooze(conversation_id: int, option: str = Form("tomorrow"),
+           db: Session = Depends(get_db)):
+    from fastapi.responses import PlainTextResponse
+
+    conv = db.get(WebChatConversation, conversation_id)
+    if conv is None:
+        return PlainTextResponse("会话不存在", status_code=404)
+    try:
+        conv.snoozed_until = attention.snooze_until(option)
+    except ValueError:
+        return PlainTextResponse("稍后处理选项无效", status_code=400)
     db.add(conv)
     db.commit()
     return RedirectResponse(url=f"/web-chat/{conversation_id}", status_code=303)

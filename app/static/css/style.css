@@ -2962,3 +2962,14 @@ html[data-theme="dark"] .sidebar-foot a:hover { background: rgba(255,255,255,.06
 }
 .link-grid .cand-scores { justify-content: flex-start; flex-shrink: 1; }
 @media (max-width: 640px) { .link-grid { grid-template-columns: 1fr; } }
+
+/* Attention grading + snooze (Twenty borrow, 2026-12-24) */
+.attention-red { background: #fee2e2; color: #b91c1c; font-weight: 600; }
+.attention-yellow { background: #fef3c7; color: #92400e; }
+.attention-grey { background: var(--surface-muted); color: var(--muted); }
+.snooze-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
+.company-agg { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.company-agg .agg-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+.company-agg .agg-label { color: var(--muted); font-size: 12px; }
+.company-agg .agg-value { font-size: 20px; font-weight: 800; margin: 4px 0; }
+.company-agg .agg-sub { color: var(--muted); font-size: 12px; }

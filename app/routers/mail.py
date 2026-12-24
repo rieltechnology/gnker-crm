@@ -32,7 +32,7 @@ from app.models.product_asset import ProductAsset, ProductAssetType
 from app.rendering import templates
 from app.services.profile_rail import build_profile_rail
 from app.routers.common import page_ctx, paginate_list, paginate_query
-from app.services import gmail as gmail_api
+from app.services import attention, gmail as gmail_api
 from app.services import imap_client
 from app.services.auth import (
     current_user_from_request,
@@ -271,6 +271,16 @@ def _mail_console_ctx(
         warmup_ids=page_warmup_ids,
         lang_names=lang_names,
         snippets={m.id: _snippet(m) for m in messages},
+        attention_map={
+            m.id: attention.classify(
+                status="pending" if m.direction == MessageDirection.INCOMING else "done",
+                unread=0 if m.is_read else 1,
+                last_inbound_at=m.received_at or m.created_at,
+                last_inbound_text=f"{m.subject or ''} {(m.body_text or '')[:300]}",
+                snoozed_until=m.snoozed_until,
+            )
+            for m in messages
+        },
         thread_counts=thread_counts,
         tracking_enabled=mail_tracking.tracking_enabled(db),
         selected=selected,
@@ -1037,6 +1047,25 @@ def mark_read_page(
     if message is not None:
         account = db.get(MailAccount, message.account_id)
         mark_message_read(db, account, message, read == "1")
+    return RedirectResponse(url=f"/mail/{message_id}", status_code=303)
+
+
+@router.post("/mail/{message_id}/snooze")
+def snooze_page(
+    message_id: int,
+    option: str = Form("tomorrow"),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    message = db.get(Message, message_id)
+    if message is None:
+        return RedirectResponse(url="/mail", status_code=303)
+    try:
+        message.snoozed_until = attention.snooze_until(option)
+    except ValueError:
+        return JSONResponse({"detail": "稍后处理选项无效"}, status_code=400)
+    db.add(message)
+    db.commit()
     return RedirectResponse(url=f"/mail/{message_id}", status_code=303)
 
 

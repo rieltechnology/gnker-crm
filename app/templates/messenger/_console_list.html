@@ -41,6 +41,7 @@
           <span>{{ conversation_status_labels.get(c.status, c.status) }}</span>
           {% if c.company %}<span>· {{ c.company.name }}</span>{% elif not c.person %}<span>· 未关联</span>{% endif %}
           <span>· {{ (c.assigned_user.display_name or c.assigned_user.email) if c.assigned_user else '未指派' }}</span>
+          {% set att = c.attention %}{% include "_attention_badge.html" %}
           {% if c.waiting_label %}<span{% if c.waiting_overdue %} class="console-overdue"{% endif %}>· {{ c.waiting_label }}</span>{% endif %}
           {% if not c.window_open %}<span>· 窗口已关</span>{% endif %}
         </span>

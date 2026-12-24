@@ -119,6 +119,7 @@ class MessengerConversation(Base):
     person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"))
     last_inbound_at: Mapped[datetime | None] = mapped_column(DateTime)
     last_outbound_at: Mapped[datetime | None] = mapped_column(DateTime)
+    snoozed_until: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow

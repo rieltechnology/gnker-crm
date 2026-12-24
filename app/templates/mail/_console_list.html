@@ -64,7 +64,7 @@
         <span class="console-row-snippet mail-row-subject">{{ m.subject or "(无主题)" }}{% if thread_counts.get(m.thread_id, 0) > 1 %} <span class="badge" title="同主题往来">同主题 {{ thread_counts[m.thread_id] }} 封</span>{% endif %}</span>
         {% if snippets.get(m.id) %}<span class="console-row-snippet">{{ snippets[m.id] }}</span>{% endif %}
         <span class="console-row-meta">
-          {% if not m.is_read %}<span class="badge badge-unread">未读</span>{% endif %}
+          {% if not m.is_read %}<span class="badge badge-unread">未读</span>{% endif %}{% set att = attention_map.get(m.id) %}{% include "_attention_badge.html" %}
           {% if m.id in warmup_ids %}<span class="badge" title="预热邮件（e-warmup 池）">预热</span>{% endif %}
           {% if lang_names.get(m.id) %}<span class="badge badge-accent">{{ lang_names[m.id] }}</span>{% endif %}
           {% if account %}<span class="badge" title="邮箱账号">{{ account.email }}</span>{% endif %}
