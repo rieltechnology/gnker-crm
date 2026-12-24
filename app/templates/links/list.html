@@ -83,13 +83,11 @@
   <div class="link-grid">
   {% for p in platforms %}
   <article class="card cand-card">
-    <div class="cand-top">
-      <div class="cand-id">
-        <h3 class="cand-name">{{ p.name }}</h3>
-        {% if p.url %}<a class="cand-url" href="{{ p.url }}" target="_blank" rel="noopener">{{ p.url }}</a>{% else %}<span class="cand-loc">未填网址</span>{% endif %}
-      </div>
+    <div class="link-card-head">
+      <div class="link-card-site">站点：{{ p.site.value }}</div>
+      <h3 class="cand-name" title="{{ p.name }}">{{ p.name }}</h3>
+      {% if p.url %}<a class="cand-url" href="{{ p.url }}" target="_blank" rel="noopener" title="{{ p.url }}">{{ p.url }}</a>{% else %}<span class="cand-loc">未填网址</span>{% endif %}
       <div class="cand-scores">
-        <span class="cand-chip">站点：{{ p.site.value }}</span>
         <span class="cand-chip">价值：{{ p.value.value }}</span>
         {% if p.status.value == "已上线" %}<span class="badge badge-ok">{{ p.status.value }}</span>
         {% elif p.status.value == "已跳过" %}<span class="badge">{{ p.status.value }}</span>

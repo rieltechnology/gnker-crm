@@ -2950,5 +2950,14 @@ html[data-theme="dark"] .sidebar-foot a:hover { background: rgba(255,255,255,.06
 .link-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
 .link-grid .cand-card { margin: 0; display: flex; flex-direction: column; }
 .link-grid .cand-actions { margin-top: auto; padding-top: 10px; }
-.link-grid .cand-url { overflow-wrap: anywhere; }
+.link-card-head { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.link-card-site { color: var(--muted); font-size: 12px; font-weight: 600; }
+.link-grid .cand-scores { margin-top: 4px; }
+.link-grid .cand-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.link-grid .cand-url {
+  display: block; max-width: 100%;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  overflow-wrap: normal; word-break: normal;
+}
+.link-grid .cand-scores { justify-content: flex-start; flex-shrink: 1; }
 @media (max-width: 640px) { .link-grid { grid-template-columns: 1fr; } }

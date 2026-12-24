@@ -32,3 +32,11 @@ def test_links_grid(client):
     css = open("app/static/css/style.css", encoding="utf-8").read()
     assert ".link-grid { display: grid;" in css
     assert "grid-template-columns: 1fr" in css
+
+
+def test_links_card_url_horizontal_ellipsis():
+    css = open("app/static/css/style.css", encoding="utf-8").read()
+    assert ".link-card-head { display: flex; flex-direction: column;" in css
+    assert ".link-grid .cand-url {" in css
+    assert "white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" in css
+    assert "word-break: normal;" in css
