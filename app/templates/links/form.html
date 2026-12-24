@@ -39,6 +39,28 @@
           {% endfor %}
         </select>
       </div>
+      <div class="field">
+        <label>注册邮箱</label>
+        <input type="email" name="reg_email" placeholder="注册该平台用的邮箱" value="{{ platform.reg_email if platform else '' }}">
+      </div>
+      <div class="field">
+        <label>注册用户名</label>
+        <input type="text" name="reg_username" placeholder="平台用户名（如有）" value="{{ platform.reg_username if platform else '' }}">
+      </div>
+      <div class="field">
+        <label>密码状态</label>
+        <input type="text" readonly value="{{ platform.password_status if platform else '未存' }}（密码本体只存保险库）">
+      </div>
+      <div class="field">
+        <label>保险库引用标识</label>
+        <input type="text" name="vault_ref" placeholder="Secure Vault 条目名/引用" value="{{ platform.vault_ref if platform else '' }}">
+      </div>
+      <div class="field full">
+        <details>
+          <summary class="btn btn-sm">存密码到保险库（安全录入说明）</summary>
+          <p class="hint">密码不要填进工作台、不要发聊天。点 Muse 的安全录入（Secure Vault）把该平台账号密码存进去，再把条目名填到上面「保险库引用标识」，状态即显示已存保险库；之后 Muse 按引用取用，不必每次问。按站点分开存（csomall / gnker 不混用）。</p>
+        </details>
+      </div>
       <div class="field full">
         <label>备注</label>
         <textarea name="notes">{{ platform.notes if platform else '' }}</textarea>

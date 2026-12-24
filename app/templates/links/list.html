@@ -95,6 +95,10 @@
         {% else %}<span class="badge badge-accent">{{ p.status.value }}</span>{% endif %}
       </div>
     </div>
+    <div class="cand-scores">
+      <span class="cand-chip">账号：{{ p.reg_email or p.reg_username or '未填' }}</span>
+      <span class="badge {% if p.vault_ref %}badge-ok{% else %}badge-warn{% endif %}">密码{{ p.password_status }}</span>
+    </div>
     {% if p.notes %}
     <details class="cand-details">
       <summary>备注</summary>

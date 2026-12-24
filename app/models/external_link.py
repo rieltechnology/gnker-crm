@@ -67,6 +67,17 @@ class ExternalLinkPlatform(Base):
         Enum(LinkSite), default=LinkSite.CSOMALL, nullable=False
     )
     notes: Mapped[str] = mapped_column(Text, default="")
+    # Registration account for this platform. The password itself is
+    # NEVER stored here (no plaintext, no encrypted copy): it lives in
+    # the Secure Vault, and only the vault reference + status are kept
+    # so Muse knows where to fetch it without asking each time.
+    reg_email: Mapped[str] = mapped_column(String(255), default="")
+    reg_username: Mapped[str] = mapped_column(String(255), default="")
+    vault_ref: Mapped[str] = mapped_column(String(255), default="")
+
+    @property
+    def password_status(self) -> str:
+        return "已存保险库" if self.vault_ref else "未存"
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow

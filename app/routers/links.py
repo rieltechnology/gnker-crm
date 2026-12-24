@@ -36,6 +36,10 @@ def _serialize(p: ExternalLinkPlatform) -> dict:
         "value": p.value.value,
         "site": p.site.value,
         "notes": p.notes,
+        "reg_email": p.reg_email,
+        "reg_username": p.reg_username,
+        "vault_ref": p.vault_ref,
+        "password_status": p.password_status,
         "created_at": p.created_at.isoformat() if p.created_at else None,
     }
 
@@ -150,6 +154,9 @@ def create_page(
     value: str = Form(LinkValue.MEDIUM.value),
     site: str = Form(LinkSite.CSOMALL.value),
     notes: str = Form(""),
+    reg_email: str = Form(""),
+    reg_username: str = Form(""),
+    vault_ref: str = Form(""),
     db: Session = Depends(get_db),
 ):
     try:
@@ -167,6 +174,9 @@ def create_page(
         value=value_value,
         site=_parse_site(site),
         notes=notes.strip(),
+        reg_email=reg_email.strip(),
+        reg_username=reg_username.strip(),
+        vault_ref=vault_ref.strip(),
     )
     db.add(platform)
     db.commit()
@@ -197,6 +207,9 @@ def update_page(
     value: str = Form(...),
     site: str = Form(...),
     notes: str = Form(""),
+    reg_email: str = Form(""),
+    reg_username: str = Form(""),
+    vault_ref: str = Form(""),
     db: Session = Depends(get_db),
 ):
     platform = db.get(ExternalLinkPlatform, platform_id)
@@ -214,6 +227,9 @@ def update_page(
     platform.name = name.strip()
     platform.url = _clean_url_or_400(url)
     platform.notes = notes.strip()
+    platform.reg_email = reg_email.strip()
+    platform.reg_username = reg_username.strip()
+    platform.vault_ref = vault_ref.strip()
     db.commit()
     return RedirectResponse(url="/links", status_code=303)
 
@@ -274,6 +290,9 @@ def api_create(payload: dict, db: Session = Depends(get_db)):
         value=value_value,
         site=_parse_site(payload.get("site")),
         notes=(payload.get("notes") or "").strip(),
+        reg_email=(payload.get("reg_email") or "").strip(),
+        reg_username=(payload.get("reg_username") or "").strip(),
+        vault_ref=(payload.get("vault_ref") or "").strip(),
     )
     db.add(platform)
     db.commit()
@@ -307,6 +326,9 @@ def api_update(platform_id: int, payload: dict, db: Session = Depends(get_db)):
             pass
     if "notes" in payload:
         platform.notes = (payload["notes"] or "").strip()
+    for key in ("reg_email", "reg_username", "vault_ref"):
+        if key in payload:
+            setattr(platform, key, (payload[key] or "").strip())
     db.commit()
     return _serialize(platform)
 
