@@ -3,31 +3,50 @@
 {% block page_title %}今日行动中心{% endblock %}
 {% block content %}
 {% if msg %}<section class="card"><p>{{ msg }}</p></section>{% endif %}
-<section class="kpi-row">
-  <div class="card kpi"><div class="kpi-label">逾期任务</div><div class="kpi-value">{{ overview.overdue_tasks|length }}</div></div>
-  <div class="card kpi"><div class="kpi-label">今日到期任务</div><div class="kpi-value">{{ overview.due_today_tasks|length }}</div></div>
-  <div class="card kpi"><div class="kpi-label">停滞商机</div><div class="kpi-value">{{ overview.rotting|length }}</div><div class="kpi-sub">按阶段阈值判定</div></div>
-  <div class="card kpi"><div class="kpi-label">7 天内到期报价</div><div class="kpi-value">{{ overview.expiring_quotes|length }}</div></div>
-  <div class="card kpi"><div class="kpi-label">样品待问反馈</div><div class="kpi-value">{{ overview.sample_followups|length }}</div></div>
+<section class="today-hello">
+  <h1>{% if current_user and current_user.display_name %}你好，{{ current_user.display_name }}{% else %}你好{% endif %}</h1>
+  <p>以下是今天的客户与商机概览，先处理红色待办。</p>
 </section>
-<section class="follow-grid" aria-label="今日跟进区">
+<section class="today-kpis">
+  <div class="card today-kpi"><div class="today-kicon teal">✓</div><div><div class="kpi-label">逾期任务</div><div class="kpi-value">{{ overview.overdue_tasks|length }}</div><div class="kpi-sub">先清这批</div></div></div>
+  <div class="card today-kpi"><div class="today-kicon navy">◷</div><div><div class="kpi-label">今日到期任务</div><div class="kpi-value">{{ overview.due_today_tasks|length }}</div><div class="kpi-sub">今天截止</div></div></div>
+  <div class="card today-kpi"><div class="today-kicon teal">▤</div><div><div class="kpi-label">待审核报价申请</div><div class="kpi-value">{{ quote_requests_pending }}</div><div class="kpi-sub"><a href="/quote-requests">审核队列 →</a></div></div></div>
+  <div class="card today-kpi"><div class="today-kicon navy">✉</div><div><div class="kpi-label">WhatsApp 待回复</div><div class="kpi-value">{{ whatsapp.conversations.pending }}</div><div class="kpi-sub">未读 {{ whatsapp.conversations.unread_total }}</div></div></div>
+</section>
+<section class="today-grid3">
   <div class="card">
-    <div class="card-head"><h2>逾期 + 今日任务</h2><a href="/tasks">全部任务 →</a></div>
+    <div class="card-head"><h2>新增商机趋势</h2><span class="card-hint">近 6 个月 · 真实计数</span></div>
+    <svg viewBox="0 0 560 220" class="today-chart" role="img" aria-label="新增商机趋势">
+      <line x1="40" y1="40" x2="540" y2="40" stroke="#e6ebf2"/><line x1="40" y1="110" x2="540" y2="110" stroke="#e6ebf2"/><line x1="40" y1="180" x2="540" y2="180" stroke="#e6ebf2"/>
+      <polyline points="{{ insight.trend_points }}" fill="none" stroke="#0f766e" stroke-width="3"/>
+      {% for t in insight.trend %}<circle cx="{{ t.x }}" cy="{{ t.y }}" r="4" fill="#fff" stroke="#0f766e" stroke-width="2"/><text x="{{ t.x }}" y="205" text-anchor="middle" font-size="11" fill="#8a94a6">{{ t.label }}</text><text x="{{ t.x }}" y="{{ t.y - 10 }}" text-anchor="middle" font-size="11" fill="#475569">{{ t.count }}</text>{% endfor %}
+    </svg>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>商机来源结构</h2><span class="card-hint">全部商机</span></div>
+    <div class="today-donut" style="background: conic-gradient({{ insight.donut_gradient }})"><div class="today-donut-hole"><span>商机总数</span><b>{{ insight.total_opportunities }}</b></div></div>
+    {% for s in insight.source_mix %}<div class="today-leg"><i style="background:{{ s.color }}"></i>{{ s.label }}<b>{{ s.count }} · {{ s.share }}</b></div>{% endfor %}
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>待办与协作</h2><a href="/tasks">全部任务 →</a></div>
     {% for t in overview.overdue_tasks + overview.due_today_tasks %}
     <div class="follow-item">
-      <form method="post" action="/today/tasks/{{ t.id }}/complete">
-        <button class="task-check" type="submit" title="一键完成" aria-label="完成任务">✓</button>
-      </form>
+      <form method="post" action="/today/tasks/{{ t.id }}/complete"><button class="task-check" type="submit" title="一键完成" aria-label="完成任务">✓</button></form>
       <div class="task-main">
         <div class="task-title"><a href="/tasks/{{ t.id }}/edit">{{ t.title }}</a></div>
         <div class="task-meta"><span class="due-badge {% if t in overview.overdue_tasks %}overdue{% else %}today{% endif %}">{{ t.due_date }}</span></div>
       </div>
-      <form method="post" action="/tasks/{{ t.id }}/postpone">
-        <input type="hidden" name="days" value="1">
-        <button class="btn btn-sm" type="submit">延期1天</button>
-      </form>
+      <form method="post" action="/tasks/{{ t.id }}/postpone"><input type="hidden" name="days" value="1"><button class="btn btn-sm" type="submit">延期1天</button></form>
     </div>
     {% else %}<p class="empty">没有逾期或今日到期任务，节奏很好。</p>{% endfor %}
+  </div>
+</section>
+<section class="today-grid2">
+  <div class="card">
+    <div class="card-head"><h2>商机漏斗</h2><span class="card-hint">商机总数 {{ insight.total_opportunities }} · 丢单 {{ insight.lost }}</span></div>
+    <div class="today-funnel">
+      {% for step in insight.funnel %}<div class="today-bar b{{ loop.index }}" style="height:{{ step.height_pct }}%">{{ step.label }}<br>{{ step.count }}<br><small>转化 {{ step.conversion }}</small></div>{% endfor %}
+    </div>
   </div>
   <div class="card">
     <div class="card-head"><h2>停滞商机</h2><a href="/opportunities/board">商机看板 →</a></div>
@@ -38,17 +57,12 @@
     </tbody></table>
   </div>
 </section>
-<section class="card">
-  <div class="card-head"><h2>报价审核</h2><a href="/quote-requests">审核队列 →</a></div>
-  <section class="kpi-row">
-    <div class="card kpi"><div class="kpi-label">待审核报价申请</div><div class="kpi-value">{{ quote_requests_pending }}</div><div class="kpi-sub">批准后按价格表自动报价；无价格档位只发准备中邮件</div></div>
-  </section>
-</section>
-<section class="card">
-  <div class="card-head"><h2>网站聊天</h2><a href="/web-chat?status=pending">待回复队列 →</a></div>
-  <section class="kpi-row">
-    <div class="card kpi"><div class="kpi-label">高意向待回复</div><div class="kpi-value">{{ webchat_high_intent_pending }}</div><div class="kpi-sub">留了邮箱且问了 MOQ/价格/数量的访客</div></div>
-  </section>
+<section class="kpi-row">
+  <div class="card kpi"><div class="kpi-label">停滞商机</div><div class="kpi-value">{{ overview.rotting|length }}</div><div class="kpi-sub">按阶段阈值判定</div></div>
+  <div class="card kpi"><div class="kpi-label">7 天内到期报价</div><div class="kpi-value">{{ overview.expiring_quotes|length }}</div></div>
+  <div class="card kpi"><div class="kpi-label">样品待问反馈</div><div class="kpi-value">{{ overview.sample_followups|length }}</div></div>
+  <div class="card kpi"><div class="kpi-label">高意向待回复</div><div class="kpi-value">{{ webchat_high_intent_pending }}</div><div class="kpi-sub"><a href="/web-chat?status=pending">网站聊天待回复队列 →</a> · 留了邮箱且问了 MOQ/价格/数量的访客</div></div>
+  <div class="card kpi"><div class="kpi-label">报价审核</div><div class="kpi-value">{{ quote_requests_pending }}</div><div class="kpi-sub">批准后按价格表自动报价；无价格档位只发准备中邮件</div></div>
 </section>
 <section class="card">
   <div class="card-head"><h2>WhatsApp</h2><a href="/whatsapp">会话列表 →</a></div>
@@ -64,9 +78,6 @@
 <section class="card">
   <div class="card-head"><h2>经营洞察</h2><span class="card-hint">商机总数 {{ insight.total_opportunities }} · 丢单 {{ insight.lost }}</span></div>
   <section class="kpi-row">
-    {% for step in insight.funnel %}
-    <div class="card kpi"><div class="kpi-label">{{ step.label }}</div><div class="kpi-value">{{ step.count }}</div><div class="kpi-sub">转化 {{ step.conversion }}</div></div>
-    {% endfor %}
     <div class="card kpi"><div class="kpi-label">首次响应中位（7 天）</div><div class="kpi-value">{{ insight.response_median_label }}</div><div class="kpi-sub">样本 {{ insight.response_sample_count }}</div></div>
     <div class="card kpi"><div class="kpi-label">停滞商机 &gt;14 天</div><div class="kpi-value">{{ insight.stale_count }}</div></div>
   </section>
@@ -104,7 +115,6 @@
     {% if overview.tag_cloud %}<p class="card-hint">标签：{% for tag, n in overview.tag_cloud %}<a href="/workbench/scores?tag={{ tag }}">{{ tag }}({{ n }})</a> {% endfor %}</p>{% endif %}
   </div>
 </section>
-
 <section class="card">
   <div class="card-head"><h2>询盘 SLA 与高意向</h2><span class="card-hint">询盘超 4 小时未推进提醒负责人，超 24 小时升级主管</span></div>
   {% if funnel_today.sla %}
