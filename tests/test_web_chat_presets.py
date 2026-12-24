@@ -723,3 +723,32 @@ def test_mobile_install_page(client):
     resp = client.get("/web-chat/install", follow_redirects=False)
     assert resp.status_code in (302, 303, 307)
     assert "/login" in resp.headers.get("location", "")
+
+
+def test_presence_online_offline_setting(client):
+    """Owner 2026-12-24: 网站聊天没有在线/不在线设置了. Presence switch
+    in console list + presets page, visitor API + widget reflect it."""
+    resp = client.get("/web-chat")
+    assert resp.status_code == 200
+    assert "在线中 · 切离线" in resp.text
+    assert 'action="/web-chat/presence"' in resp.text
+    # Toggle offline.
+    resp = client.post("/web-chat/presence", data={"online": "0"},
+                       follow_redirects=False)
+    assert resp.status_code == 303
+    resp = client.get("/web-chat")
+    assert "离线中 · 切在线" in resp.text
+    # Visitor API carries presence + offline message.
+    resp = client.get("/api/web-chat/presets",
+                      headers={"origin": "https://www.gnker.com"})
+    assert resp.status_code == 200
+    assert resp.json()["presence"]["online"] is False
+    assert "offline" in resp.json()["presence"]["offline_message"].lower()
+    # Presets page shows the setting.
+    resp = client.get("/web-chat/presets")
+    assert "客服在线状态" in resp.text and "离线留言提示" in resp.text
+    # Widget renders presence.
+    from pathlib import Path
+    js = (Path(__file__).resolve().parent.parent
+          / "app" / "static" / "js" / "web-chat-widget.js").read_text()
+    assert "gc-presence" in js and "offline_message" in js

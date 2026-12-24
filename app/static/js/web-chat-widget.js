@@ -131,7 +131,7 @@
   panel.id = 'gnker-chat-panel';
   panel.innerHTML =
     '<div class="gc-head"><b>GNKER</b>' +
-    '<span>Presentation remotes &amp; all-in-one PCs · OEM/ODM</span></div>' +
+    '<span id="gc-presence">Presentation remotes &amp; all-in-one PCs · OEM/ODM</span></div>' +
     '<div class="gc-msgs" id="gc-msgs"></div>' +
     '<div class="gc-email" id="gc-email">' +
     '<p>Leave your email and we will follow up within 1 business day.</p>' +
@@ -200,8 +200,12 @@
     if (msgsEl.children.length) return;
     var div = document.createElement('div');
     div.className = 'gc-msg gc-ai';
-    div.textContent = (presets && presets.welcome) ||
-      'Hi, welcome to GNKER. How can we help you today?';
+    var offline = presets && presets.presence && !presets.presence.online;
+    div.textContent = offline
+      ? (presets.presence.offline_message ||
+         'We are offline right now. Leave your message and email.')
+      : ((presets && presets.welcome) ||
+         'Hi, welcome to GNKER. How can we help you today?');
     msgsEl.appendChild(div);
   }
 
@@ -263,6 +267,7 @@
 
   function scheduleProactive() {
     if (!presets || !presets.proactive || !presets.proactive.enabled) return;
+    if (presets.presence && !presets.presence.online) return;
     if (open || proactiveSeen()) return;
     var delay = Math.max(5, presets.proactive.delay_seconds || 30) * 1000;
     window.setTimeout(function () {
@@ -278,6 +283,12 @@
     return api('/api/web-chat/presets')
       .then(function (data) {
         presets = data;
+        var head = panel.querySelector('#gc-presence');
+        if (head && presets.presence) {
+          head.textContent = presets.presence.online
+            ? '● Online · Presentation remotes & all-in-one PCs'
+            : '○ Offline · Leave a message, we reply within 1 business day';
+        }
         renderFaqs();
         scheduleProactive();
       })

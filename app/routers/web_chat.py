@@ -492,6 +492,10 @@ async def presets_save(
         db,
         {
             "welcome": form.get("welcome") or "",
+            "presence": {
+                "online": form.get("presence_online") == "1",
+                "offline_message": form.get("offline_message") or "",
+            },
             "human": {"message": form.get("human_message") or ""},
             "proactive": {
                 "enabled": form.get("proactive_enabled") == "1",
@@ -504,6 +508,21 @@ async def presets_save(
         },
     )
     return RedirectResponse(url="/web-chat/presets?saved=1", status_code=303)
+
+
+@router.post("/web-chat/presence")
+def presence_toggle(
+    request: Request,
+    online: str = Form(""),
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    """Quick 在线/离线 switch from the console list; visitor widget
+    reads it via /api/web-chat/presets."""
+    doc = presets.get_presets(db)
+    doc["presence"]["online"] = online == "1"
+    presets.save_presets(db, doc)
+    return RedirectResponse(url="/web-chat", status_code=303)
 
 
 WAITING_ALERT_HOURS = 4
@@ -610,6 +629,7 @@ def _list_context(request, db, user):
         counts=counts,
         mgmt_labels=MGMT_LABELS,
         waiting_alert_hours=WAITING_ALERT_HOURS,
+        presence=presets.get_presets(db)["presence"],
     )
 
 

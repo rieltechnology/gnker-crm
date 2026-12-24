@@ -239,3 +239,18 @@ def test_mobile_mail_reply_big_input_collapsed_attach(client):
     ).read_text(encoding="utf-8")
     assert ".mail-inline-reply textarea {\n    height: auto; min-height: 132px" in css
     assert ".console-chat.mail-editing" in css
+
+
+def test_mail_accounts_button_visible_in_list_links(client):
+    """Owner 2026-12-24: 邮箱设置 entry not found — it sat after the long
+    tracking toggle in the nowrap/scrollable links row, off-screen on a
+    laptop. It must be third, right after 写邮件/立即同步."""
+    db = SessionLocal()
+    _seed(db)
+    db.close()
+    resp = client.get("/mail")
+    assert resp.status_code == 200
+    links = resp.text.split('class="console-list-links"')[1].split("</div>")[0]
+    assert links.index("写邮件") < links.index("立即同步") < links.index("邮箱设置")
+    assert 'href="/mail/accounts">邮箱设置</a>' in links
+    assert links.index("邮箱设置") < links.index("邮件打开追踪")

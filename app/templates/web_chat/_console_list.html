@@ -13,6 +13,10 @@
     <a class="console-tab{% if mine_filter %} active{% endif %}" href="/web-chat?{{ q_q }}mine=1">只看我的 ({{ counts.mine }})</a>
   </div>
   <div class="console-list-links">
+    <form method="post" action="/web-chat/presence" style="display:inline">
+      <input type="hidden" name="online" value="{{ '0' if presence.online else '1' }}">
+      <button class="btn btn-sm" type="submit" title="访客端显示的客服在线状态，点击切换">{{ '🟢 在线中 · 切离线' if presence.online else '⚪ 离线中 · 切在线' }}</button>
+    </form>
     <a class="btn btn-sm" href="/web-chat/presets">自动回复预设</a>
     <a class="btn btn-sm" href="/web-chat/install">手机安装</a>
   </div>

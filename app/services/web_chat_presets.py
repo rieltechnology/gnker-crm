@@ -41,6 +41,13 @@ DEFAULT_PRESETS = {
             "at +86 188 2376 3418 or by email at sales@gnker.com."
         ),
     },
+    "presence": {
+        "online": True,
+        "offline_message": (
+            "We are offline right now. Leave your message and email, "
+            "and we will reply within 1 business day."
+        ),
+    },
     "proactive": {
         "enabled": True,
         "delay_seconds": 30,
@@ -299,6 +306,17 @@ def sanitize(raw) -> dict:
         ),
     }
 
+    presence_raw = raw.get("presence")
+    presence_raw = presence_raw if isinstance(presence_raw, dict) else {}
+    presence = {
+        "online": bool(presence_raw.get("online", True)),
+        "offline_message": (
+            str(presence_raw.get("offline_message") or "").strip()
+            [:MAX_HUMAN_CHARS]
+            or DEFAULT_PRESETS["presence"]["offline_message"]
+        ),
+    }
+
     human_raw = raw.get("human")
     human_raw = human_raw if isinstance(human_raw, dict) else {}
     human = {
@@ -393,6 +411,7 @@ def sanitize(raw) -> dict:
 
     return {
         "welcome": welcome,
+        "presence": presence,
         "human": human,
         "proactive": proactive,
         "faqs": faqs,
@@ -425,6 +444,7 @@ def public_presets(db: Session | None) -> dict:
     presets = get_presets(db)
     return {
         "welcome": presets["welcome"],
+        "presence": presets["presence"],
         "human": presets["human"],
         "proactive": presets["proactive"],
         "faqs": [

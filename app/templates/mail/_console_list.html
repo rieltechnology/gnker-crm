@@ -31,10 +31,10 @@
       <button class="btn btn-sm" type="submit">立即同步</button>
     </form>
     {% endif %}
+    <a class="btn btn-sm" href="/mail/accounts">邮箱设置</a>
     <form method="post" action="/mail/tracking-toggle" style="display:inline">
       <button class="btn btn-sm" type="submit" title="打开记录（含客户端自动预取可能）">邮件打开追踪：{{ "开" if tracking_enabled else "关" }}</button>
     </form>
-    <a class="btn btn-sm" href="/mail/accounts">邮箱设置</a>
     {% if warmup_total %}
     {% if hide_warmup %}
     <a class="btn btn-sm" href="/mail?{{ acct_q }}{{ q_q }}folder={{ folder }}">显示预热邮件 ({{ warmup_total }})</a>
