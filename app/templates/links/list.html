@@ -80,6 +80,7 @@
     <span class="cand-list-count">共 {{ platforms | length }} 家</span>
   </div>
   {% if platforms %}
+  <div class="link-grid">
   {% for p in platforms %}
   <article class="card cand-card">
     <div class="cand-top">
@@ -109,6 +110,7 @@
     </div>
   </article>
   {% endfor %}
+  </div>
   {% else %}
   <p class="empty">还没有外链平台。点右上角“新建平台”开始登记目录和外链渠道。</p>
   {% endif %}
