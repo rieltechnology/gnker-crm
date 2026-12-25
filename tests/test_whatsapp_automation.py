@@ -110,6 +110,9 @@ def _enable(db, **overrides):
         "ai_daily_cap": 5,
         "handoff_keywords": whatsapp_automation.DEFAULT_HANDOFF_KEYWORDS,
         "kb_text": "",
+        # Burst-merge is covered in test_zapflow_borrow; these
+        # tests assert the immediate-reply path.
+        "burst_wait_seconds": 0,
     }
     values.update(overrides)
     whatsapp_automation.save_automation_settings(db, **values)

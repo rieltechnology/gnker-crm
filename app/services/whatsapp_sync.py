@@ -700,6 +700,20 @@ def _ingest_message(db: Session, account: WhatsappAccount, value: dict, msg: dic
     # conversation as pending. Duplicates return earlier and never
     # reopen — a redelivered old message is not a new customer ask.
     touch_conversation_inbound(db, account.id, wa_id, received_at)
+    from app.services.attribution import parse_utm, stamp
+
+    _utm = parse_utm(body)
+    if _utm:
+        _conv = get_or_create_conversation(db, account.id, wa_id)
+        _changed = stamp(_conv, _utm)
+        if person_id:
+            _person = db.get(Person, person_id)
+            if _person is not None and stamp(_person, _utm):
+                db.add(_person)
+                _changed = True
+        if _changed:
+            db.add(_conv)
+            db.commit()
     if media_id:
         download_media_for_message(db, row, account)
     # Batch 3 automation (default OFF): welcome / keyword / AI /

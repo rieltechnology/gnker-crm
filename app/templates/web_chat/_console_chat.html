@@ -48,12 +48,13 @@
   <form method="post" action="/web-chat/{{ conv.id }}/reply">
     <div class="field">
       <label>回复{% if visitor_offline and conv.visitor_email %}（访客离线，回复同时邮件同步）{% endif %}</label>
-      <textarea name="body" id="msg-body" rows="2" maxlength="2000" style="width:100%" placeholder="回复访客…可写中文自动翻译（打 / 选模板）">{{ draft or '' }}</textarea>
+      <textarea name="body" id="msg-body" rows="2" maxlength="2000" style="width:100%" data-draft="webchat:{{ conv.id }}" placeholder="回复访客…可写中文自动翻译（打 / 选模板，草稿按会话自动保存）">{{ draft or '' }}</textarea>
     </div>
     <p class="composer-actions">
       <label style="font-weight:400"><input type="checkbox" name="auto_translate" value="1" checked> 自动翻译</label>
       {% if agnes_enabled %}<button class="btn" type="button" id="ai-reply-btn">AI 起草回复</button>
       {% else %}<button class="btn" type="button" disabled title="未配置 AI Key">AI 起草回复</button> <span class="text-muted">AI 未配置</span>{% endif %}
+      <button class="btn" type="button" data-followup-draft="web_chat" title="把跟进文案填进输入框，人工确认后再发送">跟进草稿</button>
       <button class="btn btn-primary" type="submit">发送回复</button>
       <button class="btn btn-danger btn-sm" type="submit" form="webchat-close-form">关闭会话</button>
     </p>

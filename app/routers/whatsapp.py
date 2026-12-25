@@ -454,13 +454,23 @@ def save_automation_settings_endpoint(
     ai_daily_cap: str = Form("5"),
     handoff_keywords: str = Form(""),
     kb_text: str = Form(""),
+    burst_wait_seconds: str = Form("8"),
+    human_pause_hours: str = Form("12"),
+    offhours_enabled: str = Form(""),
+    offhours_text: str = Form(""),
+    work_start_hour: str = Form("9"),
+    work_end_hour: str = Form("18"),
+    offhours_interval_minutes: str = Form("60"),
     db: Session = Depends(get_db),
     user=Depends(get_admin_user),
 ):
-    try:
-        cap = int(ai_daily_cap or whatsapp_automation.DEFAULT_AI_DAILY_CAP)
-    except ValueError:
-        cap = whatsapp_automation.DEFAULT_AI_DAILY_CAP
+    def _int(value, default):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return default
+
+    cap = _int(ai_daily_cap, whatsapp_automation.DEFAULT_AI_DAILY_CAP)
     whatsapp_automation.save_automation_settings(
         db,
         enabled=enabled in ("on", "true", "1", "yes"),
@@ -470,6 +480,26 @@ def save_automation_settings_endpoint(
         ai_daily_cap=cap,
         handoff_keywords=handoff_keywords,
         kb_text=kb_text,
+        burst_wait_seconds=_int(
+            burst_wait_seconds,
+            whatsapp_automation.DEFAULT_BURST_WAIT_SECONDS,
+        ),
+        human_pause_hours=_int(
+            human_pause_hours,
+            whatsapp_automation.DEFAULT_HUMAN_PAUSE_HOURS,
+        ),
+        offhours_enabled=offhours_enabled in ("on", "true", "1", "yes"),
+        offhours_text=offhours_text,
+        work_start_hour=_int(
+            work_start_hour, whatsapp_automation.DEFAULT_WORK_START_HOUR
+        ),
+        work_end_hour=_int(
+            work_end_hour, whatsapp_automation.DEFAULT_WORK_END_HOUR
+        ),
+        offhours_interval_minutes=_int(
+            offhours_interval_minutes,
+            whatsapp_automation.DEFAULT_OFFHOURS_INTERVAL_MINUTES,
+        ),
     )
     return RedirectResponse(url="/whatsapp/automation?saved=1", status_code=303)
 
@@ -1234,6 +1264,7 @@ def send_message(
     db.commit()
     # Successful reply: pending -> following on the management row.
     touch_conversation_outbound(db, account.id, wa_id)
+    whatsapp_automation.pause_ai_for_human(db, account.id, wa_id)
     return RedirectResponse(url=url, status_code=303)
 
 
@@ -1469,6 +1500,70 @@ def retry_media(
 
 
 # ---- Accounts (settings) ----
+
+@router.get("/whatsapp/qr-channel")
+def qr_channel_page(
+    request: Request,
+    saved: str = "",
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """扫码通道入口（非官方协议，默认关，未真连）: risk warning +
+    blacklist guardrails only; protocol wired up at trial time."""
+    from app.services import whatsapp_qr
+
+    return templates.TemplateResponse(
+        request,
+        "whatsapp/qr_channel.html",
+        page_ctx(
+            request, "whatsapp",
+            qr=whatsapp_qr.get_qr_channel_settings(db),
+            ok="扫码通道入口已启用（协议未接入，不会登录或发送）。" if saved == "1" else "",
+            error="",
+        ),
+    )
+
+
+@router.post("/whatsapp/qr-channel/enable")
+def qr_channel_enable(
+    request: Request,
+    phone: str = Form(""),
+    risk_confirmed: str = Form(""),
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    from app.services import whatsapp_qr
+
+    error = whatsapp_qr.enable_qr_channel(
+        db,
+        phone=phone,
+        risk_confirmed=risk_confirmed in ("on", "true", "1", "yes"),
+    )
+    if error:
+        return templates.TemplateResponse(
+            request,
+            "whatsapp/qr_channel.html",
+            page_ctx(
+                request, "whatsapp",
+                qr=whatsapp_qr.get_qr_channel_settings(db),
+                ok="",
+                error=error,
+            ),
+            status_code=400,
+        )
+    return RedirectResponse(url="/whatsapp/qr-channel?saved=1", status_code=303)
+
+
+@router.post("/whatsapp/qr-channel/disable")
+def qr_channel_disable(
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    from app.services import whatsapp_qr
+
+    whatsapp_qr.disable_qr_channel(db)
+    return RedirectResponse(url="/whatsapp/qr-channel", status_code=303)
+
 
 @router.get("/whatsapp/accounts")
 def accounts_page(

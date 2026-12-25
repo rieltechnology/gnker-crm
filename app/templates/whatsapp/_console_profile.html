@@ -11,6 +11,14 @@
   <dl class="console-kv">
     <dt>窗口</dt>
     <dd>{% if window_open %}<span class="badge badge-ok">开启至 {{ window_until | shanghai('%m-%d %H:%M') }}</span>{% else %}<span class="badge">已关闭，只能发模板</span>{% endif %}</dd>
+    {% if conversation.utm_source or conversation.utm_medium or conversation.utm_campaign %}
+    <dt>来源归因</dt>
+    <dd>{{ [conversation.utm_source, conversation.utm_medium, conversation.utm_campaign] | select | join(' / ') }}</dd>
+    {% endif %}
+    {% if conversation.ai_paused_until %}
+    <dt>AI 自动回复</dt>
+    <dd><span class="badge badge-warn">人工回复后暂停至 {{ conversation.ai_paused_until | shanghai('%m-%d %H:%M') }}</span></dd>
+    {% endif %}
     <dt>今日自动发送</dt>
     <dd>{{ auto_today }} 条（<a href="/whatsapp/automation">自动化设置</a>）</dd>
   </dl>

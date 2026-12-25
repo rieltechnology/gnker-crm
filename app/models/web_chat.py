@@ -104,6 +104,10 @@ class WebChatConversation(Base):
     offline_email_date: Mapped[str] = mapped_column(String(10), default="")
     last_visitor_at: Mapped[datetime | None] = mapped_column(DateTime)
     snoozed_until: Mapped[datetime | None] = mapped_column(DateTime)
+    # First-touch UTM attribution from the landing page URL.
+    utm_source: Mapped[str] = mapped_column(String(120), default="")
+    utm_medium: Mapped[str] = mapped_column(String(120), default="")
+    utm_campaign: Mapped[str] = mapped_column(String(120), default="")
     summary_sent_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow

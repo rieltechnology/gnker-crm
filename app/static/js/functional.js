@@ -242,6 +242,42 @@
     });
   });
 
+  /* ---------- follow-up draft (zapflow borrow) ----------
+     One click fills the composer with a follow-up template;
+     a human reviews/edits and presses send — never auto-sent. */
+  $$("[data-followup-draft]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var form = btn.closest("form");
+      var box = form ? form.querySelector("textarea") : null;
+      if (!box) return;
+      if (box.value.trim() && !window.confirm("输入框已有内容，用跟进草稿覆盖？")) return;
+      btn.disabled = true;
+      fetch("/api/reply-templates?channel=" + btn.dataset.followupDraft)
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          var items = d.items || [];
+          var pick = items.filter(function (t) {
+            return /跟进|唤醒|follow/i.test((t.category || "") + t.name);
+          })[0] || items[0];
+          if (!pick) {
+            if (window.showToast) showToast("还没有跟进模板，去「快捷回复模板库」新建");
+            return;
+          }
+          var title = (($(".console-chat-title strong") || {}).textContent || "").trim();
+          box.value = pick.body.replace(/\{name\}/g, title).replace(/\{company\}/g, title);
+          box.dispatchEvent(new Event("input", {bubbles: true}));
+          box.focus();
+          var m = /\{[^{}]+\}/.exec(box.value);
+          if (m) box.setSelectionRange(m.index, m.index + m[0].length);
+          if (window.showToast) showToast("跟进草稿已填入，确认后再发送");
+        })
+        .catch(function () {
+          if (window.showToast) showToast("模板加载失败，请重试");
+        })
+        .then(function () { btn.disabled = false; });
+    });
+  });
+
   /* ---------- reply templates: / search + drawer (4 channels) ----------
      Type / in any reply box -> grouped template search popup
      (filter, arrow keys, Enter inserts). Template button / + menu

@@ -227,6 +227,13 @@ class WhatsappConversation(Base):
     last_outbound_at: Mapped[datetime | None] = mapped_column(DateTime)
     # Snooze （稍后处理）: future = greyed in lists, expires back to pending.
     snoozed_until: Mapped[datetime | None] = mapped_column(DateTime)
+    # AI pause after a human replies (zapflow borrow): automation
+    # stays silent until this moment so AI never talks over staff.
+    ai_paused_until: Mapped[datetime | None] = mapped_column(DateTime)
+    # First-touch UTM attribution parsed from a wa.me prefill.
+    utm_source: Mapped[str] = mapped_column(String(120), default="")
+    utm_medium: Mapped[str] = mapped_column(String(120), default="")
+    utm_campaign: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow

@@ -15,7 +15,9 @@
       <tr><td>自动化总开关</td><td>{% if auto_settings.enabled %}<span class="badge badge-warn">已开启</span>{% else %}<span class="badge badge-ok">关闭（默认）</span>{% endif %}</td></tr>
       <tr><td>欢迎语</td><td>{% if auto_settings.welcome_enabled %}开启{% else %}关闭{% endif %}（客户第一次发消息时发）</td></tr>
       <tr><td>AI 自动回复</td><td>{% if auto_settings.ai_enabled %}开启{% else %}关闭{% endif %}（每会话每日上限 {{ auto_settings.ai_daily_cap }} 条）</td></tr>
-      <tr><td>今日自动回复</td><td>欢迎语 {{ today_counts.welcome }} · 关键词 {{ today_counts.keyword }} · AI {{ today_counts.ai }} · 转人工 {{ today_counts.handoff }}</td></tr>
+      <tr><td>今日自动回复</td><td>欢迎语 {{ today_counts.welcome }} · 关键词 {{ today_counts.keyword }} · AI {{ today_counts.ai }} · 非工作时间 {{ today_counts.offhours }} · 转人工 {{ today_counts.handoff }}</td></tr>
+      <tr><td>连发合并 / 人工暂停</td><td>客户连发等 {{ auto_settings.burst_wait_seconds }} 秒合并回复；人工回复后 AI 暂停 {{ auto_settings.human_pause_hours }} 小时</td></tr>
+      <tr><td>非工作时间回复</td><td>{% if auto_settings.offhours_enabled %}开启{% else %}关闭{% endif %}（工作时间 {{ auto_settings.work_start_hour }}:00–{{ auto_settings.work_end_hour }}:00 上海时间，每位客户最多每 {{ auto_settings.offhours_interval_minutes }} 分钟一次）</td></tr>
     </tbody>
   </table>
   {% if current_user and current_user.is_admin %}
@@ -37,6 +39,37 @@
       <textarea name="welcome_text" rows="3" style="width:100%">{{ auto_settings.welcome_text }}</textarea>
     </div>
     <p><label><input type="checkbox" name="ai_enabled" value="on" {% if auto_settings.ai_enabled %}checked{% endif %}> 开启 AI 自动回复（只按知识库回答，用客户的语言）</label></p>
+    <div class="form-grid">
+      <div class="field">
+        <label>连发合并等待（秒，0=立即回复）</label>
+        <input type="number" name="burst_wait_seconds" min="0" max="120" step="1" value="{{ auto_settings.burst_wait_seconds }}">
+        <span class="sub">客户连发多条时等他发完，合并成一次 AI 回复。</span>
+      </div>
+      <div class="field">
+        <label>人工回复后 AI 暂停（小时，0=不暂停）</label>
+        <input type="number" name="human_pause_hours" min="0" max="168" step="1" value="{{ auto_settings.human_pause_hours }}">
+        <span class="sub">员工手动回复后，AI 在该会话暂停，避免抢话。</span>
+      </div>
+    </div>
+    <p><label><input type="checkbox" name="offhours_enabled" value="on" {% if auto_settings.offhours_enabled %}checked{% endif %}> 开启非工作时间自动回复（限频，防刷屏）</label></p>
+    <div class="form-grid">
+      <div class="field">
+        <label>工作开始（上海时间，时）</label>
+        <input type="number" name="work_start_hour" min="0" max="23" step="1" value="{{ auto_settings.work_start_hour }}">
+      </div>
+      <div class="field">
+        <label>工作结束（上海时间，时）</label>
+        <input type="number" name="work_end_hour" min="1" max="24" step="1" value="{{ auto_settings.work_end_hour }}">
+      </div>
+      <div class="field">
+        <label>非工作时间回复间隔（分钟/客户）</label>
+        <input type="number" name="offhours_interval_minutes" min="1" max="1440" step="1" value="{{ auto_settings.offhours_interval_minutes }}">
+      </div>
+    </div>
+    <div class="field">
+      <label>非工作时间回复内容</label>
+      <textarea name="offhours_text" rows="2" style="width:100%">{{ auto_settings.offhours_text }}</textarea>
+    </div>
     <div class="field">
       <label>AI 知识库{% if auto_settings.kb_is_default %}（当前为按 CRM 产品数据自动生成的默认版，保存后以编辑版为准）{% endif %}</label>
       <textarea name="kb_text" rows="16" style="width:100%">{{ auto_settings.kb_text }}</textarea>

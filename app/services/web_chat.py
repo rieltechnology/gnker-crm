@@ -434,6 +434,14 @@ def link_identity_by_email(
         db.add(person)
         db.flush()
         created = True
+    from app.services.attribution import stamp
+
+    if stamp(person, {
+        "utm_source": conversation.utm_source,
+        "utm_medium": conversation.utm_medium,
+        "utm_campaign": conversation.utm_campaign,
+    }):
+        db.add(person)
     conversation.person_id = person.id
     conversation.company_id = company.id if company else None
     db.add(conversation)

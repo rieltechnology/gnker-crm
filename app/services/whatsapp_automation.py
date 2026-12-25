@@ -48,6 +48,27 @@ HANDOFF_KEYWORDS_SETTING_KEY = "whatsapp_auto_handoff_keywords"
 RULES_SETTING_KEY = "whatsapp_auto_keyword_rules"
 KB_SETTING_KEY = "whatsapp_auto_kb_text"
 COUNTERS_SETTING_KEY = "whatsapp_auto_daily_counters"
+# Zapflow borrow (2026-12-25): burst-merge wait, human-reply AI
+# pause, off-hours auto-reply with per-contact rate limit. All
+# still under the master switch (default OFF) and the 24h window.
+BURST_WAIT_SETTING_KEY = "whatsapp_auto_burst_wait_seconds"
+HUMAN_PAUSE_SETTING_KEY = "whatsapp_auto_human_pause_hours"
+OFFHOURS_ENABLED_SETTING_KEY = "whatsapp_auto_offhours_enabled"
+OFFHOURS_TEXT_SETTING_KEY = "whatsapp_auto_offhours_text"
+OFFHOURS_START_SETTING_KEY = "whatsapp_auto_work_start_hour"
+OFFHOURS_END_SETTING_KEY = "whatsapp_auto_work_end_hour"
+OFFHOURS_INTERVAL_SETTING_KEY = "whatsapp_auto_offhours_interval_minutes"
+
+DEFAULT_BURST_WAIT_SECONDS = 8
+DEFAULT_HUMAN_PAUSE_HOURS = 12
+DEFAULT_WORK_START_HOUR = 9
+DEFAULT_WORK_END_HOUR = 18
+DEFAULT_OFFHOURS_INTERVAL_MINUTES = 60
+DEFAULT_OFFHOURS_TEXT = (
+    "Hello, thank you for contacting GNKER. Our team is currently "
+    "offline and will reply within 1 business day. Please leave "
+    "your product interest and quantity here."
+)
 
 DEFAULT_AI_DAILY_CAP = 5
 ALERT_EMAIL = "sales@gnker.com"
@@ -108,6 +129,34 @@ def get_automation_settings(db: Session) -> dict:
         ),
         "rules": get_rules(db),
         "kb_text": app_settings.get_setting(db, KB_SETTING_KEY),
+        "burst_wait_seconds": app_settings.get_int_setting(
+            db, BURST_WAIT_SETTING_KEY, DEFAULT_BURST_WAIT_SECONDS,
+            min_value=0, max_value=120,
+        ),
+        "human_pause_hours": app_settings.get_int_setting(
+            db, HUMAN_PAUSE_SETTING_KEY, DEFAULT_HUMAN_PAUSE_HOURS,
+            min_value=0, max_value=168,
+        ),
+        "offhours_enabled": app_settings.get_bool_setting(
+            db, OFFHOURS_ENABLED_SETTING_KEY, False
+        ),
+        "offhours_text": (
+            app_settings.get_setting(db, OFFHOURS_TEXT_SETTING_KEY).strip()
+            or DEFAULT_OFFHOURS_TEXT
+        ),
+        "work_start_hour": app_settings.get_int_setting(
+            db, OFFHOURS_START_SETTING_KEY, DEFAULT_WORK_START_HOUR,
+            min_value=0, max_value=23,
+        ),
+        "work_end_hour": app_settings.get_int_setting(
+            db, OFFHOURS_END_SETTING_KEY, DEFAULT_WORK_END_HOUR,
+            min_value=1, max_value=24,
+        ),
+        "offhours_interval_minutes": app_settings.get_int_setting(
+            db, OFFHOURS_INTERVAL_SETTING_KEY,
+            DEFAULT_OFFHOURS_INTERVAL_MINUTES,
+            min_value=1, max_value=1440,
+        ),
     }
 
 
@@ -121,6 +170,13 @@ def save_automation_settings(
     ai_daily_cap: int,
     handoff_keywords: str,
     kb_text: str,
+    burst_wait_seconds: int = DEFAULT_BURST_WAIT_SECONDS,
+    human_pause_hours: int = DEFAULT_HUMAN_PAUSE_HOURS,
+    offhours_enabled: bool = False,
+    offhours_text: str = "",
+    work_start_hour: int = DEFAULT_WORK_START_HOUR,
+    work_end_hour: int = DEFAULT_WORK_END_HOUR,
+    offhours_interval_minutes: int = DEFAULT_OFFHOURS_INTERVAL_MINUTES,
 ) -> None:
     app_settings.set_setting(db, ENABLED_SETTING_KEY, "true" if enabled else "false")
     app_settings.set_setting(
@@ -136,6 +192,33 @@ def save_automation_settings(
         db, HANDOFF_KEYWORDS_SETTING_KEY, (handoff_keywords or "").strip()
     )
     app_settings.set_setting(db, KB_SETTING_KEY, (kb_text or "").strip())
+    app_settings.set_setting(
+        db, BURST_WAIT_SETTING_KEY,
+        str(max(0, min(120, int(burst_wait_seconds)))),
+    )
+    app_settings.set_setting(
+        db, HUMAN_PAUSE_SETTING_KEY,
+        str(max(0, min(168, int(human_pause_hours)))),
+    )
+    app_settings.set_setting(
+        db, OFFHOURS_ENABLED_SETTING_KEY,
+        "true" if offhours_enabled else "false",
+    )
+    app_settings.set_setting(
+        db, OFFHOURS_TEXT_SETTING_KEY, (offhours_text or "").strip()
+    )
+    app_settings.set_setting(
+        db, OFFHOURS_START_SETTING_KEY,
+        str(max(0, min(23, int(work_start_hour)))),
+    )
+    app_settings.set_setting(
+        db, OFFHOURS_END_SETTING_KEY,
+        str(max(1, min(24, int(work_end_hour)))),
+    )
+    app_settings.set_setting(
+        db, OFFHOURS_INTERVAL_SETTING_KEY,
+        str(max(1, min(1440, int(offhours_interval_minutes)))),
+    )
 
 
 # ---- Keyword rules (JSON list in app_settings) ----
@@ -330,6 +413,7 @@ def today_counts(db: Session) -> dict:
         "keyword": int(day.get("keyword") or 0),
         "ai": int(day.get("ai") or 0),
         "handoff": int(day.get("handoff") or 0),
+        "offhours": int(day.get("offhours") or 0),
     }
 
 
@@ -555,6 +639,129 @@ def _ai_reply(
     return "ai"
 
 
+def is_work_hours(settings_: dict, now: datetime | None = None) -> bool:
+    """Work hours in Asia/Shanghai; start<=hour<end. A start>=end
+    range wraps midnight (night shift)."""
+    moment = (now or datetime.utcnow()).replace(tzinfo=timezone.utc)
+    hour = moment.astimezone(_SHANGHAI).hour
+    start = int(settings_.get("work_start_hour", DEFAULT_WORK_START_HOUR))
+    end = int(settings_.get("work_end_hour", DEFAULT_WORK_END_HOUR))
+    if start == end:
+        return True
+    if start < end:
+        return start <= hour < end
+    return hour >= start or hour < end
+
+
+def _last_auto_at(db: Session, account_id: int, wa_id: str, kind: str):
+    row = (
+        db.query(WhatsappMessage)
+        .filter(
+            WhatsappMessage.account_id == account_id,
+            WhatsappMessage.wa_id == wa_id,
+            WhatsappMessage.direction == MessageDirection.OUTGOING,
+            WhatsappMessage.template_name == f"{AUTO_TEMPLATE_PREFIX}{kind}",
+            WhatsappMessage.status.in_(("sent", "delivered", "read")),
+        )
+        .order_by(WhatsappMessage.id.desc())
+        .first()
+    )
+    return row.created_at if row else None
+
+
+def pause_ai_for_human(db: Session, account_id: int, wa_id: str) -> None:
+    """A staff member just replied manually: AI stays silent on
+    this conversation for the configured pause (default 12h)."""
+    from app.services.whatsapp_sync import get_or_create_conversation
+
+    hours = get_automation_settings(db)["human_pause_hours"]
+    if hours <= 0:
+        return
+    conversation = get_or_create_conversation(db, account_id, wa_id)
+    conversation.ai_paused_until = datetime.utcnow() + timedelta(hours=hours)
+    db.add(conversation)
+    db.commit()
+
+
+# Burst-merge timers, keyed (account_id, wa_id). A customer firing
+# several messages in a row resets the timer; only the last one
+# triggers a single AI reply that sees the whole burst in history.
+_burst_timers: dict = {}
+
+
+def _schedule_burst_reply(account_id: int, wa_id: str, wait: int) -> None:
+    import threading
+
+    key = (account_id, wa_id)
+    old = _burst_timers.pop(key, None)
+    if old is not None:
+        old.cancel()
+
+    def _fire():
+        _burst_timers.pop(key, None)
+        from app.database import SessionLocal
+
+        db = SessionLocal()
+        try:
+            account = db.get(WhatsappAccount, account_id)
+            if account is None:
+                return
+            settings_ = get_automation_settings(db)
+            if not settings_["enabled"] or not settings_["ai_enabled"]:
+                return
+            conversation = (
+                db.query(WhatsappConversation)
+                .filter(
+                    WhatsappConversation.account_id == account_id,
+                    WhatsappConversation.wa_id == wa_id,
+                )
+                .first()
+            )
+            if conversation is not None and (
+                HANDOFF_NOTE_MARKER in (conversation.internal_note or "")
+                or (
+                    conversation.ai_paused_until
+                    and conversation.ai_paused_until > datetime.utcnow()
+                )
+            ):
+                return
+            # Only reply if the burst is still unanswered: the
+            # newest message must be inbound.
+            latest = (
+                db.query(WhatsappMessage)
+                .filter(
+                    WhatsappMessage.account_id == account_id,
+                    WhatsappMessage.wa_id == wa_id,
+                )
+                .order_by(WhatsappMessage.id.desc())
+                .first()
+            )
+            if latest is None or latest.direction != MessageDirection.INCOMING:
+                return
+            if conversation_auto_today(db, account_id, wa_id, "ai") >= (
+                settings_["ai_daily_cap"]
+            ):
+                _handoff(
+                    db, account, wa_id, "AI 今日回复已达上限",
+                    latest.body_text or "",
+                )
+                return
+            _ai_reply(db, account, wa_id, latest.body_text or "")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[whatsapp_auto] burst reply failed: {exc}", flush=True)
+            try:
+                db.rollback()
+            except Exception:
+                pass
+        finally:
+            db.close()
+
+    timer = threading.Timer(wait, _fire)
+    timer.daemon = True
+    _burst_timers[key] = timer
+    timer.start()
+
+
 def handle_inbound(
     db: Session, account: WhatsappAccount, message: WhatsappMessage
 ) -> str:
@@ -582,6 +789,13 @@ def handle_inbound(
         ):
             # A human owns this conversation until the note is cleared.
             return "paused"
+        if (
+            conversation is not None
+            and conversation.ai_paused_until
+            and conversation.ai_paused_until > datetime.utcnow()
+        ):
+            # Staff replied manually recently; AI stays silent.
+            return "paused"
 
         # 1) Handoff keywords win over everything.
         if is_text:
@@ -598,6 +812,19 @@ def handle_inbound(
                 ):
                     sent = _send_auto(db, account, wa_id, rule["reply"], "keyword")
                     return "keyword" if sent else "none"
+        # 2.5) Off-hours auto-reply, rate-limited per contact:
+        # at most one per interval, however many messages arrive.
+        if settings_["offhours_enabled"] and not is_work_hours(settings_):
+            last = _last_auto_at(db, account.id, wa_id, "offhours")
+            interval = timedelta(
+                minutes=settings_["offhours_interval_minutes"]
+            )
+            if last is not None and datetime.utcnow() - last < interval:
+                return "offhours"
+            sent = _send_auto(
+                db, account, wa_id, settings_["offhours_text"], "offhours"
+            )
+            return "offhours" if sent else "none"
         # 3) Welcome on the first-ever inbound from this wa_id.
         if settings_["welcome_enabled"]:
             inbound_count = (
@@ -622,6 +849,12 @@ def handle_inbound(
                 return _handoff(
                     db, account, wa_id, "AI 今日回复已达上限", text
                 )
+            wait = settings_["burst_wait_seconds"]
+            if wait > 0:
+                # Let the customer finish typing: each new message
+                # resets the timer, one merged AI reply at the end.
+                _schedule_burst_reply(account.id, wa_id, wait)
+                return "queued"
             return _ai_reply(db, account, wa_id, text)
         return "none"
     except Exception as exc:  # noqa: BLE001 — never break webhook 200

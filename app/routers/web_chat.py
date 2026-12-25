@@ -157,6 +157,11 @@ async def create_conversation(request: Request, db: Session = Depends(get_db)):
     if token:
         conv = _get_conversation(db, token)
         if conv is not None:
+            from app.services.attribution import parse_utm, stamp
+
+            if stamp(conv, parse_utm(str(data.get("page") or ""))):
+                db.add(conv)
+                db.commit()
             if country_code and not conv.visitor_country_code:
                 conv.visitor_country_code = country_code
                 conv.visitor_country = country_name
@@ -187,6 +192,9 @@ async def create_conversation(request: Request, db: Session = Depends(get_db)):
         visitor_country=country_name,
         ip_hash=ip_hash,
     )
+    from app.services.attribution import parse_utm, stamp
+
+    stamp(conv, parse_utm(conv.source_page))
     db.add(conv)
     db.flush()
     from app.services.permissions import auto_assign

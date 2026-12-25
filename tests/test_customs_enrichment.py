@@ -629,7 +629,7 @@ def test_migration_enrichment_columns_round_trip(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/enrich-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["a7b8c9d1e204"]  # quote requests migration
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["b8c9d1e2f305"]  # quote requests migration
     command.upgrade(cfg, "head")
     inspector = inspect(create_engine(db_url))
     cols = {c["name"] for c in inspector.get_columns("acquisition_candidates")}

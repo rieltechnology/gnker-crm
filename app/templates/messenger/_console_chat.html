@@ -41,7 +41,7 @@
   <form method="post" action="/messenger/{{ account.id }}/{{ psid }}/send">
     <div class="field">
       <label>回复{% if not window_open %}（窗口已关闭，不可用）{% endif %}</label>
-      <textarea name="body" id="msg-body" rows="3" style="width:100%" {% if not window_open %}disabled{% endif %} placeholder="{% if window_open %}回复客户…（打 / 选模板）{% else %}窗口已关闭，等客户再发消息后回复{% endif %}"></textarea>
+      <textarea name="body" id="msg-body" rows="3" style="width:100%" data-draft="messenger:{{ account.id }}:{{ psid }}" {% if not window_open %}disabled{% endif %} placeholder="{% if window_open %}回复客户…（打 / 选模板，草稿按会话自动保存）{% else %}窗口已关闭，等客户再发消息后回复{% endif %}"></textarea>
     </div>
     <p>
       {% if agnes_enabled %}
@@ -50,6 +50,7 @@
       <button class="btn" type="button" disabled title="未配置 AI Key">AI 起草回复</button>
       <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
       {% endif %}
+      <button class="btn" type="button" data-followup-draft="messenger" title="把跟进文案填进输入框，人工确认后再发送" {% if not window_open %}disabled{% endif %}>跟进草稿</button>
       <button class="btn btn-primary" type="submit" {% if not window_open %}disabled{% endif %}>发送</button>
     </p>
   </form>

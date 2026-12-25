@@ -10,6 +10,10 @@
   <dd>{% if rail.company %}<a href="/companies/{{ rail.company.id }}">{{ rail.company.name }}</a>{% if rail.company.country %} · {{ rail.company.country }}{% endif %}{% if rail.company.type %} · {{ rail.company.type }}{% endif %}{% if rail.company.source %} · 来源 {{ rail.company.source }}{% endif %}{% else %}未关联{% endif %}</dd>
   <dt>联系人</dt>
   <dd>{% if rail.person %}<a href="/people/{{ rail.person.id }}/edit">{{ rail.person.name }}</a>{% if rail.person.title %} · {{ rail.person.title }}{% endif %}{% if rail.person.email %}<div class="sub">{{ rail.person.email }}</div>{% endif %}{% if rail.person.phone %}<div class="sub">{{ rail.person.phone }}</div>{% endif %}{% else %}未关联{% endif %}</dd>
+  {% if rail.person and (rail.person.utm_source or rail.person.utm_medium or rail.person.utm_campaign) %}
+  <dt>来源归因</dt>
+  <dd>{{ [rail.person.utm_source, rail.person.utm_medium, rail.person.utm_campaign] | select | join(' / ') }} <span class="sub">（首次触达 UTM）</span></dd>
+  {% endif %}
   {% if rail.local_time %}
   <dt>客户当地时间</dt>
   <dd>{{ rail.local_time.time }} <span class="sub">（{{ rail.local_time.basis }}）</span></dd>

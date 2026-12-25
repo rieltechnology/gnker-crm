@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+
+{% block title %}WhatsApp 扫码通道（试用） · {{ app_name }}{% endblock %}
+{% block page_title %}WhatsApp 扫码通道（试用）{% endblock %}
+
+{% block content %}
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+{% if ok %}<p class="text-muted">{{ ok }}</p>{% endif %}
+
+<section class="card" style="border:2px solid #b91c1c">
+  <div class="card-head"><h2>⚠️ 风险提示（启用前必读）</h2></div>
+  <p style="color:#b91c1c; font-weight:600">{{ qr.risk_warning }}</p>
+  <ul>
+    <li>公司主号 <strong>180（官方 API）</strong> 和 <strong>188（网站号码）</strong> 已被系统黑名单拦截，填进来会被直接拒绝。</li>
+    <li>只能用<strong>一次性小号</strong>试用；小号被封不影响公司业务。</li>
+    <li>扫码通道与官方通道完全隔离：不影响官方收发、模板群发上限（$0）和自动化设置。</li>
+    <li>当前状态：<strong>{{ qr.status_label }}</strong>。这里只是入口和护栏，协议尚未接入，不会生成二维码、不会登录、不会发送任何消息；真要试时再单独接。</li>
+  </ul>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>通道状态</h2></div>
+  <table class="table">
+    <tbody>
+      <tr><td>扫码通道</td><td>{% if qr.enabled %}<span class="badge badge-warn">已启用入口（未接入协议）</span>{% else %}<span class="badge badge-ok">关闭（默认）</span>{% endif %}</td></tr>
+      <tr><td>试用小号</td><td>{{ qr.phone or '未填写' }}</td></tr>
+      <tr><td>风险确认</td><td>{{ qr.risk_confirmed_at or '未确认' }}</td></tr>
+      <tr><td>协议连接</td><td>{{ qr.status_label }}</td></tr>
+    </tbody>
+  </table>
+
+  {% if current_user and current_user.is_admin %}
+  {% if qr.enabled %}
+  <form method="post" action="/whatsapp/qr-channel/disable" style="margin-top:12px">
+    <button class="btn btn-danger" type="submit">关闭扫码通道入口</button>
+  </form>
+  {% else %}
+  <form method="post" action="/whatsapp/qr-channel/enable" style="margin-top:12px">
+    <div class="field">
+      <label>试用小号（带国家码，不能是 180 / 188 主号）</label>
+      <input type="text" name="phone" placeholder="例如 85291234567" required>
+    </div>
+    <p><label style="color:#b91c1c; font-weight:600">
+      <input type="checkbox" name="risk_confirmed" value="on">
+      我已知晓：扫码是非官方协议，有封号风险；只用一次性小号，不用公司主号 180 / 188，不群发。
+    </label></p>
+    <p><button class="btn btn-danger" type="submit">确认风险，启用入口（不真连）</button></p>
+  </form>
+  {% endif %}
+  {% else %}
+  <p class="text-muted">扫码通道只有管理员可以启用。</p>
+  {% endif %}
+  <p><a class="btn" href="/whatsapp/accounts">返回号码设置</a>
+     <a class="btn" href="/whatsapp/automation">自动化设置</a></p>
+</section>
+{% endblock %}

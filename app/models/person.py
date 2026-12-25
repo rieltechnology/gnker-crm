@@ -35,6 +35,12 @@ class Person(Base):
     email_opt_out: Mapped[bool] = mapped_column(Boolean, default=False)
     opt_out_at: Mapped[datetime | None] = mapped_column(DateTime)
     opt_out_source: Mapped[str] = mapped_column(String(50), default="")
+    # First-touch UTM attribution (zapflow borrow): which campaign /
+    # channel originally brought this contact in. Filled once from
+    # inquiry / quote / web-chat / WhatsApp intake, never overwritten.
+    utm_source: Mapped[str] = mapped_column(String(120), default="")
+    utm_medium: Mapped[str] = mapped_column(String(120), default="")
+    utm_campaign: Mapped[str] = mapped_column(String(120), default="")
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 

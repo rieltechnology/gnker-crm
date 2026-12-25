@@ -167,6 +167,16 @@ def _summary(data: dict) -> str:
     source = (data.get("sourceWebsite") or "").strip()
     if source:
         lines.append(f"来源页面：{source}")
+    from app.services.attribution import parse_utm
+
+    utm = parse_utm(data, source)
+    if utm:
+        lines.append(
+            "UTM：" + " / ".join(
+                utm[k] for k in ("utm_source", "utm_medium", "utm_campaign")
+                if utm.get(k)
+            )
+        )
     return "\n".join(lines)
 
 
@@ -244,7 +254,9 @@ async def create_inquiry(request: Request, db: Session = Depends(get_db)):
     for field, limit in LONG_LIMITS.items():
         clean[field] = _short(data.get(field), limit)
     clean["quantity"] = _short(data.get("quantity"), 100)
-    clean["sourceWebsite"] = _short(data.get("sourceWebsite"), 255)
+    clean["sourceWebsite"] = _short(data.get("sourceWebsite"), 500)
+    for _utm_field in ("utm_source", "utm_medium", "utm_campaign"):
+        clean[_utm_field] = _short(data.get(_utm_field), 120)
     missing = [f for f in REQUIRED_FIELDS if not clean.get(f)]
     if missing:
         return JSONResponse(
@@ -319,6 +331,10 @@ async def create_inquiry(request: Request, db: Session = Depends(get_db)):
         )
         db.add(person)
         db.flush()
+    from app.services.attribution import parse_utm, stamp
+
+    if stamp(person, parse_utm(clean, clean["sourceWebsite"])):
+        db.add(person)
     opportunity = Opportunity(
         company_id=company.id,
         person_id=person.id,

@@ -59,7 +59,7 @@
       <label>自由文本{% if not window_open %}（窗口已关闭，不可用）{% endif %}</label>
       <div class="wa-composer">
         <button class="wa-emoji-btn" type="button" id="emoji-btn" title="表情" {% if not window_open %}disabled{% endif %}>😊</button>
-        <textarea name="body" id="msg-body" rows="3" style="width:100%" {% if not window_open %}disabled{% endif %} placeholder="{% if window_open %}回复客户…（打 / 选模板）{% else %}窗口已关闭，只能发模板消息（点＋）{% endif %}"></textarea>
+        <textarea name="body" id="msg-body" rows="3" style="width:100%" data-draft="whatsapp:{{ account.id }}:{{ wa_id }}" {% if not window_open %}disabled{% endif %} placeholder="{% if window_open %}回复客户…（打 / 选模板，草稿按会话自动保存）{% else %}窗口已关闭，只能发模板消息（点＋）{% endif %}"></textarea>
       </div>
       <div class="wa-emoji-panel" id="emoji-panel">{% for e in ['😀','😁','😂','🤣','😊','😍','😘','😎','🤔','😅','😢','😭','😡','👍','👎','🙏','👏','👋','🤝','💪','🎉','🎊','❤️','💛','💚','💙','💜','🧡','🖤','🤍','','⭐','🔥','💯','✅','❌','❓','❗','💡','📦','🚚','💰','📅','🕐','👀','🙌','🤗','😉','😌','😴','🤯','🥳','😇','🤠'] %}<button type="button" data-emoji="{{ e }}">{{ e }}</button>{% endfor %}</div>
     </div>
@@ -70,6 +70,7 @@
       <button class="btn" type="button" disabled title="未配置 Agnes API Key">AI 起草回复</button>
       <span class="text-muted">AI 未配置（需在设置页填一个 AI 的 Key）</span>
       {% endif %}
+      <button class="btn" type="button" data-followup-draft="whatsapp" title="把跟进文案填进输入框，人工确认后再发送" {% if not window_open %}disabled{% endif %}>跟进草稿</button>
       <button class="btn btn-primary" type="submit" {% if not window_open %}disabled{% endif %}>发送</button>
     </p>
   </form>

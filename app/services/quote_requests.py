@@ -304,6 +304,10 @@ def create_request(db: Session, data: dict) -> tuple[QuoteRequest, bool]:
     elif data.get("whatsapp") and not person.phone:
         person.phone = data["whatsapp"]
 
+    from app.services.attribution import parse_utm, stamp
+
+    if stamp(person, parse_utm(data, data.get("source_page", ""))):
+        db.add(person)
     product_label = (
         data.get("product_name")
         or (product.name if product else "")
@@ -344,6 +348,15 @@ def create_request(db: Session, data: dict) -> tuple[QuoteRequest, bool]:
     )
     db.add(req)
     db.flush()
+    from app.services.permissions import pick_assignee
+    _assignee = pick_assignee(db, data.get("country", ""))
+    if _assignee:
+        req.owner_user_id = _assignee
+        opportunity.owner_user_id = _assignee
+        if not company.owner_user_id:
+            company.owner_user_id = _assignee
+        if not person.owner_user_id:
+            person.owner_user_id = _assignee
     req.hints = "\n".join(compute_hints(db, req))
     db.add(
         Note(
