@@ -613,6 +613,119 @@ def _log_event(
     return event
 
 
+_MEDIA_LABELS = {
+    "image": "[图片]", "video": "[视频]", "document": "[文件]",
+    "audio": "[语音]", "sticker": "[贴纸]",
+}
+
+
+def _param_text(param: dict) -> str:
+    if not isinstance(param, dict):
+        return str(param or "")
+    for key in ("text", "payload"):
+        if param.get(key):
+            return str(param[key])
+    currency = param.get("currency") or {}
+    if currency:
+        return f"{currency.get('code', '')} {currency.get('amount_1000', '')}".strip()
+    date_time = param.get("date_time") or {}
+    if date_time:
+        return str(date_time.get("fallback_value") or "")
+    image = param.get("image") or {}
+    if image:
+        return "[图片]"
+    document = param.get("document") or {}
+    if document:
+        return "[文件]"
+    video = param.get("video") or {}
+    if video:
+        return "[视频]"
+    return ""
+
+
+def extract_message_body(msg: dict) -> str:
+    """Human-readable body for every inbound WhatsApp message type.
+
+    Never returns empty: authentication/OTP template messages sent
+    TO a Cloud API number arrive as type=unsupported with error
+    131051 and NO content in the payload at all (verified live
+    2026-12-25, ShipScout OTP) — the code cannot be recovered, so
+    the bubble must explain that instead of showing blank.
+    """
+    msg_type = str(msg.get("type") or "unknown")
+    payload = msg.get(msg_type) if isinstance(msg.get(msg_type), dict) else {}
+    if msg_type == "text":
+        body = str((msg.get("text") or {}).get("body") or "")
+        return body or "[空文本消息]"
+    if msg_type in _MEDIA_TYPES:
+        return str(
+            payload.get("caption") or payload.get("filename")
+            or _MEDIA_LABELS.get(msg_type, f"[{msg_type}]")
+        )
+    if msg_type == "template":
+        parts = []
+        if payload.get("text"):
+            parts.append(str(payload["text"]))
+        for comp in payload.get("components") or []:
+            if not isinstance(comp, dict):
+                continue
+            for param in comp.get("parameters") or []:
+                text = _param_text(param)
+                if text:
+                    parts.append(text)
+        name = str(payload.get("name") or "")
+        label = " ".join(parts).strip()
+        if label and name:
+            return f"[模板 {name}] {label}"
+        return label or (f"[模板 {name}]" if name else "[模板消息]")
+    if msg_type == "button":
+        return str(payload.get("text") or payload.get("payload") or "[按钮回复]")
+    if msg_type == "interactive":
+        itype = str(payload.get("type") or "")
+        inner = payload.get(itype) if isinstance(payload.get(itype), dict) else {}
+        title = str(inner.get("title") or "")
+        desc = str(inner.get("description") or "")
+        if title:
+            return f"[选择] {title}" + (f"（{desc}）" if desc else "")
+        if itype == "nfm_reply":
+            return str(inner.get("body") or inner.get("response_json") or "[表单回复]")
+        return f"[互动消息{(' ' + itype) if itype else ''}]"
+    if msg_type == "order":
+        items = payload.get("product_items") or []
+        text = str(payload.get("text") or "")
+        return f"[订单] {len(items)} 件商品" + (f"：{text}" if text else "")
+    if msg_type == "location":
+        name = str(payload.get("name") or payload.get("address") or "")
+        coords = ""
+        if payload.get("latitude") is not None:
+            coords = f"（{payload.get('latitude')}, {payload.get('longitude')}）"
+        return f"位置消息{('：' + name) if name else ''}{coords}"
+    if msg_type == "contacts":
+        names = []
+        for contact in msg.get("contacts") or []:
+            if isinstance(contact, dict):
+                formatted = str((contact.get("name") or {}).get("formatted_name") or "")
+                if formatted:
+                    names.append(formatted)
+        return "名片消息" + (f"：{'、'.join(names)}" if names else "")
+    if msg_type == "reaction":
+        emoji = str(payload.get("emoji") or "")
+        return f"表情回应{(' ' + emoji) if emoji else ''}"
+    if msg_type == "system":
+        return str(payload.get("body") or payload.get("type") or "[系统消息]")
+    if msg_type == "unsupported":
+        return (
+            "[无法显示的消息] 对方发来的验证码/模板类消息，Meta 未把内容"
+            "下发到工作台（错误 131051），这里看不到验证码。"
+            "请改用短信/邮箱验证码，或让对方发到手机号。"
+        )
+    # Generic fallback: any nested human text, else a typed label.
+    for key in ("body", "text", "title", "name", "caption"):
+        if payload.get(key):
+            return str(payload[key])
+    return f"[不支持的消息类型：{msg_type}]"
+
+
 def _ingest_message(db: Session, account: WhatsappAccount, value: dict, msg: dict) -> str:
     """Store one inbound message. Returns 'stored' / 'duplicate'."""
     wamid = str(msg.get("id") or "")
@@ -630,30 +743,13 @@ def _ingest_message(db: Session, account: WhatsappAccount, value: dict, msg: dic
         return "duplicate"
     wa_id = str(msg.get("from") or "")
     msg_type = str(msg.get("type") or "unknown")
-    body = ""
+    body = extract_message_body(msg)
     media_id = ""
     media_mime = ""
-    if msg_type == "text":
-        body = (msg.get("text") or {}).get("body", "")
-    elif msg_type in _MEDIA_TYPES:
+    if msg_type in _MEDIA_TYPES:
         media = msg.get(msg_type) or {}
         media_id = str(media.get("id") or "")
         media_mime = str(media.get("mime_type") or "")
-        body = str(media.get("caption") or media.get("filename") or "")
-    elif msg_type == "template":
-        template = msg.get("template") or {}
-        body = str(template.get("text") or template.get("name") or "")
-    elif msg_type == "location":
-        location = msg.get("location") or {}
-        body = "位置消息" + (
-            f"（{location.get('latitude')}, {location.get('longitude')}）"
-            if location.get("latitude") is not None
-            else ""
-        )
-    elif msg_type == "contacts":
-        body = "名片消息"
-    elif msg_type == "reaction":
-        body = "表情回应"
     contacts = value.get("contacts") or []
     customer_name = ""
     for contact in contacts:
@@ -671,7 +767,8 @@ def _ingest_message(db: Session, account: WhatsappAccount, value: dict, msg: dic
         body_text=body,
         msg_type=msg_type if msg_type in (
             "text", "image", "document", "audio", "video", "sticker",
-            "template", "location", "contacts",
+            "template", "location", "contacts", "button", "interactive",
+            "order", "reaction", "system", "unsupported",
         ) else "unknown",
         media_id=media_id,
         media_mime=media_mime,

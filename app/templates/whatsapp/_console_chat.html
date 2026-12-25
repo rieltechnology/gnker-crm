@@ -40,7 +40,7 @@
       </form>
       {% endif %}
       {% if m.msg_type == 'template' %}<div class="text-muted">模板：{{ m.template_name }} ({{ m.template_language }})</div>{% endif %}
-      <span class="wa-body">{{ m.body_text }}</span>
+      <span class="wa-body">{{ m.body_text or '[无法显示的消息] 对方发来的验证码/模板类消息，Meta 未把内容下发到工作台，这里看不到验证码。请改用短信/邮箱验证码，或让对方发到手机号。' }}</span>
       <span class="wa-time">{{ (m.received_at or m.created_at) | shanghai('%H:%M') }}{% if m.direction.value == 'outgoing' %} {% if m.status == 'sent' %}<span class="wa-tick" title="已发送">✓</span>{% elif m.status == 'delivered' %}<span class="wa-tick" title="已送达">✓✓</span>{% elif m.status == 'read' %}<span class="wa-tick read" title="已读">✓✓</span>{% elif m.status == 'failed' %}<span style="color:#b91c1c" title="发送失败">发送失败</span>{% elif m.status == 'queued' %}<span title="待确认">待确认</span>{% endif %}{% endif %}</span>
       {% if m.status_error %}<br><span style="color:#b91c1c; font-size:12px">{{ m.status_error }}</span>{% endif %}
     </div>
