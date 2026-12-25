@@ -129,6 +129,9 @@ class AcquisitionCandidate(Base):
     city: Mapped[str] = mapped_column(String(100), default="")
     # The exact search query that surfaced this candidate.
     source_query: Mapped[str] = mapped_column(String(500), default="")
+    # Refined origin, e.g. customs-importyeti (registry key);
+    # empty for search-mined candidates.
+    source: Mapped[str] = mapped_column(String(100), default="", index=True)
     # Search-result snippet shown to the reviewer.
     snippet: Mapped[str] = mapped_column(Text, default="")
     # Heuristic fit score (keyword signals in title + snippet).
@@ -414,3 +417,24 @@ class OutreachSend(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     sequence: Mapped["OutreachSequence"] = relationship(back_populates="sends")
+
+
+class CustomsSourceState(Base):
+    """Pull bookkeeping for one free customs data source (registry
+    definitions live in app.services.customs_sources). Passwords
+    never land here — account_status is a label only."""
+
+    __tablename__ = "customs_source_states"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
+    source_key: Mapped[str] = mapped_column(
+        String(50), unique=True, nullable=False, index=True
+    )
+    account_status: Mapped[str] = mapped_column(String(100), default="")
+    last_pulled_at: Mapped[datetime | None] = mapped_column(DateTime)
+    next_due_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_output_count: Mapped[int] = mapped_column(Integer, default=0)
+    total_output: Mapped[int] = mapped_column(Integer, default=0)

@@ -337,7 +337,7 @@ def test_migration_web_chat_round_trip(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/webchat-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["b8c9d1e2f305"]  # quote requests migration
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["c9d1e2f3a406"]  # quote requests migration
     command.upgrade(cfg, "head")
     tables = inspect(create_engine(db_url)).get_table_names()
     assert "web_chat_conversations" in tables

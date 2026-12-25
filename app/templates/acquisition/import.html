@@ -38,6 +38,16 @@
   <div class="card-head"><h2>导入海关名单（只进候选队列）</h2><span class="card-hint">海关数据只有公司名，没有联系人——先进待审队列做 AI 预审和邮箱富化，绝不直接变成线索、绝不自动发邮件</span></div>
   <form method="post" action="/acquisition/import/customs/preview" enctype="multipart/form-data">
     <div class="field">
+      <label for="customs_source">数据来源（细化到源）</label>
+      <select name="source" id="customs_source">
+        <option value="customs-data" {% if customs_source == "customs-data" or not customs_source %}selected{% endif %}>customs-data（海关数据·未分源）</option>
+        {% for src in customs_sources_list or [] %}
+        <option value="{{ src.key }}" {% if customs_source == src.key %}selected{% endif %}>{{ src.key }}（{{ src.name }} · {{ src.country }}）</option>
+        {% endfor %}
+      </select>
+      <p class="card-hint">来源会记到候选和后续线索上，按源看漏斗产出。<a href="/acquisition/customs-sources">海关数据源注册表</a></p>
+    </div>
+    <div class="field">
       <label for="customs_payload">粘贴公司名，每行一家</label>
       <textarea name="payload" id="customs_payload" rows="8" placeholder="Acme Office Supplies Ltd | Germany | https://acme-office.example&#10;Beta Distributors BV | Netherlands&#10;Gamma Trading Co">{{ customs_payload or "" }}</textarea>
       <p class="card-hint">格式：公司名 | 国家 | 网址（国家和网址可不填，用 | 分隔；# 开头的行是注释）。也可以粘贴带表头的 CSV（表头：company_name,country,website）或 JSON 数组，或上传 CSV 文件。</p>
@@ -74,6 +84,7 @@
   </table>
   {% if customs_new_count > 0 %}
   <form method="post" action="/acquisition/import/customs/confirm" enctype="multipart/form-data">
+    <input type="hidden" name="source" value="{{ customs_source or 'customs-data' }}">
     <textarea name="payload" hidden>{{ customs_payload }}</textarea>
     <button class="btn btn-primary" type="submit">确认进候选队列 {{ customs_new_count }} 家</button>
   </form>

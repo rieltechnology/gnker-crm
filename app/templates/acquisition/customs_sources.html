@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}海关数据源 · {{ app_name }}{% endblock %}
+{% block page_title %}海关数据源注册表{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>免费单国海关源（8 源）</h2>
+    <span class="card-hint">只人工浏览器拉取，不自动化抓取；名单统一走海关导入口进候选队列待审核，绝不自动发信。演示器 HS 8471.60+关键词与一体机 HS 8471.41 永远分开查。</span></div>
+  {% if due_count %}<p class="status-pill status-warn">{{ due_count }} 个源到期未拉</p>{% endif %}
+  <p class="card-hint">付费接续备注：Volza 积分已耗尽、月拉任务已停，付费约 $1,500/年，需要时再议；ShipScout 已放弃，不登记。账号密码走保险库，工作台只记账号状态。</p>
+</section>
+
+<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px">
+{% for c in cards %}
+<section class="card" style="margin:0">
+  <div class="card-head"><h2>{{ c.name }}</h2>
+    {% if c.due %}<span class="status-pill status-warn">到期未拉</span>
+    {% elif c.key == "customs-ted-eu" %}<span class="status-pill status-ok">自动周跑</span>
+    {% else %}<span class="status-pill status-ok">未到期</span>{% endif %}
+  </div>
+  <p><strong>{{ c.country }}</strong> · {{ c.kind }} · {{ c.cadence_label }}</p>
+  <p class="card-hint">免费额度：{{ c.quota }}<br>
+  账号：{{ c.account_status }}<br>
+  上次拉取：{{ c.last_pulled_at.strftime("%Y-%m-%d") if c.last_pulled_at else "未拉过" }} ·
+  下次到期：{{ c.next_due_at.strftime("%Y-%m-%d") if c.next_due_at else "—" }}<br>
+  本轮产出：{{ c.last_output_count }} 家 · 累计 {{ c.total_output }} 家</p>
+  <p class="card-hint">演示器预置：{{ c.presenter_query }}<br>
+  一体机预置：{{ c.aio_query }}</p>
+  <p class="card-hint">{{ c.notes }}<br>{{ c.blind_spot }}</p>
+  <p>
+    <a class="btn" href="{{ c.presenter_url }}" target="_blank" rel="noopener">演示器查询</a>
+    <a class="btn" href="{{ c.aio_url }}" target="_blank" rel="noopener">一体机查询</a>
+    <a class="btn" href="{{ c.url }}" target="_blank" rel="noopener">官网</a>
+    <a class="btn btn-primary" href="/acquisition/import?source={{ c.key }}">导入名单</a>
+  </p>
+  <form method="post" action="/acquisition/customs-sources/{{ c.key }}/mark-pulled" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
+    <div class="field" style="margin:0"><label>本轮产出（家）</label>
+      <input type="number" name="output_count" value="0" min="0" style="width:90px"></div>
+    <button class="btn" type="submit">标记已拉</button>
+  </form>
+  <form method="post" action="/acquisition/customs-sources/{{ c.key }}/account-status" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-top:8px">
+    <div class="field" style="margin:0"><label>账号状态</label>
+      <input type="text" name="account_status" value="{{ c.account_status }}" maxlength="100"></div>
+    <button class="btn" type="submit">保存</button>
+  </form>
+</section>
+{% endfor %}
+</div>
+{% endblock %}

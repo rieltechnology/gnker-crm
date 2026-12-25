@@ -163,7 +163,7 @@ def test_customs_confirm_creates_candidates_only_and_is_idempotent():
     created = db.query(AcquisitionCandidate).all()
     assert len(created) == 2
     assert all(c.status == CandidateStatus.PENDING for c in created)
-    assert all(c.source_query == "海关数据导入" for c in created)
+    assert all(c.source_query == "海关数据导入·海关数据" for c in created)
     assert db.query(AcquisitionLead).count() == 0
     assert db.query(Company).count() == 0
     assert db.query(Opportunity).count() == 0
@@ -629,7 +629,7 @@ def test_migration_enrichment_columns_round_trip(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/enrich-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["b8c9d1e2f305"]  # quote requests migration
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["c9d1e2f3a406"]  # quote requests migration
     command.upgrade(cfg, "head")
     inspector = inspect(create_engine(db_url))
     cols = {c["name"] for c in inspector.get_columns("acquisition_candidates")}

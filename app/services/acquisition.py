@@ -559,6 +559,10 @@ def confirm_customs_import(
     or a sequence — the queue is reviewed by a human first.
     Returns counts.
     """
+    from app.services import customs_sources
+
+    source = customs_sources.normalize_source(source)
+    label = customs_sources.source_label(source)
     created = skipped_candidate = skipped_company = skipped_lead = 0
     now = datetime.utcnow()
     for row in rows:
@@ -577,12 +581,13 @@ def confirm_customs_import(
             website=f"https://{domain}" if domain else "",
             country=row["country"],
             city=row["city"],
-            source_query="海关数据导入",
+            source_query=f"海关数据导入·{label}",
+            source=source,
             snippet="",
             score=0,
             status=CandidateStatus.PENDING,
             discovered_at=now,
-            notes="来源：海关数据"
+            notes=f"来源：{label}（{source}）"
             + (f"；{row['notes']}" if row["notes"] else ""),
         )
         db.add(candidate)

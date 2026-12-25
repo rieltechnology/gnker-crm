@@ -1115,7 +1115,9 @@ def approve_candidate(
         "website": candidate.website,
         # Buyer segment rides onto the lead (2026-12-18).
         "lead_type": _icp.buyer_type_of_candidate(candidate),
-        "source": "search-mining",
+        # Customs candidates keep their refined source key
+        # (customs-importyeti etc.) onto the lead for funnel stats.
+        "source": candidate.source or "search-mining",
         "lead_score": candidate.icp_score or candidate.score,
         "contact_name": "",
         "contact_email": contact_email,
@@ -1126,7 +1128,7 @@ def approve_candidate(
         "notes": notes,
     }
     batch = new_batch_id(db)
-    result = confirm_import(db, [row], batch, source_default="search-mining")
+    result = confirm_import(db, [row], batch, source_default=row["source"])
     if result["created"] >= 1:
         candidate.status = CandidateStatus.IMPORTED
         candidate.reviewed_at = now

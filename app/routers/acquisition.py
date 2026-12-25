@@ -26,6 +26,7 @@ from app.routers.common import page_ctx, paginate_query
 from app.services import acquisition as acq
 from app.services import candidate_ai
 from app.services import candidate_mining as mining
+from app.services import customs_sources
 from app.services import leads_workbench as wb
 from app.services.auth import get_current_user, get_manager_or_admin
 
@@ -401,12 +402,53 @@ async def sequences_start(
     acq.start_sequences(db, ids or None)
     return RedirectResponse("/acquisition?notice=seq-started", status_code=303)
 
+@router.get("/acquisition/customs-sources")
+def customs_sources_page(request: Request, db: Session = Depends(get_db)):
+    """Free customs source registry: 8 cards, preset HS queries,
+    pull cadence bookkeeping. Manual pull only, no scraping."""
+    cards = customs_sources.registry(db)
+    return templates.TemplateResponse(
+        request,
+        "acquisition/customs_sources.html",
+        page_ctx(request, "customs_sources", cards=cards,
+                 due_count=sum(1 for c in cards if c["due"])),
+    )
+
+
+@router.post("/acquisition/customs-sources/{key}/mark-pulled")
+def customs_source_mark_pulled(
+    key: str, output_count: int = Form(default=0),
+    db: Session = Depends(get_db),
+    _manager: User = Depends(get_manager_or_admin),
+):
+    try:
+        customs_sources.mark_pulled(db, key, output_count)
+    except ValueError:
+        raise HTTPException(404, "unknown customs source")
+    return RedirectResponse("/acquisition/customs-sources", status_code=303)
+
+
+@router.post("/acquisition/customs-sources/{key}/account-status")
+def customs_source_account_status(
+    key: str, account_status: str = Form(default=""),
+    db: Session = Depends(get_db),
+    _manager: User = Depends(get_manager_or_admin),
+):
+    try:
+        customs_sources.set_account_status(db, key, account_status)
+    except ValueError:
+        raise HTTPException(404, "unknown customs source")
+    return RedirectResponse("/acquisition/customs-sources", status_code=303)
+
+
 @router.get("/acquisition/import")
-def import_page(request: Request):
+def import_page(request: Request, source: str = ""):
     return templates.TemplateResponse(
         request,
         "acquisition/import.html",
-        page_ctx(request, "acquisition"),
+        page_ctx(request, "acquisition",
+                 customs_source=customs_sources.normalize_source(source),
+                 customs_sources_list=customs_sources.SOURCES),
     )
 
 
@@ -483,6 +525,7 @@ async def customs_import_preview(
     request: Request,
     db: Session = Depends(get_db),
     payload: str = Form(default=""),
+    source: str = Form(default="customs-data"),
     file: UploadFile | None = None,
     _manager: User = Depends(get_manager_or_admin),
 ):
@@ -497,7 +540,9 @@ async def customs_import_preview(
             request,
             "acquisition/import.html",
             page_ctx(
-                request, "acquisition", error=str(e), customs_payload=text
+                request, "acquisition", error=str(e), customs_payload=text,
+                customs_source=customs_sources.normalize_source(source),
+                customs_sources_list=customs_sources.SOURCES,
             ),
             status_code=400,
         )
@@ -511,6 +556,8 @@ async def customs_import_preview(
             customs_preview=preview,
             customs_payload=text,
             customs_new_count=sum(1 for p in preview if p["status"] == "new"),
+            customs_source=customs_sources.normalize_source(source),
+            customs_sources_list=customs_sources.SOURCES,
         ),
     )
 
@@ -520,6 +567,7 @@ async def customs_import_confirm(
     request: Request,
     db: Session = Depends(get_db),
     payload: str = Form(default=""),
+    source: str = Form(default="customs-data"),
     file: UploadFile | None = None,
     _manager: User = Depends(get_manager_or_admin),
 ):
@@ -531,11 +579,13 @@ async def customs_import_confirm(
             request,
             "acquisition/import.html",
             page_ctx(
-                request, "acquisition", error=str(e), customs_payload=text
+                request, "acquisition", error=str(e), customs_payload=text,
+                customs_source=customs_sources.normalize_source(source),
+                customs_sources_list=customs_sources.SOURCES,
             ),
             status_code=400,
         )
-    result = acq.confirm_customs_import(db, rows)
+    result = acq.confirm_customs_import(db, rows, source=source)
     return templates.TemplateResponse(
         request,
         "acquisition/import.html",
@@ -544,6 +594,8 @@ async def customs_import_confirm(
             "acquisition",
             customs_result=result,
             customs_payload=text,
+            customs_source=customs_sources.normalize_source(source),
+            customs_sources_list=customs_sources.SOURCES,
         ),
     )
 

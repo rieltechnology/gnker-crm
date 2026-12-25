@@ -1,0 +1,169 @@
+"""Free single-country customs data source registry (batch 1,
+2026-12-25 plan). Code-defined 8 sources; DB state only records
+pull cadence bookkeeping. No automated scraping anywhere: every
+source is pulled manually in the owner's browser, names land in
+the candidate queue PENDING via the existing customs import.
+
+Presenter HS 8471.60 + keywords and AIO HS 8471.41 are always
+separate preset queries. ShipScout was dropped by the owner and
+is not registered; Volza is a paid continuation note only.
+"""
+
+from datetime import datetime, timedelta
+
+from sqlalchemy.orm import Session
+
+from app.models import CustomsSourceState
+
+PRESENTER_QUERY = "HS 8471.60 + presentation remote / wireless presenter / laser pointer presenter（8543.70 辅助）"
+AIO_QUERY = "HS 8471.41（一体机，单独跑）"
+BLIND_SPOT = "盲区：空运/小包裹/保密提单不在公开数据里，演示器分销商多走空运，海运名单产量预期低（每月/每季个位数）。"
+
+SOURCES = [
+    {
+        "key": "customs-importyeti", "name": "ImportYeti", "country": "美国（海运）",
+        "kind": "提单带买家名", "quota": "永久免费", "cadence_days": 30,
+        "cadence_label": "每月", "account": "免注册可查",
+        "url": "https://www.importyeti.com",
+        "presenter_url": "https://www.importyeti.com/search?q=wireless+presenter",
+        "aio_url": "https://www.importyeti.com/search?q=all-in-one+computer",
+        "notes": "人工浏览器搜 HS+关键词，抄录公司名/官网导入。条款禁自动化抓取。",
+    },
+    {
+        "key": "customs-importdoor", "name": "ImportDoor", "country": "美国（海运）",
+        "kind": "提单带买家名", "quota": "每月 5 个档案，无限搜索近 1 年",
+        "cadence_days": 30, "cadence_label": "每月", "account": "需免费注册",
+        "url": "https://importdoor.com",
+        "presenter_url": "https://importdoor.com",
+        "aio_url": "https://importdoor.com",
+        "notes": "用 5 个档案深挖 ImportYeti 命中的分销商，不浪费在品牌方/工厂。",
+    },
+    {
+        "key": "customs-zauba", "name": "Zauba", "country": "美国提单 + 印度出口",
+        "kind": "提单带买家名（登录解锁）", "quota": "免费登录",
+        "cadence_days": 90, "cadence_label": "每季", "account": "需免费注册",
+        "url": "https://www.zauba.com",
+        "presenter_url": "https://www.zauba.com",
+        "aio_url": "https://www.zauba.com",
+        "notes": "补 ImportYeti 盲区，印度出口侧看买家。",
+    },
+    {
+        "key": "customs-sunat-pe", "name": "秘鲁 SUNAT / Aduanet", "country": "秘鲁",
+        "kind": "进口带买家名", "quota": "免费公开（验证码）",
+        "cadence_days": 90, "cadence_label": "每季", "account": "免注册",
+        "url": "https://www.aduanet.gob.pe",
+        "presenter_url": "https://www.aduanet.gob.pe",
+        "aio_url": "https://www.aduanet.gob.pe",
+        "notes": "本国 HS 10 位子目：8471.60 / 8471.41 对应子目查前核对一遍。",
+    },
+    {
+        "key": "customs-dian-co", "name": "哥伦比亚 DIAN", "country": "哥伦比亚",
+        "kind": "进口带买家名", "quota": "免费公开门户",
+        "cadence_days": 90, "cadence_label": "每季", "account": "免注册",
+        "url": "https://www.dian.gov.co",
+        "presenter_url": "https://www.dian.gov.co",
+        "aio_url": "https://www.dian.gov.co",
+        "notes": "本国 HS 10 位子目对应 8471.60 / 8471.41，查前核对。",
+    },
+    {
+        "key": "customs-senae-ec", "name": "厄瓜多尔 SENAE", "country": "厄瓜多尔",
+        "kind": "进口带买家名", "quota": "免费公开",
+        "cadence_days": 90, "cadence_label": "每季", "account": "免注册",
+        "url": "https://www.aduana.gob.ec",
+        "presenter_url": "https://www.aduana.gob.ec",
+        "aio_url": "https://www.aduana.gob.ec",
+        "notes": "本国 HS 10 位子目对应 8471.60 / 8471.41，查前核对。",
+    },
+    {
+        "key": "customs-comext-eu", "name": "欧盟 Comext", "country": "欧盟 27 国",
+        "kind": "CN8 汇总定国（无买家名）", "quota": "免费，批量下载需注册",
+        "cadence_days": 90, "cadence_label": "每季", "account": "批量下载需 Eurostat 账号",
+        "url": "https://ec.europa.eu/eurostat/comext",
+        "presenter_url": "https://ec.europa.eu/eurostat/comext",
+        "aio_url": "https://ec.europa.eu/eurostat/comext",
+        "notes": "只定目标国排序（CN 84716000 / 84714100 进口国），不产名单；欧盟买家名官方不公开，不买镜像名单。",
+    },
+    {
+        "key": "customs-ted-eu", "name": "TED 欧盟招标", "country": "欧盟",
+        "kind": "招标方名", "quota": "免费 API",
+        "cadence_days": 7, "cadence_label": "每周（已自动周跑）", "account": "免注册",
+        "url": "https://ted.europa.eu",
+        "presenter_url": "https://ted.europa.eu",
+        "aio_url": "https://ted.europa.eu",
+        "notes": "现状自动周跑，只跑一体机；此卡只记账，不用手动拉。",
+    },
+]
+
+SOURCE_KEYS = {s["key"] for s in SOURCES}
+SOURCE_LABELS = {s["key"]: s["name"] for s in SOURCES}
+GENERIC_SOURCE = "customs-data"
+
+
+def normalize_source(source: str) -> str:
+    """Only registered source keys (or the generic legacy tag) may
+    be stamped on candidates; anything else falls back generic."""
+    source = (source or "").strip()
+    return source if source in SOURCE_KEYS or source == GENERIC_SOURCE else GENERIC_SOURCE
+
+
+def source_label(source: str) -> str:
+    return SOURCE_LABELS.get(source, "海关数据")
+
+
+def registry(db: Session, now: datetime | None = None) -> list[dict]:
+    """8 source cards merged with pull state; due = never pulled
+    or next_due passed (TED excluded, it auto-runs weekly)."""
+    now = now or datetime.utcnow()
+    states = {s.source_key: s for s in db.query(CustomsSourceState).all()}
+    cards = []
+    for src in SOURCES:
+        st = states.get(src["key"])
+        last = st.last_pulled_at if st else None
+        nxt = st.next_due_at if st else None
+        due = src["key"] != "customs-ted-eu" and (nxt is None or nxt <= now)
+        cards.append({
+            **src,
+            "presenter_query": PRESENTER_QUERY,
+            "aio_query": AIO_QUERY,
+            "blind_spot": BLIND_SPOT,
+            "account_status": (st.account_status if st else "") or src["account"],
+            "last_pulled_at": last,
+            "next_due_at": nxt,
+            "last_output_count": st.last_output_count if st else 0,
+            "total_output": st.total_output if st else 0,
+            "due": due,
+        })
+    return cards
+
+
+def _state(db: Session, key: str) -> CustomsSourceState:
+    if key not in SOURCE_KEYS:
+        raise ValueError("unknown customs source")
+    st = db.query(CustomsSourceState).filter_by(source_key=key).first()
+    if st is None:
+        st = CustomsSourceState(source_key=key)
+        db.add(st)
+        db.flush()
+    return st
+
+
+def mark_pulled(db: Session, key: str, output_count: int,
+                now: datetime | None = None) -> CustomsSourceState:
+    now = now or datetime.utcnow()
+    src = next(s for s in SOURCES if s["key"] == key) if key in SOURCE_KEYS else None
+    if src is None:
+        raise ValueError("unknown customs source")
+    st = _state(db, key)
+    st.last_pulled_at = now
+    st.next_due_at = now + timedelta(days=src["cadence_days"])
+    st.last_output_count = max(0, int(output_count or 0))
+    st.total_output = (st.total_output or 0) + st.last_output_count
+    db.commit()
+    return st
+
+
+def set_account_status(db: Session, key: str, status: str) -> CustomsSourceState:
+    st = _state(db, key)
+    st.account_status = (status or "").strip()[:100]
+    db.commit()
+    return st
