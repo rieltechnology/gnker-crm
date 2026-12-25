@@ -1,5 +1,5 @@
 """Free customs source registry batch 1 (2026-12-25 plan):
-8 source cards, pull bookkeeping, import source refinement."""
+14 source cards, pull bookkeeping, import source refinement."""
 
 from datetime import datetime, timedelta
 
@@ -30,10 +30,10 @@ def _db():
     return s
 
 
-def test_registry_eight_sources_no_shipscout():
+def test_registry_fourteen_sources_no_shipscout():
     db = _db()
     cards = cs.registry(db)
-    assert len(cards) == 8
+    assert len(cards) == 14
     names = [c["name"] for c in cards]
     assert "ImportYeti" in names and "TED 欧盟招标" in names
     assert not any("ShipScout" in n for n in names)
@@ -104,3 +104,19 @@ def test_normalize_source():
     assert cs.normalize_source("customs-sunat-pe") == "customs-sunat-pe"
     assert cs.normalize_source("") == "customs-data"
     assert cs.normalize_source("customs-shipscout-trial") == "customs-data"
+
+
+def test_expanded_sources_and_keys():
+    db = _db()
+    cards = {c["key"]: c for c in cs.registry(db)}
+    for key in ("customs-hmrc-uk", "customs-cid-ca", "customs-arca-ar",
+                "customs-dna-uy", "customs-company-atlas", "customs-export-genius"):
+        assert key in cards
+        assert cs.normalize_source(key) == key
+    assert "未核实" in cards["customs-company-atlas"]["notes"]
+    assert "未核实" in cards["customs-export-genius"]["notes"]
+    assert "50 credits" in cards["customs-company-atlas"]["quota"]
+    rows = acq.parse_customs_payload("Thames AV Ltd | United Kingdom")
+    acq.confirm_customs_import(db, rows, source="customs-hmrc-uk")
+    cand = db.query(AcquisitionCandidate).filter_by(company_name="Thames AV Ltd").one()
+    assert cand.source == "customs-hmrc-uk"

@@ -1,5 +1,5 @@
 """Free single-country customs data source registry (batch 1,
-2026-12-25 plan). Code-defined 8 sources; DB state only records
+2026-12-25 plan). Code-defined 14 sources; DB state only records
 pull cadence bookkeeping. No automated scraping anywhere: every
 source is pulled manually in the owner's browser, names land in
 the candidate queue PENDING via the existing customs import.
@@ -75,6 +75,42 @@ SOURCES = [
         "notes": "本国 HS 10 位子目对应 8471.60 / 8471.41，查前核对。",
     },
     {
+        "key": "customs-hmrc-uk", "name": "英国 HMRC Find UK Traders", "country": "英国",
+        "kind": "进口商带名（官方）", "quota": "完全免费，CSV，月更",
+        "cadence_days": 30, "cadence_label": "每月", "account": "免注册",
+        "url": "https://www.gov.uk/government/statistics/importers-and-exporters-data-for-the-uk",
+        "presenter_url": "https://www.gov.uk/government/statistics/importers-and-exporters-data-for-the-uk",
+        "aio_url": "https://www.gov.uk/government/statistics/importers-and-exporters-data-for-the-uk",
+        "notes": "按商品编码 847160 / 847141 分开查进口商名+地址+交易月份；无量/值/来源国，<3 家细码只显大类。2027-03 起停 bulk 命名文件，交互搜索保留。",
+    },
+    {
+        "key": "customs-cid-ca", "name": "加拿大 Importers Database", "country": "加拿大",
+        "kind": "主要进口商带名（官方）", "quota": "政府免费，开放数据 CSV",
+        "cadence_days": 90, "cadence_label": "每季", "account": "免注册",
+        "url": "https://ised-isde.canada.ca/site/ised/en/canadian-importers-database",
+        "presenter_url": "https://ised-isde.canada.ca/site/ised/en/canadian-importers-database",
+        "aio_url": "https://ised-isde.canada.ca/site/ised/en/canadian-importers-database",
+        "notes": "HS6 847160 / 847141 分开查主要进口商（合计至多 80% 进口额）名+城市；数据滞后，含报关行需筛。",
+    },
+    {
+        "key": "customs-arca-ar", "name": "阿根廷 ARCA / AImport.ar", "country": "阿根廷",
+        "kind": "逐票进口带名（官方）", "quota": "免费浏览，月度公开文件",
+        "cadence_days": 30, "cadence_label": "每月", "account": "AImport 免费注册看 12 月",
+        "url": "https://aimport.ar",
+        "presenter_url": "https://aimport.ar",
+        "aio_url": "https://aimport.ar",
+        "notes": "税目 8471.60 / 8471.41 分开查进口商名（截断）+原产+值+量；无货物描述文本。",
+    },
+    {
+        "key": "customs-dna-uy", "name": "乌拉圭 DNA DUA", "country": "乌拉圭",
+        "kind": "申报带名（官方）", "quota": "每日公开申报文件",
+        "cadence_days": 90, "cadence_label": "每季", "account": "免注册",
+        "url": "https://www.aduanas.gub.uy",
+        "presenter_url": "https://www.aduanas.gub.uy",
+        "aio_url": "https://www.aduanas.gub.uy",
+        "notes": "NCM 前 6 位 847160 / 847141 分开筛公司名+税号；原始文件需解析，无货物描述文本，产量预期低。",
+    },
+    {
         "key": "customs-comext-eu", "name": "欧盟 Comext", "country": "欧盟 27 国",
         "kind": "CN8 汇总定国（无买家名）", "quota": "免费，批量下载需注册",
         "cadence_days": 90, "cadence_label": "每季", "account": "批量下载需 Eurostat 账号",
@@ -91,6 +127,24 @@ SOURCES = [
         "presenter_url": "https://ted.europa.eu",
         "aio_url": "https://ted.europa.eu",
         "notes": "现状自动周跑，只跑一体机；此卡只记账，不用手动拉。",
+    },
+    {
+        "key": "customs-company-atlas", "name": "The Company Atlas（未核实）", "country": "36 市场（含亚洲）",
+        "kind": "逐票申报带名（免费额度）", "quota": "50 credits/月，无卡（未注册实测）",
+        "cadence_days": 30, "cadence_label": "每月 50 credits 预算", "account": "Google 登录（未核实）",
+        "url": "https://www.thecompanyatlas.com/mcp/pricing",
+        "presenter_url": "https://www.thecompanyatlas.com/mcp/pricing",
+        "aio_url": "https://www.thecompanyatlas.com/mcp/pricing",
+        "notes": "未核实：未注册实测，数据来源合法性未核实，名单只作线索人工核。50 次/月精打细算，先排名后明细；847160 / 847141 分开，补印尼/越南/菲律宾/巴基斯坦/孟加拉空白。",
+    },
+    {
+        "key": "customs-export-genius", "name": "Export Genius（未核实）", "country": "36 国（样本免费）",
+        "kind": "海关带名（免费档/试用）", "quota": "$0 档限量 + 7 天试用无卡（未注册实测）",
+        "cadence_days": 365, "cadence_label": "一次性试用冲刺", "account": "免费注册（未核实）",
+        "url": "https://www.exportgenius.in/company/plan-and-pricing",
+        "presenter_url": "https://www.exportgenius.in/company/plan-and-pricing",
+        "aio_url": "https://www.exportgenius.in/company/plan-and-pricing",
+        "notes": "未核实：额度说法不一。试用期集中冲刺 847160 / 847141 目标国，导出受限则手工记；勿多账号薅额度。",
     },
 ]
 
@@ -111,7 +165,7 @@ def source_label(source: str) -> str:
 
 
 def registry(db: Session, now: datetime | None = None) -> list[dict]:
-    """8 source cards merged with pull state; due = never pulled
+    """14 source cards merged with pull state; due = never pulled
     or next_due passed (TED excluded, it auto-runs weekly)."""
     now = now or datetime.utcnow()
     states = {s.source_key: s for s in db.query(CustomsSourceState).all()}
