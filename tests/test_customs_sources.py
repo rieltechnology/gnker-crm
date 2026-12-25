@@ -113,8 +113,8 @@ def test_expanded_sources_and_keys():
                 "customs-dna-uy", "customs-company-atlas", "customs-export-genius"):
         assert key in cards
         assert cs.normalize_source(key) == key
-    assert "未核实" in cards["customs-company-atlas"]["notes"]
-    assert "未核实" in cards["customs-export-genius"]["notes"]
+    assert "需账号" in cards["customs-company-atlas"]["notes"]
+    assert "人工" in cards["customs-export-genius"]["notes"]
     assert "50 credits" in cards["customs-company-atlas"]["quota"]
     rows = acq.parse_customs_payload("Thames AV Ltd | United Kingdom")
     acq.confirm_customs_import(db, rows, source="customs-hmrc-uk")
@@ -126,7 +126,8 @@ def test_auto_sources_labelled():
     db = _db()
     cards = {c["key"]: c for c in cs.registry(db)}
     assert cs.AUTO_SOURCE_KEYS == {
-        "customs-hmrc-uk", "customs-cid-ca", "customs-ted-eu"}
+        "customs-hmrc-uk", "customs-cid-ca", "customs-ted-eu",
+        "customs-sunat-pe", "customs-comext-eu"}
     assert cards["customs-hmrc-uk"]["cadence_label"] == "每月（已自动月拉）"
     assert cards["customs-cid-ca"]["cadence_label"] == "每季（已自动季拉）"
     auto = [k for k, c in cards.items() if c["auto"]]

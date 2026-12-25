@@ -29,7 +29,7 @@ SOURCES = [
         "url": "https://www.importyeti.com",
         "presenter_url": "https://www.importyeti.com/search?q=wireless+presenter",
         "aio_url": "https://www.importyeti.com/search?q=all-in-one+computer",
-        "notes": "人工浏览器搜 HS+关键词，抄录公司名/官网导入。条款禁自动化抓取。",
+        "notes": "人工：条款§6.2禁爬站；合规自动只有官方API/MCP（需注册取key+买credits，搜索0.1/明细1 credit），未买前人工浏览器搜导入。",
     },
     {
         "key": "customs-importdoor", "name": "ImportDoor", "country": "美国（海运）",
@@ -38,7 +38,7 @@ SOURCES = [
         "url": "https://importdoor.com",
         "presenter_url": "https://importdoor.com",
         "aio_url": "https://importdoor.com",
-        "notes": "用 5 个档案深挖 ImportYeti 命中的分销商，不浪费在品牌方/工厂。",
+        "notes": "人工：条款明禁crawling/scraping、无公开API（私有API须书面许可）；用5个档案深挖ImportYeti命中分销商。",
     },
     {
         "key": "customs-zauba", "name": "Zauba", "country": "美国提单 + 印度出口",
@@ -47,16 +47,17 @@ SOURCES = [
         "url": "https://www.zauba.com",
         "presenter_url": "https://www.zauba.com",
         "aio_url": "https://www.zauba.com",
-        "notes": "补 ImportYeti 盲区，印度出口侧看买家。",
+        "notes": "人工：API private beta未公开，条款禁自动化批量绕限；人工查补ImportYeti盲区。",
     },
     {
         "key": "customs-sunat-pe", "name": "秘鲁 SUNAT / Aduanet", "country": "秘鲁",
-        "kind": "进口带买家名", "quota": "免费公开（验证码）",
-        "cadence_days": 90, "cadence_label": "每季", "account": "免注册",
+        "kind": "进口带买家名", "quota": "免费公开周包（仅保留2个月）",
+        "cadence_days": 7, "cadence_label": "每周（已自动周拉）", "account": "免注册",
+        "auto": True,
         "url": "https://www.aduanet.gob.pe",
         "presenter_url": "https://www.aduanet.gob.pe",
         "aio_url": "https://www.aduanet.gob.pe",
-        "notes": "本国 HS 10 位子目：8471.60 / 8471.41 对应子目查前核对一遍。",
+        "notes": "已自动周拉官方周ZIP（DBF流式筛PART_NANDI 847160/847141，DNOMBRE带名截断40字，实测一包53家）；只保留2个月不能断拉。",
     },
     {
         "key": "customs-dian-co", "name": "哥伦比亚 DIAN", "country": "哥伦比亚",
@@ -65,7 +66,7 @@ SOURCES = [
         "url": "https://www.dian.gov.co",
         "presenter_url": "https://www.dian.gov.co",
         "aio_url": "https://www.dian.gov.co",
-        "notes": "本国 HS 10 位子目对应 8471.60 / 8471.41，查前核对。",
+        "notes": "暂人工：官方月文件带名+NIT但单包234MB（2026-11实测），流式可做但重，排期后自动；先人工/目录交叉。",
     },
     {
         "key": "customs-senae-ec", "name": "厄瓜多尔 SENAE", "country": "厄瓜多尔",
@@ -74,7 +75,7 @@ SOURCES = [
         "url": "https://www.aduana.gob.ec",
         "presenter_url": "https://www.aduana.gob.ec",
         "aio_url": "https://www.aduana.gob.ec",
-        "notes": "本国 HS 10 位子目对应 8471.60 / 8471.41，查前核对。",
+        "notes": "暂人工：官方月文件带名+NIT但单包234MB（2026-11实测），流式可做但重，排期后自动；先人工/目录交叉。",
     },
     {
         "key": "customs-hmrc-uk", "name": "英国 HMRC Find UK Traders", "country": "英国",
@@ -103,7 +104,7 @@ SOURCES = [
         "url": "https://aimport.ar",
         "presenter_url": "https://aimport.ar",
         "aio_url": "https://aimport.ar",
-        "notes": "税目 8471.60 / 8471.41 分开查进口商名（截断）+原产+值+量；无货物描述文本。不自动拉：官方月度 ZIP 解压 0.6–1.5GB 且无复用许可声明，服务器吃不消，人工查。",
+        "notes": "暂人工：官方月ZIP带名流式解析可行（内存无关），但ARCA下载页JS渲染、直达URL未核实，核实后自动；AImport第三方不依赖。",
     },
     {
         "key": "customs-dna-uy", "name": "乌拉圭 DNA DUA", "country": "乌拉圭",
@@ -112,16 +113,17 @@ SOURCES = [
         "url": "https://www.aduanas.gub.uy",
         "presenter_url": "https://www.aduanas.gub.uy",
         "aio_url": "https://www.aduanas.gub.uy",
-        "notes": "NCM 前 6 位 847160 / 847141 分开筛公司名+税号；原始文件需解析，无货物描述文本，产量预期低。不自动拉：官方开放 FTP 直达路径未核实，人工查。",
+        "notes": "暂人工：官方匿名FTP日XML带名+RUT，路径已核实但服务器FTP出口未测通，测通后自动日拉。",
     },
     {
         "key": "customs-comext-eu", "name": "欧盟 Comext", "country": "欧盟 27 国",
-        "kind": "CN8 汇总定国（无买家名）", "quota": "免费，批量下载需注册",
-        "cadence_days": 90, "cadence_label": "每季", "account": "批量下载需 Eurostat 账号",
+        "kind": "CN8 汇总定国（无买家名）", "quota": "免费官方API免账号",
+        "cadence_days": 90, "cadence_label": "每季（已自动季拉）", "account": "免注册",
+        "auto": True,
         "url": "https://ec.europa.eu/eurostat/comext",
         "presenter_url": "https://ec.europa.eu/eurostat/comext",
         "aio_url": "https://ec.europa.eu/eurostat/comext",
-        "notes": "只定目标国排序（CN 84716000 / 84714100 进口国），不产名单；欧盟买家名官方不公开，不买镜像名单。",
+        "notes": "已自动季拉Eurostat官方API（DS-045409，847160/847141分开，partner=CN，EU各国近12月进口额排名存卡片）；只定国不产名单。",
     },
     {
         "key": "customs-ted-eu", "name": "TED 欧盟招标", "country": "欧盟",
@@ -140,7 +142,7 @@ SOURCES = [
         "url": "https://www.thecompanyatlas.com/mcp/pricing",
         "presenter_url": "https://www.thecompanyatlas.com/mcp/pricing",
         "aio_url": "https://www.thecompanyatlas.com/mcp/pricing",
-        "notes": "未核实：未注册实测，数据来源合法性未核实，名单只作线索人工核。50 次/月精打细算，先排名后明细；847160 / 847141 分开，补印尼/越南/菲律宾/巴基斯坦/孟加拉空白。",
+        "notes": "需账号后自动：官方MCP+Google登录，50 credits/月（排名工具1credit/市场品类）；授权前人工。无欧盟市场，补亚洲空白。",
     },
     {
         "key": "customs-export-genius", "name": "Export Genius（未核实）", "country": "36 国（样本免费）",
@@ -149,13 +151,14 @@ SOURCES = [
         "url": "https://www.exportgenius.in/company/plan-and-pricing",
         "presenter_url": "https://www.exportgenius.in/company/plan-and-pricing",
         "aio_url": "https://www.exportgenius.in/company/plan-and-pricing",
-        "notes": "未核实：额度说法不一。试用期集中冲刺 847160 / 847141 目标国，导出受限则手工记；勿多账号薅额度。",
+        "notes": "人工：条款禁scrape，API须付费+销售审批无免费档；免费档人工评估，勿多账号。",
     },
 ]
 
 SOURCE_KEYS = {s["key"] for s in SOURCES}
 # Official open-data sources pulled automatically (HMRC monthly,
-# Canada quarterly, TED weekly); every other source is manual.
+# Canada/Comext quarterly, Peru/TED weekly); rest manual with reason
+# in notes (terms ban / account+credits / heavy file / FTP untested).
 AUTO_SOURCE_KEYS = {s["key"] for s in SOURCES if s.get("auto")}
 SOURCE_LABELS = {s["key"]: s["name"] for s in SOURCES}
 GENERIC_SOURCE = "customs-data"
@@ -194,6 +197,7 @@ def registry(db: Session, now: datetime | None = None) -> list[dict]:
             "next_due_at": nxt,
             "last_output_count": st.last_output_count if st else 0,
             "total_output": st.total_output if st else 0,
+            "last_summary": (st.last_summary if st else "") or "",
             "due": due,
         })
     return cards
@@ -211,7 +215,8 @@ def _state(db: Session, key: str) -> CustomsSourceState:
 
 
 def mark_pulled(db: Session, key: str, output_count: int,
-                now: datetime | None = None) -> CustomsSourceState:
+                now: datetime | None = None,
+                summary: str = "") -> CustomsSourceState:
     now = now or datetime.utcnow()
     src = next(s for s in SOURCES if s["key"] == key) if key in SOURCE_KEYS else None
     if src is None:
@@ -221,6 +226,8 @@ def mark_pulled(db: Session, key: str, output_count: int,
     st.next_due_at = now + timedelta(days=src["cadence_days"])
     st.last_output_count = max(0, int(output_count or 0))
     st.total_output = (st.total_output or 0) + st.last_output_count
+    if summary:
+        st.last_summary = summary[:4000]
     db.commit()
     return st
 

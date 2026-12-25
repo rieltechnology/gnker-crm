@@ -119,3 +119,72 @@ def test_run_auto_pull_imports_pending_and_marks_registry():
     # Second run same day: nothing due, no duplicates.
     assert cap.run_auto_pull(db, now=now, fetchers=fetchers) == {}
     assert db.query(AcquisitionCandidate).count() == 5
+
+
+def _dbf_bytes(records):
+    import struct as _st
+    fields = [("LIBR_TRIBU", 11), ("DNOMBRE", 40), ("PAIS_ORIGE", 3),
+              ("PART_NANDI", 10)]
+    rlen = 1 + sum(ln for _, ln in fields)
+    hlen = 32 + 32 * len(fields) + 1
+    out = bytearray(32)
+    out[0] = 0x03
+    out[4:12] = _st.pack("<IHH", len(records), hlen, rlen)
+    for fname, ln in fields:
+        d = bytearray(32)
+        d[:len(fname)] = fname.encode()
+        d[11] = ord("C")
+        d[16] = ln
+        out += d
+    out += b"\x0d"
+    for rec in records:
+        row = b" "
+        for (fname, ln), val in zip(fields, rec):
+            row += val.encode("latin-1")[:ln].ljust(ln, b" ")
+        out += row
+    return bytes(out)
+
+
+def test_peru_dbf_stream_filter():
+    import io as _io
+    data = _dbf_bytes([
+        ("20100000001", "ACME PERU S.A.C.", "156", "8471602000"),
+        ("20100000001", "ACME PERU S.A.C.", "156", "8471602000"),
+        ("20200000002", "BETA PERU S.A.", "156", "8471410000"),
+        ("20300000003", "OTHER S.A.", "156", "9999990000"),
+        ("20400000004", "No Disponible - Ley 29733", "156", "8471602000"),
+    ])
+    rows = cap._parse_peru_dbf(_io.BytesIO(data))
+    assert [r["company_name"] for r in rows] == ["Acme Peru S.A.C.",
+                                                 "Beta Peru S.A."]
+    assert "本包 2 票" in rows[0]["notes"]
+    assert all(r["country"] == "秘鲁" for r in rows)
+
+
+def test_comext_summary_decode():
+    # dims freq,reporter,partner,product,flow,indicators,time
+    payload = {
+        "id": ["freq", "reporter", "partner", "product", "flow",
+               "indicators", "time"],
+        "size": [1, 2, 1, 1, 1, 1, 2],
+        "dimension": {"reporter": {"category": {
+            "index": {"DE": 0, "FR": 1},
+            "label": {"DE": "Germany", "FR": "France"}}}},
+        "value": {"0": 1000000, "1": 500000, "2": 3000000, "3": 0},
+    }
+    count, summary = cap.fetch_comext_summary(
+        get=lambda url, params=None, **kw: _Resp(payload),
+        now=datetime(2026, 12, 25), sleep=lambda s: None)
+    assert count == 2
+    assert "France €3.0M" in summary and "Germany €1.5M" in summary
+    assert "8471.60" in summary and "8471.41" in summary
+
+
+def test_auto_source_keys_five():
+    assert cs.AUTO_SOURCE_KEYS == {
+        "customs-hmrc-uk", "customs-cid-ca", "customs-ted-eu",
+        "customs-sunat-pe", "customs-comext-eu"}
+    manual = [s for s in cs.SOURCES if not s.get("auto")]
+    assert len(manual) == 9
+    assert all(("人工" in s["notes"] or "需账号" in s["notes"])
+               for s in manual)

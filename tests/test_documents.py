@@ -480,7 +480,7 @@ def test_migration_creates_documents_tables(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/docs-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["c9d1e2f3a406"]  # quote requests migration
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["d0e2f3a4b507"]  # quote requests migration
     command.upgrade(cfg, "head")
     inspector = inspect(create_engine(db_url))
     for table in ("document_sequences", "proforma_invoices", "sales_contracts"):

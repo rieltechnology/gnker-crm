@@ -13,9 +13,19 @@ download/API, no account, no scraping of commercial sites:
   file is XLSB binary and is skipped in favour of the newest
   parseable year). Quarterly check; data itself is annual/lagged.
 
-Argentina ARCA monthly ZIPs decompress to 0.6-1.5 GB with no reuse
-licence stated — too heavy for this server, stays manual. Uruguay
-DNA open FTP direct path unverified — stays manual.
+- Peru SUNAT/Aduanet weekly ZIP (official transparency-law bulk
+  file, kept only 2 months): DBF streamed, PART_NANDI prefix
+  847160/847141, DNOMBRE importer name. Weekly.
+- EU Comext Eurostat DS-045409 official API (no account): HS6
+  847160/847141 imports from CN by EU reporter, last 12 months,
+  ranking stored as card summary (aggregate, no buyer names).
+
+Manual with reason (2026-12-25 survey): ImportYeti/ImportDoor/
+Zauba/Export Genius terms ban scraping (official API needs
+credits/paid approval); Company Atlas needs Google OAuth MCP
+(50 credits/mo); Colombia DIAN official file 234 MB/pack heavy;
+Argentina ARCA direct URL unverified (JS page); Uruguay FTP
+egress untested; Ecuador open CSV has no importer names.
 
 Rows land via confirm_customs_import: PENDING candidates, deduped
 against candidates/companies/leads, source stamped. Nothing becomes
@@ -25,6 +35,8 @@ the created count so the card shows output and next due date.
 
 import csv
 import io
+import re
+import struct
 import time
 import zipfile
 from datetime import datetime
@@ -181,9 +193,138 @@ def fetch_canada_rows(get=httpx.get, sleep=time.sleep) -> list[dict]:
     return []
 
 
+
+PERU_PAGE = "http://www.aduanet.gob.pe/aduanas/informae/presentacion_bases_web.htm"
+PERU_BASE = "http://www.aduanet.gob.pe/aduanas/informae/"
+COMEXT_API = ("https://ec.europa.eu/eurostat/api/comext/dissemination"
+              "/statistics/1.0/data/DS-045409")
+EU_REPORTERS = ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI",
+                "FR", "DE", "EL", "HU", "IE", "IT", "LV", "LT", "LU",
+                "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"]
+
+
+def _parse_peru_dbf(stream) -> list[dict]:
+    """Stream a SUNAT MA DBF: fixed-width records, keep importers
+    whose PART_NANDI starts 847160/847141. Memory = one record."""
+    hdr = stream.read(32)
+    if len(hdr) < 32:
+        return []
+    nrec, hlen, rlen = struct.unpack("<IHH", hdr[4:12])
+    rest = stream.read(hlen - 32)
+    fields, off = [], 1
+    for i in range(0, len(rest) - 31, 32):
+        d = rest[i:i + 32]
+        if d[0] == 0x0D:
+            break
+        fname = d[:11].split(b"\x00")[0].decode("latin-1")
+        fields.append((fname, off, d[16]))
+        off += d[16]
+    pos = {f: (o, ln) for f, o, ln in fields}
+    if "PART_NANDI" not in pos or "DNOMBRE" not in pos:
+        return []
+
+    def cell(rec, fname):
+        o, ln = pos[fname]
+        return rec[o:o + ln].decode("latin-1", "replace").strip()
+
+    labels = dict(HS_LINES)
+    seen: dict[tuple, dict] = {}
+    for _ in range(nrec):
+        rec = stream.read(rlen)
+        if len(rec) < rlen:
+            break
+        if rec[0:1] == b"*":  # deleted
+            continue
+        hs = cell(rec, "PART_NANDI")[:6]
+        if hs not in labels:
+            continue
+        name = cell(rec, "DNOMBRE")
+        if not name or name.lower().startswith("no disponible"):
+            continue
+        key = (hs, name.upper())
+        row = seen.setdefault(key, {
+            "company_name": name.title() if name.isupper() else name,
+            "website": "", "country": "秘鲁", "city": "",
+            "notes": f"{labels[hs]}；SUNAT 周包进口申报；"
+                     f"RUC {cell(rec, 'LIBR_TRIBU') if 'LIBR_TRIBU' in pos else ''}；"
+                     f"原产 {cell(rec, 'PAIS_ORIGE') if 'PAIS_ORIGE' in pos else ''}",
+            "_hits": 0})
+        row["_hits"] += 1
+    rows = sorted(seen.values(), key=lambda r: -r["_hits"])[:MAX_PER_HS * 2]
+    for r in rows:
+        r["notes"] += f"；本包 {r.pop('_hits')} 票"
+    return rows
+
+
+def fetch_peru_rows(get=httpx.get, sleep=time.sleep) -> list[dict]:
+    """Latest MA weekly ZIP from the official Aduanet page."""
+    page = _get(get, PERU_PAGE, timeout=60).text
+    zips = re.findall(r"ma\d+\.zip", page, flags=re.I)
+    if not zips:
+        return []
+    # Page lists newest last in each block; take max by embedded date.
+    latest = sorted(set(z.lower() for z in zips))[-1]
+    sleep(REQUEST_PAUSE)
+    content = _get(get, PERU_BASE + latest, timeout=300).content
+    zf = zipfile.ZipFile(io.BytesIO(content))
+    rows = []
+    for name in zf.namelist():
+        if name.lower().endswith(".dbf"):
+            with zf.open(name) as fh:
+                rows.extend(_parse_peru_dbf(fh))
+    return rows
+
+
+def fetch_comext_summary(get=httpx.get, now: datetime | None = None,
+                         sleep=time.sleep) -> tuple[int, str]:
+    """EU imports from CN, HS6 separate, last 12 available months
+    (3-month lag), ranked by reporter. Aggregate only."""
+    now = now or datetime.utcnow()
+    months, y, m = [], now.year, now.month - 3
+    for _ in range(12):
+        while m <= 0:
+            y, m = y - 1, m + 12
+        months.append(f"{y}-{m:02d}")
+        m -= 1
+    lines, total_reporters = [], 0
+    for hs, label in HS_LINES:
+        params = [("format", "JSON"), ("lang", "EN"), ("freq", "M"),
+                  ("product", hs), ("flow", "1"), ("partner", "CN"),
+                  ("indicators", "VALUE_IN_EUROS")]
+        params += [("reporter", r) for r in EU_REPORTERS]
+        params += [("time", t) for t in months]
+        data = _get(get, COMEXT_API, params=params, timeout=120).json()
+        dims, sizes = data.get("id", []), data.get("size", [])
+        rep_idx = data["dimension"]["reporter"]["category"]["index"]
+        rep_label = data["dimension"]["reporter"]["category"].get("label", {})
+        # Row-major strides, last dimension fastest.
+        strides = []
+        acc = 1
+        for size in reversed(sizes):
+            strides.append(acc)
+            acc *= max(size, 1)
+        strides.reverse()
+        rep_pos = dims.index("reporter")
+        totals: dict[str, float] = {}
+        for flat, val in (data.get("value") or {}).items():
+            idx = int(flat)
+            rep_i = (idx // strides[rep_pos]) % sizes[rep_pos]
+            code = next((c for c, i in rep_idx.items() if i == rep_i), "")
+            if code:
+                totals[code] = totals.get(code, 0) + float(val)
+        ranked = sorted(totals.items(), key=lambda kv: -kv[1])
+        total_reporters = max(total_reporters, len(ranked))
+        top = "；".join(
+            f"{rep_label.get(c, c).split(' (')[0]} €{v / 1e6:.1f}M"
+            for c, v in ranked[:8])
+        lines.append(f"{label} 自华进口近12月（{months[-1]}~{months[0]}）：{top or '无数据'}")
+        sleep(REQUEST_PAUSE)
+    return total_reporters, "。".join(lines) + "。（Eurostat Comext DS-045409）"
+
 AUTO_SOURCES = {
     "customs-hmrc-uk": fetch_hmrc_rows,
     "customs-cid-ca": fetch_canada_rows,
+    "customs-sunat-pe": fetch_peru_rows,
 }
 
 
@@ -205,4 +346,12 @@ def run_auto_pull(db: Session, now: datetime | None = None,
         result = acquisition.confirm_customs_import(db, rows, source=key)
         customs_sources.mark_pulled(db, key, result["created"], now=now)
         stats[key] = {"fetched": len(rows), **result}
+    # Comext is aggregate-only: summary on the card, no candidates.
+    key = "customs-comext-eu"
+    if cards.get(key, {}).get("due") and (
+            fetchers is AUTO_SOURCES or key in fetchers):
+        count, summary = (fetchers.get(key) or fetch_comext_summary)()
+        customs_sources.mark_pulled(db, key, count, now=now,
+                                    summary=summary)
+        stats[key] = {"fetched": count, "summary": summary}
     return stats

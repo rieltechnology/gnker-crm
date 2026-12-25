@@ -438,3 +438,4 @@ class CustomsSourceState(Base):
     next_due_at: Mapped[datetime | None] = mapped_column(DateTime)
     last_output_count: Mapped[int] = mapped_column(Integer, default=0)
     total_output: Mapped[int] = mapped_column(Integer, default=0)
+    last_summary: Mapped[str] = mapped_column(Text, default="")
