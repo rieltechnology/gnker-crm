@@ -127,7 +127,8 @@ def test_auto_sources_labelled():
     cards = {c["key"]: c for c in cs.registry(db)}
     assert cs.AUTO_SOURCE_KEYS == {
         "customs-hmrc-uk", "customs-cid-ca", "customs-ted-eu",
-        "customs-sunat-pe", "customs-comext-eu"}
+        "customs-sunat-pe", "customs-comext-eu", "customs-arca-ar",
+        "customs-dna-uy", "customs-dian-co"}
     assert cards["customs-hmrc-uk"]["cadence_label"] == "每月（已自动月拉）"
     assert cards["customs-cid-ca"]["cadence_label"] == "每季（已自动季拉）"
     auto = [k for k, c in cards.items() if c["auto"]]

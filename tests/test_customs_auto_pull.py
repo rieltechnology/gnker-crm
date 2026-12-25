@@ -180,11 +180,76 @@ def test_comext_summary_decode():
     assert "8471.60" in summary and "8471.41" in summary
 
 
-def test_auto_source_keys_five():
-    assert cs.AUTO_SOURCE_KEYS == {
-        "customs-hmrc-uk", "customs-cid-ca", "customs-ted-eu",
-        "customs-sunat-pe", "customs-comext-eu"}
+def test_manual_notes_explain():
     manual = [s for s in cs.SOURCES if not s.get("auto")]
-    assert len(manual) == 9
     assert all(("人工" in s["notes"] or "需账号" in s["notes"])
                for s in manual)
+
+
+def test_argentina_lst_stream_dedupe():
+    import io as _io
+    def line(dest, item, name, ncm, cod):
+        cols = ["001", dest, item, "202611", name, "1", "U", "2",
+                "100", "999", "DOL", "310", "310", ncm, cod, "5"]
+        return ("'".join(cols) + "\n").encode("latin-1")
+    data = b"".join([
+        line("D1", "1", "ACME SA", "8471.60.52", "010"),
+        line("D1", "1", "ACME SA", "8471.60.52", "424"),  # dup item
+        line("D2", "1", "BETA SA", "8471.41.00", "010"),
+        line("D3", "1", "OTHER SA", "9999.99.99", "010"),
+    ])
+    rows = cap._parse_ar_lst(_io.BytesIO(data))
+    assert [r["company_name"] for r in rows] == ["Acme Sa", "Beta Sa"]
+    assert all("本包 1 票" in r["notes"] for r in rows)
+
+
+def test_uruguay_xml_stream():
+    import io as _io
+    xml = b"""<?xml version="1.0" encoding="ISO-8859-1"?>
+<ROOT><ROWSET_DUASDIA>
+<ROW_DUASDIA><DDTIPO_REGI>I</DDTIPO_REGI><DDPAIS_ORIGE>156</DDPAIS_ORIGE>
+<DDPART_NANDI>8471609000</DDPART_NANDI><DDLIBR_TRIBU>218505610014</DDLIBR_TRIBU>
+<DDDNOMBRE>MA IMPORTACIONES SAS</DDDNOMBRE></ROW_DUASDIA>
+<ROW_DUASDIA><DDTIPO_REGI>T</DDTIPO_REGI><DDPART_NANDI>8471609000</DDPART_NANDI>
+<DDDNOMBRE>TRANSIT SA</DDDNOMBRE></ROW_DUASDIA>
+</ROWSET_DUASDIA></ROOT>"""
+    rows = cap._parse_uy_xml(_io.BytesIO(xml))
+    assert [r["company_name"] for r in rows] == ["Ma Importaciones Sas"]
+    assert "RUT 218505610014" in rows[0]["notes"]
+
+
+def test_dian_slice_discovery_and_xlsx(tmp_path):
+    html = ('<a href="/dian/cifras/Documents/x/importaciones-octubre-31-2026.zip">a</a>'
+            '<a href="/dian/cifras/Documents/x/importaciones-noviembre-30-2026.zip">b</a>'
+            '<a href="/dian/cifras/Documents/x/exportaciones-diciembre-31-2026.zip">c</a>')
+    assert cap._dian_latest_slice_url(html).endswith(
+        "importaciones-noviembre-30-2026.zip")
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["NUMERO_DE_FORMULARIO", "NIT_IMPORTADOR",
+               "RAZON_SOCIAL_IMPORTADOR"] + [""] * 37 +
+              ["SUBPARTIDA_ARANCELARIA", "", "", "CODIGO_PAIS_ORIGEN"])
+    # AO is column 41, AV is 48: pad precisely
+    def row(form, nit, name, hs, origin):
+        cells = [""] * 48
+        cells[0], cells[1], cells[2] = form, nit, name
+        cells[40], cells[47] = hs, origin
+        return cells
+    ws.append(row("F1", 830085336, "DIGITAL MTX S.A.S", "8471602000", "CN"))
+    ws.append(row("F1", 830085336, "DIGITAL MTX S.A.S", "8471602000", "CN"))
+    ws.append(row("F2", 12345, "PERSONA NATURAL", "8471410000", "CN"))
+    path = str(tmp_path / "slice.xlsx")
+    wb.save(path)
+    rows = cap._parse_dian_xlsx(path)
+    assert [r["company_name"] for r in rows] == ["Digital Mtx S.A.S"]
+    assert "NIT 830085336" in rows[0]["notes"]
+
+
+def test_auto_source_keys_eight():
+    assert cs.AUTO_SOURCE_KEYS == {
+        "customs-hmrc-uk", "customs-cid-ca", "customs-ted-eu",
+        "customs-sunat-pe", "customs-comext-eu", "customs-arca-ar",
+        "customs-dna-uy", "customs-dian-co"}
+    manual = [s for s in cs.SOURCES if not s.get("auto")]
+    assert len(manual) == 6

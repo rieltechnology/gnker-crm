@@ -355,3 +355,298 @@ def run_auto_pull(db: Session, now: datetime | None = None,
                                     summary=summary)
         stats[key] = {"fetched": count, "summary": summary}
     return stats
+
+
+# --- Argentina ARCA / Uruguay DNA / Colombia DIAN (2026-12-25) ---
+# All official public bulk files, probed live: AR monthly ZIP
+# (impo_YYYYMM.lst, 16 cols, name 30-char truncated, no CUIT);
+# UY monthly FTP ZIP (dmingYYYYMM.xml, name+RUT+NCM); CO DIAN
+# portal slices (.zip actually 7z containing one xlsx, name+NIT).
+# Ecuador SENAE portal sits behind a bot-check and its CSV has no
+# importer names: not automated, no bypass.
+
+import ftplib
+import os
+import tempfile
+import xml.etree.ElementTree as ET
+from datetime import timedelta
+
+AR_URL = ("https://www.arca.gob.ar/operadoresComercioExterior/"
+          "informacionAgregada/download.aspx?filename={ym}.zip")
+UY_FTP_HOST = "ftp.aduanas.gub.uy"
+DIAN_PAGE = ("https://www.dian.gov.co/dian/cifras/Paginas/"
+             "Registro-de-las-Declaraciones-de-Impo-Expo.aspx")
+
+
+def _prev_month(now: datetime) -> str:
+    first = now.replace(day=1)
+    prev = first - timedelta(days=1)
+    return f"{prev.year}{prev.month:02d}"
+
+
+def _aggregate(seen: dict, country: str) -> list[dict]:
+    rows = sorted(seen.values(), key=lambda r: -r["_hits"])
+    out = []
+    per_hs: dict[str, int] = {}
+    for r in rows:
+        hs = r.pop("_hs")
+        per_hs[hs] = per_hs.get(hs, 0) + 1
+        if per_hs[hs] > MAX_PER_HS:
+            continue
+        r["notes"] += f"；本包 {r.pop('_hits')} 票"
+        out.append(r)
+    return out
+
+
+def _parse_ar_lst(stream) -> list[dict]:
+    """Stream impo_YYYYMM.lst: '-separated, dedupe item rows."""
+    labels = dict(HS_LINES)
+    seen: dict[tuple, dict] = {}
+    items: set[tuple] = set()
+    for raw in stream:
+        line = raw.decode("latin-1", "replace")
+        if "8471." not in line:
+            continue
+        cols = [c.strip() for c in line.split("'")]
+        if len(cols) < 14:
+            continue
+        ncm = cols[13].replace(".", "")
+        hs = ncm[:6]
+        if hs not in labels:
+            continue
+        item = (cols[1], cols[2], cols[13])
+        if item in items:
+            continue
+        items.add(item)
+        name = cols[4]
+        if not name:
+            continue
+        key = (hs, name.upper())
+        row = seen.setdefault(key, {
+            "company_name": name.title() if name.isupper() else name,
+            "website": "", "country": "阿根廷", "city": "",
+            "notes": f"{labels[hs]}；ARCA 月包进口申报（名30字截断）；"
+                     f"NCM {cols[13]}；原产代码 {cols[11]}",
+            "_hits": 0, "_hs": hs})
+        row["_hits"] += 1
+    return _aggregate(seen, "阿根廷")
+
+
+def fetch_argentina_rows(get=httpx.get, now: datetime | None = None,
+                         sleep=time.sleep) -> list[dict]:
+    now = now or datetime.utcnow()
+    content = _get(get, AR_URL.format(ym=_prev_month(now)),
+                   timeout=900).content
+    if content[:2] != b"PK" or len(content) < 1_000_000:
+        return []  # unpublished placeholder response
+    zf = zipfile.ZipFile(io.BytesIO(content))
+    rows = []
+    for name in zf.namelist():
+        if name.lower().startswith("impo_") and name.lower().endswith(".lst"):
+            with zf.open(name) as fh:
+                rows.extend(_parse_ar_lst(fh))
+    return rows
+
+
+def _parse_uy_xml(stream) -> list[dict]:
+    labels = dict(HS_LINES)
+    seen: dict[tuple, dict] = {}
+    for _ev, el in ET.iterparse(stream, events=("end",)):
+        if el.tag != "ROW_DUASDIA":
+            continue
+        d = {c.tag: (c.text or "").strip() for c in el}
+        el.clear()
+        hs = (d.get("DDPART_NANDI") or "")[:6]
+        if hs not in labels or d.get("DDTIPO_REGI") != "I":
+            continue
+        name = d.get("DDDNOMBRE", "")
+        if not name:
+            continue
+        key = (hs, name.upper())
+        row = seen.setdefault(key, {
+            "company_name": name.title() if name.isupper() else name,
+            "website": "", "country": "乌拉圭", "city": "",
+            "notes": f"{labels[hs]}；DNA 月包进口申报；"
+                     f"RUT {d.get('DDLIBR_TRIBU', '')}；"
+                     f"原产代码 {d.get('DDPAIS_ORIGE', '')}",
+            "_hits": 0, "_hs": hs})
+        row["_hits"] += 1
+    return _aggregate(seen, "乌拉圭")
+
+
+def fetch_uruguay_rows(now: datetime | None = None,
+                       ftp_factory=ftplib.FTP) -> list[dict]:
+    """Monthly dmYYYYMM.zip from official anonymous FTP (server
+    egress verified 2026-12-25; local VM FTP is permission-denied)."""
+    now = now or datetime.utcnow()
+    ym = _prev_month(now)
+    ftp = ftp_factory(timeout=60)
+    ftp.connect(UY_FTP_HOST, 21)
+    ftp.login()
+    try:
+        ftp.cwd(f"DUA Diarios XML/{ym[:4]}")
+        buf = io.BytesIO()
+        ftp.retrbinary(f"RETR dm{ym}.zip", buf.write)
+    finally:
+        try:
+            ftp.quit()
+        except Exception:
+            pass
+    zf = zipfile.ZipFile(io.BytesIO(buf.getvalue()))
+    rows = []
+    for name in zf.namelist():
+        if name.lower().startswith("dming") and name.lower().endswith(".xml"):
+            with zf.open(name) as fh:
+                rows.extend(_parse_uy_xml(fh))
+    return rows
+
+
+def _dian_latest_slice_url(page_html: str) -> str:
+    """Newest importaciones-...-YYYY.zip href on the DIAN page."""
+    hrefs = re.findall(r'href="([^"]+\.zip)"', page_html, flags=re.I)
+    months = {"enero": 1, "febrero": 2, "marzo": 3, "abril": 4,
+              "mayo": 5, "junio": 6, "julio": 7, "agosto": 8,
+              "septiembre": 9, "setiembre": 9, "octubre": 10,
+              "noviembre": 11, "diciembre": 12}
+    best, best_key = "", (0, 0, 0)
+    for href in hrefs:
+        low = href.lower()
+        if "importacion" not in low:
+            continue
+        m = re.search(r"([a-z]+)-(\d{1,2})-(\d{4})\.zip$", low)
+        if not m or m.group(1) not in months:
+            continue
+        key = (int(m.group(3)), months[m.group(1)], int(m.group(2)))
+        if key > best_key:
+            best, best_key = href, key
+    if best and not best.startswith("http"):
+        best = "https://www.dian.gov.co" + (
+            best if best.startswith("/") else "/" + best)
+    return best
+
+
+def _parse_dian_xlsx(path: str) -> list[dict]:
+    """Stream xlsx: sharedStrings HS-index pass, sheet pass keeping
+    target rows, sharedStrings resolve pass. Personal columns
+    (address/phone/email/signer) are never read."""
+    labels = dict(HS_LINES)
+    zf = zipfile.ZipFile(path)
+    names = zf.namelist()
+    sheet = next(n for n in names
+                 if n.startswith("xl/worksheets/sheet"))
+    hs_idx: dict[int, str] = {}
+    if "xl/sharedStrings.xml" in names:
+        idx = -1
+        with zf.open("xl/sharedStrings.xml") as fh:
+            for _ev, el in ET.iterparse(fh, events=("end",)):
+                if el.tag.endswith("}si"):
+                    idx += 1
+                    text = "".join(t.text or "" for t in el.iter()
+                                   if t.tag.endswith("}t"))
+                    if text[:6] in labels and text.isdigit():
+                        hs_idx[idx] = text[:6]
+                    el.clear()
+    kept: list[dict] = []
+    seen_forms: set[tuple] = set()
+    want_cols = {"A", "B", "C", "AO", "AV", "BH"}
+    with zf.open(sheet) as fh:
+        for _ev, el in ET.iterparse(fh, events=("end",)):
+            if not el.tag.endswith("}row"):
+                continue
+            cells = {}
+            for c in el:
+                ref = re.match(r"([A-Z]+)\d+", c.get("r", ""))
+                if not ref or ref.group(1) not in want_cols:
+                    continue
+                v = next((x.text for x in c
+                          if x.tag.endswith("}v")), None)
+                if v is None and c.get("t") == "inlineStr":
+                    v = "".join(t.text or "" for t in c.iter()
+                                if t.tag.endswith("}t")) or None
+                if v is not None:
+                    cells[ref.group(1)] = (c.get("t"), v)
+            el.clear()
+            ao = cells.get("AO")
+            if not ao:
+                continue
+            hs = hs_idx.get(int(ao[1])) if ao[0] == "s" else (
+                ao[1][:6] if ao[1][:6] in labels else None)
+            if not hs:
+                continue
+            form = cells.get("A", (None, ""))[1]
+            if (hs, form) in seen_forms:
+                continue
+            seen_forms.add((hs, form))
+            kept.append({"hs": hs, "cells": cells})
+    # Resolve shared strings referenced by kept rows.
+    need = {int(r["cells"][col][1]) for r in kept
+            for col in ("C", "AV")
+            if r["cells"].get(col, (None,))[0] == "s"}
+    resolved: dict[int, str] = {}
+    if need and "xl/sharedStrings.xml" in names:
+        idx = -1
+        with zf.open("xl/sharedStrings.xml") as fh:
+            for _ev, el in ET.iterparse(fh, events=("end",)):
+                if el.tag.endswith("}si"):
+                    idx += 1
+                    if idx in need:
+                        resolved[idx] = "".join(
+                            t.text or "" for t in el.iter()
+                            if t.tag.endswith("}t"))
+                    el.clear()
+    seen: dict[tuple, dict] = {}
+    for r in kept:
+        cells = r["cells"]
+        def val(col):
+            t, v = cells.get(col, (None, ""))
+            return resolved.get(int(v), "") if t == "s" else v
+        name = val("C").strip()
+        nit = cells.get("B", (None, ""))[1].split(".")[0]
+        if not name or len(nit) < 9:  # skip natural persons
+            continue
+        key = (r["hs"], nit or name.upper())
+        row = seen.setdefault(key, {
+            "company_name": name.title() if name.isupper() else name,
+            "website": "", "country": "哥伦比亚", "city": "",
+            "notes": f"{labels[r['hs']]}；DIAN 申报切片；NIT {nit}；"
+                     f"原产 {val('AV')}",
+            "_hits": 0, "_hs": r["hs"]})
+        row["_hits"] += 1
+    return _aggregate(seen, "哥伦比亚")
+
+
+def fetch_colombia_rows(get=httpx.get, sleep=time.sleep) -> list[dict]:
+    """Latest DIAN import slice: .zip is really 7z with one xlsx.
+    Streamed to a disk temp file (peak ~620 MB), never RAM-loaded."""
+    page = _get(get, DIAN_PAGE, timeout=120).text
+    url = _dian_latest_slice_url(page)
+    if not url:
+        return []
+    sleep(REQUEST_PAUSE)
+    content = _get(get, url, timeout=1800).content
+    tmpdir = tempfile.mkdtemp(prefix="dian-")
+    try:
+        archive = os.path.join(tmpdir, "slice.bin")
+        with open(archive, "wb") as fh:
+            fh.write(content)
+        del content
+        if open(archive, "rb").read(6) == b"7z\xbc\xaf\x27\x1c":
+            import py7zr
+            with py7zr.SevenZipFile(archive) as z:
+                z.extractall(tmpdir)
+        else:
+            with zipfile.ZipFile(archive) as z:
+                z.extractall(tmpdir)
+        xlsx = next(os.path.join(tmpdir, f) for f in os.listdir(tmpdir)
+                    if f.lower().endswith(".xlsx"))
+        return _parse_dian_xlsx(xlsx)
+    finally:
+        import shutil
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+AUTO_SOURCES.update({
+    "customs-arca-ar": fetch_argentina_rows,
+    "customs-dna-uy": fetch_uruguay_rows,
+    "customs-dian-co": fetch_colombia_rows,
+})
