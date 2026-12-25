@@ -79,7 +79,8 @@ SOURCES = [
     {
         "key": "customs-hmrc-uk", "name": "英国 HMRC Find UK Traders", "country": "英国",
         "kind": "进口商带名（官方）", "quota": "完全免费，CSV，月更",
-        "cadence_days": 30, "cadence_label": "每月", "account": "免注册",
+        "cadence_days": 30, "cadence_label": "每月（已自动月拉）", "account": "免注册",
+        "auto": True,
         "url": "https://www.gov.uk/government/statistics/importers-and-exporters-data-for-the-uk",
         "presenter_url": "https://www.gov.uk/government/statistics/importers-and-exporters-data-for-the-uk",
         "aio_url": "https://www.gov.uk/government/statistics/importers-and-exporters-data-for-the-uk",
@@ -88,7 +89,8 @@ SOURCES = [
     {
         "key": "customs-cid-ca", "name": "加拿大 Importers Database", "country": "加拿大",
         "kind": "主要进口商带名（官方）", "quota": "政府免费，开放数据 CSV",
-        "cadence_days": 90, "cadence_label": "每季", "account": "免注册",
+        "cadence_days": 90, "cadence_label": "每季（已自动季拉）", "account": "免注册",
+        "auto": True,
         "url": "https://ised-isde.canada.ca/site/ised/en/canadian-importers-database",
         "presenter_url": "https://ised-isde.canada.ca/site/ised/en/canadian-importers-database",
         "aio_url": "https://ised-isde.canada.ca/site/ised/en/canadian-importers-database",
@@ -125,6 +127,7 @@ SOURCES = [
         "key": "customs-ted-eu", "name": "TED 欧盟招标", "country": "欧盟",
         "kind": "招标方名", "quota": "免费 API",
         "cadence_days": 7, "cadence_label": "每周（已自动周跑）", "account": "免注册",
+        "auto": True,
         "url": "https://ted.europa.eu",
         "presenter_url": "https://ted.europa.eu",
         "aio_url": "https://ted.europa.eu",
@@ -151,6 +154,9 @@ SOURCES = [
 ]
 
 SOURCE_KEYS = {s["key"] for s in SOURCES}
+# Official open-data sources pulled automatically (HMRC monthly,
+# Canada quarterly, TED weekly); every other source is manual.
+AUTO_SOURCE_KEYS = {s["key"] for s in SOURCES if s.get("auto")}
 SOURCE_LABELS = {s["key"]: s["name"] for s in SOURCES}
 GENERIC_SOURCE = "customs-data"
 
@@ -179,6 +185,7 @@ def registry(db: Session, now: datetime | None = None) -> list[dict]:
         due = src["key"] != "customs-ted-eu" and (nxt is None or nxt <= now)
         cards.append({
             **src,
+            "auto": src["key"] in AUTO_SOURCE_KEYS,
             "presenter_query": PRESENTER_QUERY,
             "aio_query": AIO_QUERY,
             "blind_spot": BLIND_SPOT,

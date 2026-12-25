@@ -120,3 +120,16 @@ def test_expanded_sources_and_keys():
     acq.confirm_customs_import(db, rows, source="customs-hmrc-uk")
     cand = db.query(AcquisitionCandidate).filter_by(company_name="Thames AV Ltd").one()
     assert cand.source == "customs-hmrc-uk"
+
+
+def test_auto_sources_labelled():
+    db = _db()
+    cards = {c["key"]: c for c in cs.registry(db)}
+    assert cs.AUTO_SOURCE_KEYS == {
+        "customs-hmrc-uk", "customs-cid-ca", "customs-ted-eu"}
+    assert cards["customs-hmrc-uk"]["cadence_label"] == "每月（已自动月拉）"
+    assert cards["customs-cid-ca"]["cadence_label"] == "每季（已自动季拉）"
+    auto = [k for k, c in cards.items() if c["auto"]]
+    assert sorted(auto) == sorted(cs.AUTO_SOURCE_KEYS)
+    assert all(not c["auto"] for k, c in cards.items()
+               if k not in cs.AUTO_SOURCE_KEYS)

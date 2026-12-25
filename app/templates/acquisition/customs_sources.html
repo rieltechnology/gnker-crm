@@ -5,8 +5,8 @@
 
 {% block content %}
 <section class="card">
-  <div class="card-head"><h2>免费海关源（14 源）</h2>
-    <span class="card-hint">只人工浏览器拉取，不自动化抓取；名单统一走海关导入口进候选队列待审核，绝不自动发信。演示器 HS 8471.60+关键词与一体机 HS 8471.41 永远分开查。</span></div>
+  <div class="card-head"><h2>免费海关源（{{ cards|length }} 源，其中 {{ cards|selectattr('auto')|list|length }} 源自动拉取）</h2>
+    <span class="card-hint">带「自动」徽章的官方开放数据源自动拉取（英国 HMRC 每月、加拿大每季、TED 每周）；其余源只人工浏览器拉取，不自动化抓取。名单统一走海关导入口进候选队列待审核，绝不自动发信。演示器 HS 8471.60+关键词与一体机 HS 8471.41 永远分开查。</span></div>
   {% if due_count %}<p class="status-pill status-warn">{{ due_count }} 个源到期未拉</p>{% endif %}
   <p class="card-hint">付费接续备注：Volza 积分已耗尽、月拉任务已停，付费约 $1,500/年，需要时再议；ShipScout 已放弃，不登记。账号密码走保险库，工作台只记账号状态。</p>
 </section>
@@ -15,6 +15,7 @@
 {% for c in cards %}
 <section class="card" style="margin:0">
   <div class="card-head"><h2>{{ c.name }}</h2>
+    {% if c.auto %}<span class="status-pill status-ok">自动</span>{% endif %}
     {% if c.due %}<span class="status-pill status-warn">到期未拉</span>
     {% elif c.key == "customs-ted-eu" %}<span class="status-pill status-ok">自动周跑</span>
     {% else %}<span class="status-pill status-ok">未到期</span>{% endif %}
