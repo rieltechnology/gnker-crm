@@ -646,3 +646,83 @@
     document.body.appendChild(el);
   }
 })();
+
+/* Draggable console splitters (owner 2026-12-25): list/profile pane
+   widths drag, remember per channel in localStorage, double-click
+   resets, drag past the floor collapses the pane (drag back or
+   double-click to restore). Desktop only. */
+(function () {
+  var consoleEl = document.querySelector(".console");
+  if (!consoleEl || !window.matchMedia("(min-width: 901px)").matches) return;
+  var key = "console-widths:" + (consoleEl.id || "console");
+  var DEFAULTS = { list: 300, profile: 290 };
+  var MIN = 220, COLLAPSE_BELOW = 150, MAX = 720;
+  var widths = {};
+  try { widths = JSON.parse(localStorage.getItem(key) || "{}"); } catch (e) { widths = {}; }
+
+  function save() {
+    try { localStorage.setItem(key, JSON.stringify(widths)); } catch (e) {}
+  }
+  function apply() {
+    var listW = widths.list === 0 ? 0 : (widths.list || DEFAULTS.list);
+    var profW = widths.profile === 0 ? 0 : (widths.profile || DEFAULTS.profile);
+    consoleEl.style.setProperty("--clw", listW + "px");
+    consoleEl.style.setProperty("--cpw", profW + "px");
+    consoleEl.classList.toggle("console--list-collapsed", widths.list === 0);
+    consoleEl.classList.toggle("console--profile-collapsed", widths.profile === 0);
+    position();
+  }
+  var handles = {};
+  function position() {
+    var gap = 16, rect = consoleEl.getBoundingClientRect();
+    if (handles.list) {
+      var lw = widths.list === 0 ? 0 : (widths.list || DEFAULTS.list);
+      handles.list.style.left = (lw + gap / 2) + "px";
+    }
+    if (handles.profile) {
+      var pw = widths.profile === 0 ? 0 : (widths.profile || DEFAULTS.profile);
+      handles.profile.style.left = (rect.width - pw - gap / 2) + "px";
+    }
+  }
+  function makeHandle(which, title) {
+    var h = document.createElement("div");
+    h.className = "console-splitter console-splitter--" + which;
+    h.title = title + "（拖动调整宽度，双击复位，拖到最小收起）";
+    h.setAttribute("role", "separator");
+    h.setAttribute("aria-orientation", "vertical");
+    consoleEl.appendChild(h);
+    handles[which] = h;
+    h.addEventListener("pointerdown", function (ev) {
+      ev.preventDefault();
+      h.setPointerCapture(ev.pointerId);
+      h.classList.add("dragging");
+      document.body.classList.add("console-dragging");
+      var rect = consoleEl.getBoundingClientRect();
+      function move(e) {
+        var w = which === "list"
+          ? e.clientX - rect.left - 8
+          : rect.right - e.clientX - 8;
+        if (w < COLLAPSE_BELOW) widths[which] = 0;
+        else widths[which] = Math.max(MIN, Math.min(MAX, Math.round(w)));
+        apply();
+      }
+      function up() {
+        h.classList.remove("dragging");
+        document.body.classList.remove("console-dragging");
+        h.removeEventListener("pointermove", move);
+        h.removeEventListener("pointerup", up);
+        save();
+      }
+      h.addEventListener("pointermove", move);
+      h.addEventListener("pointerup", up);
+    });
+    h.addEventListener("dblclick", function () {
+      delete widths[which];
+      save(); apply();
+    });
+  }
+  makeHandle("list", "列表区宽度");
+  if (consoleEl.querySelector(".console-profile")) makeHandle("profile", "档案栏宽度");
+  window.addEventListener("resize", position);
+  apply();
+})();

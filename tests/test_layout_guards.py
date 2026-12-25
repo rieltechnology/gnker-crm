@@ -54,3 +54,27 @@ def test_quote_lines_have_no_fixed_inline_widths():
     assert 'style="width:90px"' not in form
     assert 'style="width:52px"' not in form
     assert "line-desc-wrap" in form
+
+
+def test_console_list_buttons_wrap_not_clip():
+    # Owner 2026-12-25: WhatsApp button row cut off with hidden
+    # scrollbar. The wrap override must be the last word on both
+    # selectors so no earlier nowrap rule can clip buttons again.
+    css = _css()
+    override = ".console-tabs, .console-list-links {\n  flex-wrap: wrap;"
+    assert override in css
+    assert css.rindex(override) > css.rindex("flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }\n  .console-list-links")
+
+
+def test_console_splitters_draggable():
+    # Owner 2026-12-25: panes must pull wider/narrower, remember
+    # width, double-click reset, drag-to-min collapses.
+    css = _css()
+    assert ".console-splitter" in css
+    assert "var(--clw, 300px)" in css and "var(--cpw, 290px)" in css
+    assert ".console:not(.console--selected)" in css.split("Draggable console splitters")[1]
+    js = (STATIC / "js" / "functional.js").read_text(encoding="utf-8")
+    assert "console-widths:" in js and "localStorage" in js
+    assert "dblclick" in js and "COLLAPSE_BELOW" in js
+    base = (TEMPLATES / "base.html").read_text(encoding="utf-8")
+    assert "functional.js?v=2" in base
