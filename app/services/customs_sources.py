@@ -1,8 +1,10 @@
 """Free single-country customs data source registry (batch 1,
 2026-12-25 plan). Code-defined 14 sources; DB state only records
-pull cadence bookkeeping. No automated scraping anywhere: every
-source is pulled manually in the owner's browser, names land in
-the candidate queue PENDING via the existing customs import.
+pull cadence bookkeeping. Commercial sources are pulled manually
+in the owner's browser (their terms ban automation); the two
+official open-data sources (HMRC UK, Canada CID) auto-pull via
+app.services.customs_auto_pull. Names land in the candidate queue
+PENDING via the existing customs import either way.
 
 Presenter HS 8471.60 + keywords and AIO HS 8471.41 are always
 separate preset queries. ShipScout was dropped by the owner and
@@ -81,7 +83,7 @@ SOURCES = [
         "url": "https://www.gov.uk/government/statistics/importers-and-exporters-data-for-the-uk",
         "presenter_url": "https://www.gov.uk/government/statistics/importers-and-exporters-data-for-the-uk",
         "aio_url": "https://www.gov.uk/government/statistics/importers-and-exporters-data-for-the-uk",
-        "notes": "按商品编码 847160 / 847141 分开查进口商名+地址+交易月份；无量/值/来源国，<3 家细码只显大类。2027-03 起停 bulk 命名文件，交互搜索保留。",
+        "notes": "已自动月拉（官方 OData API，近12月活跃月份排名，每 HS 上限 200 家）：847160 / 847141 分开进口商名+地址；无量/值/来源国。2027-03 停 bulk 文件不影响 API。",
     },
     {
         "key": "customs-cid-ca", "name": "加拿大 Importers Database", "country": "加拿大",
@@ -90,7 +92,7 @@ SOURCES = [
         "url": "https://ised-isde.canada.ca/site/ised/en/canadian-importers-database",
         "presenter_url": "https://ised-isde.canada.ca/site/ised/en/canadian-importers-database",
         "aio_url": "https://ised-isde.canada.ca/site/ised/en/canadian-importers-database",
-        "notes": "HS6 847160 / 847141 分开查主要进口商（合计至多 80% 进口额）名+城市；数据滞后，含报关行需筛。",
+        "notes": "已自动季拉（Open Government CKAN 最新可解析年份）：HS6 847160 / 847141 分开主要进口商名+城市；数据滞后，含报关行需筛。",
     },
     {
         "key": "customs-arca-ar", "name": "阿根廷 ARCA / AImport.ar", "country": "阿根廷",
@@ -99,7 +101,7 @@ SOURCES = [
         "url": "https://aimport.ar",
         "presenter_url": "https://aimport.ar",
         "aio_url": "https://aimport.ar",
-        "notes": "税目 8471.60 / 8471.41 分开查进口商名（截断）+原产+值+量；无货物描述文本。",
+        "notes": "税目 8471.60 / 8471.41 分开查进口商名（截断）+原产+值+量；无货物描述文本。不自动拉：官方月度 ZIP 解压 0.6–1.5GB 且无复用许可声明，服务器吃不消，人工查。",
     },
     {
         "key": "customs-dna-uy", "name": "乌拉圭 DNA DUA", "country": "乌拉圭",
@@ -108,7 +110,7 @@ SOURCES = [
         "url": "https://www.aduanas.gub.uy",
         "presenter_url": "https://www.aduanas.gub.uy",
         "aio_url": "https://www.aduanas.gub.uy",
-        "notes": "NCM 前 6 位 847160 / 847141 分开筛公司名+税号；原始文件需解析，无货物描述文本，产量预期低。",
+        "notes": "NCM 前 6 位 847160 / 847141 分开筛公司名+税号；原始文件需解析，无货物描述文本，产量预期低。不自动拉：官方开放 FTP 直达路径未核实，人工查。",
     },
     {
         "key": "customs-comext-eu", "name": "欧盟 Comext", "country": "欧盟 27 国",

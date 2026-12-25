@@ -65,6 +65,12 @@ def _outreach_due() -> bool:
 # mail cycle instead of waiting out the full interval.
 _last_candidate_mining_at: float | None = None
 
+# Last official open-data customs auto-pull attempt (HMRC monthly /
+# Canada quarterly, due-ness from the source registry). Attempts are
+# throttled to every 6h so a failing endpoint is not hammered; a
+# successful pull marks the registry card and moves its due date.
+_last_customs_auto_at: float | None = None
+
 
 def _candidate_mining_due(db=None) -> bool:
     """True when a mining run is due. With the run's session given,
@@ -258,6 +264,25 @@ def sync_all_once() -> None:
                     traceback.print_exc()
         except Exception as e:
             print(f"[worker] candidates failed: {e}", flush=True)
+            traceback.print_exc()
+        try:
+            from app.services import customs_auto_pull
+
+            global _last_customs_auto_at
+            if (_last_customs_auto_at is None
+                    or time.monotonic() - _last_customs_auto_at >= 6 * 60 * 60):
+                _last_customs_auto_at = time.monotonic()
+                stats = customs_auto_pull.run_auto_pull(db)
+                if stats:
+                    print(f"[worker] customs auto-pull: {stats}", flush=True)
+        except Exception as e:
+            # Open-data pull must never break mail sync or workflows;
+            # the source stays due and retries after the 6h throttle.
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            print(f"[worker] customs auto-pull failed: {e}", flush=True)
             traceback.print_exc()
     finally:
         db.close()
