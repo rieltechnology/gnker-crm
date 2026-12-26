@@ -3216,3 +3216,101 @@ html[data-theme="dark"] .card { background: var(--surface); }
   .sidebar { display: none; }
   body.nav-open .sidebar { display: flex; }
 }
+
+/* ===== Ydisks v2 对齐 WagNest 面板实测数值 (2026-12-26) =====
+   面板源: /opt/wagnest-admin wn-ydisks-20261226 + nav-a + fill。
+   亮蓝 #1677FF/#2F7DF6 · 侧栏 #123A6D→#08203F · 底渐变
+   #F0F7FF→#D6E8FF fixed · 卡 20px 0 10px 28px rgba(30,80,150,.09)
+   · 浅蓝顶栏 · KPI 30px/800。DOM/模块/控制台不动。 */
+html:not([data-theme="dark"]) {
+  --bg:#EAF2FE; --surface:#fff; --surface-muted:#F2F8FF;
+  --border:#DCE9F7; --accent:#1677FF; --radius:20px; --r-lg:20px;
+  --shadow-sm:0 10px 28px rgba(30,80,150,.09);
+  --shadow:0 10px 28px rgba(30,80,150,.09);
+  --text:#16324F; --muted:#5B7A99;
+}
+body { background:linear-gradient(160deg,#F0F7FF 0%,#E3EFFF 55%,#D6E8FF 100%); background-attachment:fixed; color:#16324F; }
+a { color:#1D6AE0; }
+h1,h2,h3,.page-title { color:#123A6D; font-weight:800; }
+.card { background:#fff; border:1px solid rgba(220,233,247,.7); border-radius:20px; box-shadow:0 10px 28px rgba(30,80,150,.09); padding:20px; }
+.kpi-value { font-size:32px; font-weight:800; color:#102F52; letter-spacing:-.02em; }
+.kpi-label { color:#5B7A99; font-size:13px; font-weight:600; }
+.kpi-sub { color:#7D9BB8; }
+
+/* 顶栏浅蓝渐变（面板 fill 版），模块 pill 蓝渐变选中 */
+.topbar.module-bar {
+  background:linear-gradient(90deg,rgba(219,234,254,.94),rgba(224,242,254,.90) 55%,rgba(191,219,254,.92));
+  border-bottom:1px solid rgba(147,197,253,.55); color:#123A6D;
+  box-shadow:0 8px 24px rgba(30,80,150,.07); backdrop-filter:blur(8px);
+}
+.module-brand,.module-brand-name { color:#123A6D; font-weight:800; }
+.module-tab { color:#41617F; border-radius:12px; border-bottom:none; padding:7px 14px; font-weight:600; }
+.module-tab:hover { background:#E8F2FF; color:#123A6D; }
+.module-tab.active { background:linear-gradient(90deg,#2F7DF6,#3B8BFF); color:#fff; font-weight:700; box-shadow:0 6px 16px rgba(47,125,246,.35); border-bottom-color:transparent; }
+.topbar.module-bar .btn { background:#F2F8FF; color:#123A6D; border:1px solid #BFD6F2; border-radius:999px; }
+.topbar.module-bar .btn:hover { background:#fff; color:#1D6AE0; border-color:#2F7DF6; }
+.topbar.module-bar select { background:#F2F8FF; color:#123A6D; border:1px solid #BFD6F2; border-radius:999px; }
+.nav-toggle { color:#123A6D; } .nav-toggle svg { stroke:#123A6D; }
+
+/* 侧栏深蓝分组：248px，组标题 11.5px #9FC3EE，项 37px radius11 */
+.sidebar { background:linear-gradient(180deg,#123A6D,#08203F); color:#E6F1FF; width:248px; box-shadow:8px 0 28px rgba(11,42,82,.18); }
+.sidebar-head { color:#fff; }
+.sidebar-head-icon { color:#38BDF8; }
+.sidebar .nav { padding:8px 10px 14px; }
+.sidebar .nav-group { color:#9FC3EE; font-size:11.5px; font-weight:700; letter-spacing:.08em; margin:11px 9px 5px; }
+.sidebar .nav-group-strong { color:#7DB8FF !important; }
+.sidebar .nav-item { color:#E6F1FF; height:37px; padding:0 11px; margin:2px 0; border-radius:11px; font-size:14px; display:flex; align-items:center; }
+.sidebar .nav-item:hover { background:rgba(255,255,255,.09); color:#fff; }
+.sidebar .nav-item.active { background:#1677FF; color:#fff; font-weight:700; box-shadow:0 6px 16px rgba(22,119,255,.45); }
+.sidebar .nav-badge,.sidebar .badge { background:#F43F5E; color:#fff; }
+
+/* 渠道显眼：面板 side-channel 卡式（半透白底 radius14 粗体） */
+.sidebar .nav-item-strong {
+  font-size:14px; font-weight:700; height:auto; padding:10px 12px;
+  background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.10);
+  border-left:1px solid rgba(255,255,255,.10); border-radius:14px; margin:4px 0;
+}
+.sidebar .nav-item-strong:hover { background:rgba(255,255,255,.18); }
+.sidebar .nav-item-strong.active { background:#1677FF; }
+.sidebar .nav-item-strong .nav-icon { width:20px; height:20px; }
+
+/* 底部填满：状态卡式待处理概览 + 快捷贴底 */
+.sidebar-panel {
+  margin:10px; padding:12px; border-radius:16px;
+  border:1px solid rgba(147,197,253,.28);
+  background:linear-gradient(145deg,rgba(255,255,255,.13),rgba(56,189,248,.10));
+}
+.sidebar-panel-title { color:#BFDBFE; font-size:12px; font-weight:700; letter-spacing:.06em; }
+.sidebar-panel a { color:#E0F2FE; border-radius:10px; }
+.sidebar-panel a:hover { background:rgba(255,255,255,.12); color:#fff; }
+.sidebar-panel b { color:#7DB8FF; }
+.sidebar-foot { border-top:1px solid rgba(255,255,255,.12); background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(14,116,233,.10)); }
+.sidebar-foot a { color:#DBEAFE; } .sidebar-foot a:hover { background:rgba(255,255,255,.10); color:#fff; }
+
+/* 按钮/输入/表格对齐面板 */
+.btn { border-radius:12px; border-color:#BFD6F2; color:#16324F; background:#fff; box-shadow:0 4px 12px rgba(30,80,150,.06); font-weight:600; }
+.btn:hover { background:#F2F8FF; }
+.btn-primary { background:linear-gradient(90deg,#2F7DF6,#3B8BFF); border-color:#2F7DF6; color:#fff; box-shadow:0 8px 20px rgba(47,125,246,.35); }
+.btn-primary:hover { background:linear-gradient(90deg,#1D6AE0,#2F7DF6); border-color:#1D6AE0; color:#fff; }
+input,select,textarea { border-radius:12px; }
+input:focus,select:focus,textarea:focus { border-color:#2F7DF6; box-shadow:0 0 0 3px rgba(47,125,246,.20); outline:none; }
+.table th { background:#F2F8FF; color:#41617F; border-bottom:1px solid #DCE9F7; }
+.table td { border-bottom:1px solid #EDF4FD; }
+.table tbody tr:hover { background:#F7FBFF; }
+.breadcrumb { color:#5B7A99; } .breadcrumb-current { color:#123A6D; font-weight:700; }
+::selection { background:#BFDBFE; }
+
+@media (max-width:900px) {
+  .sidebar { width:min(86vw,292px); box-shadow:12px 0 36px rgba(11,42,82,.35); }
+  .card { border-radius:18px; padding:16px; }
+  .kpi-value { font-size:24px; }
+  .tabbar { background:#123A6D; border-top:none; border-radius:18px 18px 0 0; box-shadow:0 -8px 28px rgba(8,32,63,.30); }
+  .tab-item { color:#DBEAFE; } .tab-item.active { color:#7DB8FF; font-weight:800; }
+}
+/* Ydisks v2 底部填满修正：导航区占满，概览/快捷紧凑贴底 */
+.sidebar { display:flex; flex-direction:column; height:100dvh; }
+.sidebar .nav { flex:1 1 auto; min-height:0; overflow-y:auto; scrollbar-width:thin; scrollbar-color:rgba(147,197,253,.5) transparent; }
+.sidebar-panel { flex:none; margin:8px 10px; padding:10px 12px; }
+.sidebar-panel a { padding:3px 6px; font-size:13px; }
+.sidebar-foot { flex:none; padding:8px 12px; }
+.sidebar-foot a { padding:5px 6px; font-size:13px; }

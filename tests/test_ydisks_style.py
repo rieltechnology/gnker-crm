@@ -20,3 +20,10 @@ def test_nav_modules_kept():
 def test_console_splitters_kept():
     assert "console-splitter" in CSS
     assert "console--list-collapsed" in CSS
+
+def test_ydisks_v2_matches_wagnest_panel():
+    v2 = CSS.split("Ydisks v2")[1]
+    for token in ["#1677FF", "#123A6D", "#08203F", "#F0F7FF", "#D6E8FF",
+                  "border-radius:20px", "0 10px 28px rgba(30,80,150,.09)",
+                  "width:248px", "height:37px", "#9FC3EE"]:
+        assert token in v2, token
