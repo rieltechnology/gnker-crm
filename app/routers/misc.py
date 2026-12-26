@@ -44,3 +44,41 @@ def download_extension():
             "Content-Disposition": 'attachment; filename="gnker-collector.zip"'
         },
     )
+
+
+# Keyless public-API tools (login-protected by the auth middleware):
+# ECB FX reference, public holidays, EU VAT check. Indicative only.
+@router.get("/api/tools/fx")
+def tools_fx(base: str = "USD", quote: str = "EUR", amount: float = 1.0):
+    from fastapi.responses import JSONResponse
+
+    from app.services import public_apis
+
+    result = public_apis.convert(amount, base, quote)
+    if result is None:
+        return JSONResponse({"error": "汇率暂时取不到"}, status_code=502)
+    return result
+
+
+@router.get("/api/tools/holidays/{country}")
+def tools_holidays(country: str, year: int | None = None):
+    from datetime import date
+
+    from app.services import public_apis
+
+    year = year or date.today().year
+    return {"country": country.upper(), "year": year,
+            "holidays": public_apis.public_holidays(country, year)}
+
+
+@router.get("/api/tools/vat/{country}/{number}")
+def tools_vat(country: str, number: str):
+    from fastapi.responses import JSONResponse
+
+    from app.services import public_apis
+
+    result = public_apis.validate_vat(country, number)
+    if result is None:
+        return JSONResponse({"error": "VIES 暂时查不到，不代表无效"},
+                            status_code=502)
+    return result
