@@ -185,7 +185,7 @@ def test_topbar_cleanup_structure(client):
     assert "/account/password" in resp.text
     assert "/logout" in resp.text
     # Sidebar icon count unchanged.
-    assert resp.text.count('class="nav-icon"') == 40  # +Messenger/报价审核/价格表设置 (2026-12-22)
+    assert resp.text.count('class="nav-icon"') == 41  # +海关数据源 (2026-12-25), Ydisks 计数核对 2026-12-26
 
 
 def test_mail_console_and_topbar_css():

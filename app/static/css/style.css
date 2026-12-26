@@ -3104,3 +3104,115 @@ html:not([data-theme="dark"]) {
 }
 @media (max-width: 900px) { .console-splitter { display: none; } }
 body.console-dragging { cursor: col-resize; user-select: none; }
+
+/* ===== Ydisks 样式 (owner 2026-12-26, 与 WagNest 后台同款) =====
+   深蓝左侧分组导航全组可见 + 浅蓝底 + 白圆角卡 + 渠道显眼 +
+   底部填满 + 顶栏深蓝无白块 + 导航白字。B navy/teal 基调内升级，
+   DOM/模块/控制台结构不变，列宽可拖与四渠道规则不触碰。 */
+html:not([data-theme="dark"]) {
+  --bg: #e9f1fa; --surface: #ffffff; --surface-muted: #f2f7fc;
+  --border: #dbe7f3; --radius: 16px; --r-lg: 16px;
+  --shadow-sm: 0 2px 12px rgba(8, 47, 92, .08);
+  --shadow: 0 2px 12px rgba(8, 47, 92, .08);
+}
+body { background: linear-gradient(180deg, #e3eef9 0, #eef4fb 320px, #e9f1fa 100%); }
+.card { background: #fff; border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-sm); }
+html[data-theme="dark"] .card { background: var(--surface); }
+
+/* 顶栏深蓝无白块 */
+.topbar.module-bar {
+  background: linear-gradient(90deg, #062544, #0a3560 55%, #0d4474);
+  border-bottom: none; color: #fff;
+  box-shadow: 0 2px 14px rgba(6, 37, 68, .35);
+}
+.module-brand, .module-brand-name { color: #fff; }
+.module-brand .brand-logo { background: #fff; border-radius: 10px; }
+.module-tab { color: rgba(255,255,255,.82); border-bottom: 3px solid transparent; }
+.module-tab:hover { color: #fff; }
+.module-tab.active { color: #fff; font-weight: 700; border-bottom-color: #2dd4bf; }
+.topbar.module-bar .btn {
+  background: rgba(255,255,255,.12); color: #fff;
+  border: 1px solid rgba(255,255,255,.28);
+}
+.topbar.module-bar .btn:hover { background: rgba(255,255,255,.22); color: #fff; }
+.topbar.module-bar select {
+  background: rgba(255,255,255,.12); color: #fff;
+  border: 1px solid rgba(255,255,255,.28); border-radius: 8px;
+}
+.nav-toggle { color: #fff; }
+.nav-toggle svg { stroke: #fff; }
+
+/* 深蓝左侧分组导航：全组可见，白字 */
+.sidebar {
+  background: linear-gradient(180deg, #062544 0%, #083058 55%, #0a3d6e 100%);
+  color: #fff; width: 248px;
+}
+.sidebar-head { color: #fff; font-size: 15px; font-weight: 800; letter-spacing: .02em; }
+.sidebar-head-icon { color: #2dd4bf; }
+.sidebar .nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+@media (min-width: 901px) {
+  .shell[data-module] .nav .nav-item { display: flex !important; }
+  .shell[data-module] .nav .nav-group { display: block !important; }
+}
+.sidebar .nav-group {
+  color: rgba(255,255,255,.55); font-size: 11px; font-weight: 800;
+  letter-spacing: .1em; margin: 18px 12px 6px;
+}
+.sidebar .nav-group:first-child { margin-top: 4px; }
+.sidebar .nav-group-strong { color: #2dd4bf !important; font-size: 12px; }
+.sidebar .nav-item {
+  color: rgba(255,255,255,.92); border-radius: 10px;
+  padding: 9px 12px; font-size: 14px;
+}
+.sidebar .nav-item:hover { background: rgba(255,255,255,.14); color: #fff; }
+.sidebar .nav-item.active {
+  background: linear-gradient(90deg, #0f766e, #14b8a6); color: #fff; font-weight: 700;
+  box-shadow: 0 4px 14px rgba(20, 184, 166, .35);
+}
+/* 渠道显眼：触达五渠道大字号 + 浅底 + 左侧青绿条 */
+.sidebar .nav-item-strong {
+  font-size: 15px; font-weight: 700; padding: 12px;
+  background: rgba(255,255,255,.08);
+  border-left: 3px solid #2dd4bf; margin: 2px 0;
+}
+.sidebar .nav-item-strong:hover { background: rgba(255,255,255,.16); }
+.sidebar .nav-item-strong.active { background: linear-gradient(90deg, #0f766e, #14b8a6); }
+.sidebar .nav-item-strong .nav-icon { width: 20px; height: 20px; }
+
+/* 底部填满：待处理概览紧凑固定 + 快捷入口贴底 */
+.sidebar-panel {
+  flex: none; min-height: 0; margin-top: 14px;
+  background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16);
+  border-radius: 14px; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 2px; justify-content: flex-start;
+}
+.sidebar-panel-title { color: rgba(255,255,255,.6); }
+.sidebar-panel a { color: rgba(255,255,255,.92); }
+.sidebar-panel a:hover { background: rgba(255,255,255,.14); color: #fff; }
+.sidebar-panel b { color: #2dd4bf; }
+.sidebar-foot { margin-top: 12px; border-top: 1px solid rgba(255,255,255,.16); }
+.sidebar-foot a { color: rgba(255,255,255,.88); border-radius: 8px; }
+.sidebar-foot a:hover { background: rgba(255,255,255,.14); color: #fff; }
+.sidebar-foot .foot-name { color: rgba(255,255,255,.5); }
+
+/* 内容区浅蓝底 + 白卡 */
+.main { background: transparent; }
+.page-head { background: transparent; }
+.breadcrumb { color: #5b7a99; }
+.breadcrumb-current { color: #083058; font-weight: 700; }
+
+/* 手机：深蓝顶栏 + 深蓝底栏白字，抽屉深蓝 */
+@media (max-width: 900px) {
+  .sidebar { width: min(84vw, 300px); }
+  .tabbar {
+    background: linear-gradient(90deg, #062544, #0a3d6e);
+    border-top: none; box-shadow: 0 -2px 14px rgba(6,37,68,.3);
+  }
+  .tab-item { color: rgba(255,255,255,.8); }
+  .tab-item.active { color: #2dd4bf; font-weight: 700; }
+  .tab-item .tab-icon svg { stroke: currentColor; }
+}
+@media (max-width: 900px) {
+  .sidebar { display: none; }
+  body.nav-open .sidebar { display: flex; }
+}
