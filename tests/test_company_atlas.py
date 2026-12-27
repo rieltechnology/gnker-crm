@@ -60,6 +60,22 @@ SCHEMA_A = {"type": "object", "properties": {
     "limit": {"type": "integer"},
 }}
 
+# Real tools/list schema direction fields, verified 2026-12-27
+# after the owner connected: tradeDirection + tradeLineType are
+# separate properties and must be sent together. The decoy
+# single-field variants prove the fallback never overrides them.
+SCHEMA_REAL = {"type": "object", "properties": {
+    "hs_code": {"type": "string"},
+    "buyer_country": {"type": "string"},
+    "tradeDirection": {"type": "string"},
+    "tradeLineType": {"type": "integer"},
+    "direction": {"type": "string"},
+    "line_type": {"type": "integer"},
+    "year_from": {"type": "integer"},
+    "year_to": {"type": "integer"},
+    "limit": {"type": "integer"},
+}}
+
 
 class _FakeAtlas:
     """Fake register/token/MCP endpoints; records every call."""
@@ -213,6 +229,35 @@ def test_argument_mapping_schema_variants():
     assert args == {"hsCode": "847141", "country": "Indonesia",
                     "direction": "import", "years": [2024, 2025, 2026],
                     "max_results": 20}
+
+
+def test_argument_mapping_real_schema_both_direction_fields():
+    """Regression: the real schema needs tradeDirection="import"
+    AND tradeLineType=2 in the same call (old mapping picked a
+    single guessed field, so neither real property was sent)."""
+    market = ca.MARKETS[0]
+    args = ca.build_tool_arguments(
+        SCHEMA_REAL, "847160", market, now=NOW)
+    assert args == {"hs_code": "847160", "buyer_country": "ID",
+                    "tradeDirection": "import", "tradeLineType": 2,
+                    "year_from": 2024, "year_to": 2026, "limit": 50}
+    assert isinstance(args["tradeLineType"], int)
+
+
+def test_fetch_rows_real_schema_every_call_both_fields():
+    db, fake = _db(), _FakeAtlas(schema=SCHEMA_REAL)
+    _connect(db, fake)
+    _rows, credits, _summary = ca.fetch_rows(
+        db, post=fake.post, now=NOW)
+    assert credits == 24
+    calls = fake.tool_calls()
+    assert len(calls) == 24
+    for call in calls:
+        args = call["json"]["params"]["arguments"]
+        assert args["tradeDirection"] == "import"
+        assert args["tradeLineType"] == 2
+        assert "direction" not in args
+        assert "line_type" not in args
 
 
 def test_parse_variants_cap_and_notes():

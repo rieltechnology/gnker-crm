@@ -30,8 +30,12 @@ pull is skipped silently (not an error, card not marked pulled).
 
 Tool arguments are mapped at runtime from the tools/list input
 schema (property names vary: hs_code/hsCode/hs_prefix,
-buyer_country/country, line_type/direction, year_from/year_to/
-years ...); properties absent from the schema are not sent.
+buyer_country/country, year_from/year_to/years ...); properties
+absent from the schema are not sent. The real schema carries
+both tradeDirection="import" and tradeLineType=2, and both are
+sent together when present (verified 2026-12-27 after the owner
+connected); older single-field variants (line_type/direction)
+remain a fallback only.
 Responses are parsed flexibly (structuredContent or content text
 JSON, company rows found recursively). Rows land in the
 confirm_customs_import shape {company_name, website, country,
@@ -438,8 +442,12 @@ _HS_KEYS = ("hs_code", "hsCode", "hs_prefix", "hsPrefix", "hs",
 _BUYER_KEYS = ("buyer_country", "buyerCountry", "importer_country",
                "destination_country", "country_code", "countryCode",
                "country", "market")
+# Real schema (verified 2026-12-27): both fields together.
+_TRADE_DIRECTION_KEYS = ("tradeDirection", "trade_direction")
+_TRADE_LINE_TYPE_KEYS = ("tradeLineType", "trade_line_type")
+# Fallback only, when neither real field is in the schema.
 _LINE_KEYS = ("line_type", "lineType", "direction", "trade_type",
-              "tradeType", "flow", "trade_direction")
+              "tradeType", "flow")
 _YEAR_FROM_KEYS = ("year_from", "yearFrom", "from_year", "start_year",
                    "startYear", "year_start")
 _YEAR_TO_KEYS = ("year_to", "yearTo", "to_year", "end_year",
@@ -498,20 +506,29 @@ def build_tool_arguments(schema: dict, hs: str, market: tuple,
             value = english
         args[key] = _coerce(value, props[key])
 
-    key = _pick(props, _LINE_KEYS)
-    if key:
-        spec = props[key] or {}
-        enum = spec.get("enum") or []
-        value = 2  # import = 2 (verified)
-        for candidate in (2, "2", "import", "IMPORT", "Import"):
-            if candidate in enum:
-                value = candidate
-                break
-        else:
-            if spec.get("type") == "string" and key.lower() not in (
-                    "line_type", "linetype"):
-                value = "import"
-        args[key] = value
+    # Real schema: tradeDirection="import" AND tradeLineType=2
+    # together — sending only one of them is the bug this fixes.
+    direction_key = _pick(props, _TRADE_DIRECTION_KEYS)
+    if direction_key:
+        args[direction_key] = "import"
+    line_type_key = _pick(props, _TRADE_LINE_TYPE_KEYS)
+    if line_type_key:
+        args[line_type_key] = 2  # import line type (verified)
+    if not direction_key and not line_type_key:
+        key = _pick(props, _LINE_KEYS)
+        if key:
+            spec = props[key] or {}
+            enum = spec.get("enum") or []
+            value = 2  # import = 2 (verified)
+            for candidate in (2, "2", "import", "IMPORT", "Import"):
+                if candidate in enum:
+                    value = candidate
+                    break
+            else:
+                if spec.get("type") == "string" and key.lower() not in (
+                        "line_type", "linetype"):
+                    value = "import"
+            args[key] = value
 
     year_from, year_to = now.year - 2, now.year
     key = _pick(props, _YEAR_FROM_KEYS)
