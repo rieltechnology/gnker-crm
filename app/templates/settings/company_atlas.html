@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+
+{% block title %}Company Atlas 连接 · {{ app_name }}{% endblock %}
+{% block page_title %}Company Atlas 海关源连接{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>The Company Atlas（官方 MCP 海关数据）</h2>
+    {% if connected %}<span class="status-pill status-ok">已连接</span>
+    {% else %}<span class="status-pill status-warn">未连接</span>{% endif %}
+  </div>
+  <p class="text-muted">
+    免费额度每月 {{ monthly_credits }} credits（1 次工具调用 = 1 credit），无卡。
+    连接只需一次：点下面的按钮，用 Google 账号授权，之后每月自动拉取，
+    名单进候选队列待审核，绝不自动发信。令牌加密存储，页面不显示。
+  </p>
+  {% if connected_flash %}<div class="alert alert-info">连接成功，之后每月自动拉取。</div>{% endif %}
+  {% if pulled != "" %}<div class="alert alert-info">手动拉取完成：新增 {{ pulled }} 家待审候选。</div>{% endif %}
+  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  {% if connected %}
+  <p class="text-muted">已连接{% if connected_at %}（{{ connected_at }}）{% endif %}，令牌到期自动续期。
+    上次拉取：{{ card.last_pulled_at.strftime("%Y-%m-%d") if card.last_pulled_at else "未拉过" }} ·
+    下次到期：{{ card.next_due_at.strftime("%Y-%m-%d") if card.next_due_at else "—" }} ·
+    累计产出 {{ card.total_output or 0 }} 家。</p>
+  {% if card.last_summary %}<p class="text-muted"><strong>最近汇总：</strong>{{ card.last_summary }}</p>{% endif %}
+  <div class="form-actions" style="display:flex;gap:8px;flex-wrap:wrap">
+    <form method="post" action="/settings/company-atlas/pull" style="margin:0">
+      <button class="btn btn-primary" type="submit">手动拉一次（花 {{ plan_credits }} credits）</button>
+    </form>
+    <form method="post" action="/settings/company-atlas/connect" style="margin:0">
+      <button class="btn" type="submit">重新连接</button>
+    </form>
+    <form method="post" action="/settings/company-atlas/disconnect" style="margin:0">
+      <button class="btn" type="submit">断开连接</button>
+    </form>
+  </div>
+  {% else %}
+  <p class="text-muted">还没连接，自动拉取会跳过这个源（不会报错，也不会标记已拉）。</p>
+  <form method="post" action="/settings/company-atlas/connect">
+    <div class="form-actions">
+      <button class="btn btn-primary" type="submit">连接 Company Atlas（Google 授权一次）</button>
+    </div>
+  </form>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>每月拉取计划（{{ plan_credits }}/{{ monthly_credits }} credits）</h2></div>
+  <p class="text-muted">
+    只拉现有自动源没覆盖的 {{ markets|length }} 个市场，补亚洲空白；每个市场演示器
+    HS 847160 与一体机 HS 847141 分开各查一次，共 {{ plan_credits }} 次调用，
+    额度留一半余量。每市场每线最多留 {{ max_per_market_line }} 家进口商排名。
+  </p>
+  <p>
+    {% for code, cn, en in markets %}<span class="status-pill">{{ cn }} {{ code }}</span> {% endfor %}
+  </p>
+  <p class="text-muted">源卡片与产出记录在 <a href="/acquisition/customs-sources">海关数据源</a> 页。</p>
+</section>
+{% endblock %}

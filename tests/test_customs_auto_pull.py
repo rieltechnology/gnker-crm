@@ -246,10 +246,10 @@ def test_dian_slice_discovery_and_xlsx(tmp_path):
     assert "NIT 830085336" in rows[0]["notes"]
 
 
-def test_auto_source_keys_eight():
+def test_auto_source_keys_nine():
     assert cs.AUTO_SOURCE_KEYS == {
         "customs-hmrc-uk", "customs-cid-ca", "customs-ted-eu",
         "customs-sunat-pe", "customs-comext-eu", "customs-arca-ar",
-        "customs-dna-uy", "customs-dian-co"}
+        "customs-dna-uy", "customs-dian-co", "customs-company-atlas"}
     manual = [s for s in cs.SOURCES if not s.get("auto")]
-    assert len(manual) == 6
+    assert len(manual) == 5

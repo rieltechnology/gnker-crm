@@ -139,13 +139,14 @@ SOURCES = [
         "notes": "现状自动周跑，只跑一体机；此卡只记账，不用手动拉。",
     },
     {
-        "key": "customs-company-atlas", "name": "The Company Atlas（未核实）", "country": "36 市场（含亚洲）",
-        "kind": "逐票申报带名（免费额度）", "quota": "50 credits/月，无卡（未注册实测）",
-        "cadence_days": 30, "cadence_label": "每月 50 credits 预算", "account": "Google 登录（未核实）",
+        "key": "customs-company-atlas", "name": "The Company Atlas", "country": "36 市场（含亚洲）",
+        "kind": "逐票申报带名（免费额度）", "quota": "50 credits/月，无卡（官方 MCP 已核实）",
+        "cadence_days": 30, "cadence_label": "每月（已自动月拉）", "account": "Google 登录授权一次",
+        "auto": True,
         "url": "https://www.thecompanyatlas.com/mcp/pricing",
         "presenter_url": "https://www.thecompanyatlas.com/mcp/pricing",
         "aio_url": "https://www.thecompanyatlas.com/mcp/pricing",
-        "notes": "需账号后自动：官方MCP+Google登录，50 credits/月（排名工具1credit/市场品类）；授权前人工。无欧盟市场，补亚洲空白。",
+        "notes": "已自动月拉（官方 MCP+OAuth Google 授权）：先在工作台设置页 /settings/company-atlas 点「连接」授权一次，之后每月自动拉未被现有自动源覆盖的 12 市场（ID VN IN PH PK BD KZ UA NG KE TZ CL）×演示器847160/一体机847141分开=24/50 credits，每市场每线上限50家。无欧盟市场，补亚洲空白。",
     },
     {
         "key": "customs-export-genius", "name": "Export Genius（未核实）", "country": "36 国（样本免费）",
@@ -159,9 +160,9 @@ SOURCES = [
 ]
 
 SOURCE_KEYS = {s["key"] for s in SOURCES}
-# Official open-data sources pulled automatically (HMRC monthly,
-# Canada/Comext quarterly, Peru/TED weekly); rest manual with reason
-# in notes (terms ban / account+credits / heavy file / FTP untested).
+# Sources pulled automatically (HMRC/ARCA/DNA/DIAN/Company Atlas
+# monthly, Canada/Comext quarterly, Peru/TED weekly); rest manual
+# with reason in notes (terms ban / heavy file / FTP untested).
 AUTO_SOURCE_KEYS = {s["key"] for s in SOURCES if s.get("auto")}
 SOURCE_LABELS = {s["key"]: s["name"] for s in SOURCES}
 GENERIC_SOURCE = "customs-data"

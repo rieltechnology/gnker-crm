@@ -1016,3 +1016,143 @@ def wordpress_settings_test(
         request, "settings/wordpress.html",
         _wordpress_ctx(request, db, test_result=wp_sync.test_connection(db)),
     )
+
+
+# ---- Company Atlas customs source (OAuth connect, admin only) ----
+#
+# The owner connects once here (Google authorization); tokens are
+# stored Fernet-encrypted by app.services.company_atlas and never
+# rendered. After that the monthly pull runs automatically from
+# customs_auto_pull (24 of 50 free credits). The manual pull
+# button forces one pull now and also spends 24 credits.
+
+def _company_atlas_ctx(request, db, connected_flash=False, error="",
+                       pulled=""):
+    from app.services import company_atlas, customs_sources
+
+    card = next(
+        (c for c in customs_sources.registry(db)
+         if c["key"] == company_atlas.SOURCE_KEY), {})
+    return page_ctx(
+        request, "company_atlas_settings",
+        connected=company_atlas.is_connected(db),
+        connected_at=company_atlas.connected_at(db)[:10],
+        connected_flash=connected_flash,
+        error=error, pulled=pulled,
+        markets=company_atlas.MARKETS,
+        plan_credits=company_atlas.PLAN_CREDITS,
+        monthly_credits=company_atlas.MONTHLY_CREDITS,
+        max_per_market_line=company_atlas.MAX_PER_MARKET_LINE,
+        card=card,
+    )
+
+
+@router.get("/settings/company-atlas")
+def company_atlas_page(
+    request: Request,
+    connected: str = "",
+    error: str = "",
+    pulled: str = "",
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    return templates.TemplateResponse(
+        request, "settings/company_atlas.html",
+        _company_atlas_ctx(request, db,
+                           connected_flash=(connected == "1"),
+                           error=error, pulled=pulled),
+    )
+
+
+@router.post("/settings/company-atlas/connect")
+def company_atlas_connect(
+    request: Request,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(get_admin_user),
+):
+    from app.services import company_atlas
+
+    try:
+        url = company_atlas.build_authorization_url(
+            db, base_url=str(request.base_url))
+    except Exception as exc:  # page-safe message, no secrets
+        from urllib.parse import quote
+
+        return RedirectResponse(
+            url="/settings/company-atlas?error=" + quote(str(exc)),
+            status_code=303)
+    return RedirectResponse(url=url, status_code=303)
+
+
+@router.get("/settings/company-atlas/callback")
+def company_atlas_callback(
+    request: Request,
+    code: str = "",
+    state: str = "",
+    error: str = "",
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
+    from urllib.parse import quote
+
+    from app.services import company_atlas
+
+    if error:
+        return RedirectResponse(
+            url="/settings/company-atlas?error="
+            + quote(f"Google 授权未完成（{error}），请重新点连接"),
+            status_code=303)
+    try:
+        company_atlas.handle_callback(
+            db, code, state, base_url=str(request.base_url))
+    except company_atlas.CompanyAtlasError as exc:
+        return RedirectResponse(
+            url="/settings/company-atlas?error=" + quote(str(exc)),
+            status_code=303)
+    log_audit(db, admin, "company_atlas_connect", "customs_source", None,
+              "Company Atlas OAuth connected")
+    return RedirectResponse(
+        url="/settings/company-atlas?connected=1", status_code=303)
+
+
+@router.post("/settings/company-atlas/disconnect")
+def company_atlas_disconnect(
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
+    from app.services import company_atlas
+
+    company_atlas.disconnect(db)
+    log_audit(db, admin, "company_atlas_disconnect", "customs_source",
+              None, "Company Atlas tokens removed")
+    return RedirectResponse(url="/settings/company-atlas", status_code=303)
+
+
+@router.post("/settings/company-atlas/pull")
+def company_atlas_pull_now(
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_admin_user),
+):
+    """Force one pull now (spends the 24-credit plan). Admin only;
+    not connected / failure comes back as a page message."""
+    from urllib.parse import quote
+
+    from app.services import company_atlas, customs_auto_pull
+
+    try:
+        stats = customs_auto_pull.pull_company_atlas(db)
+    except company_atlas.NotConnected:
+        return RedirectResponse(
+            url="/settings/company-atlas?error="
+            + quote("还没连接：先点「连接 Company Atlas」完成 Google 授权一次"),
+            status_code=303)
+    except Exception as exc:
+        return RedirectResponse(
+            url="/settings/company-atlas?error=" + quote(str(exc)),
+            status_code=303)
+    log_audit(db, admin, "company_atlas_pull", "customs_source", None,
+              f"manual pull credits={stats['credits']} "
+              f"created={stats['created']}")
+    return RedirectResponse(
+        url=f"/settings/company-atlas?pulled={stats['created']}",
+        status_code=303)

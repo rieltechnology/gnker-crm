@@ -20,12 +20,14 @@ download/API, no account, no scraping of commercial sites:
   847160/847141 imports from CN by EU reporter, last 12 months,
   ranking stored as card summary (aggregate, no buyer names).
 
+Company Atlas (official MCP + OAuth 2.1 Google, 50 credits/mo,
+verified 2026-12-27) auto-pulls monthly once the owner connects
+in /settings/company-atlas — see app.services.company_atlas;
+with no token stored it is skipped, never marked pulled.
+
 Manual with reason (2026-12-25 survey): ImportYeti/ImportDoor/
 Zauba/Export Genius terms ban scraping (official API needs
-credits/paid approval); Company Atlas needs Google OAuth MCP
-(50 credits/mo); Colombia DIAN official file 234 MB/pack heavy;
-Argentina ARCA direct URL unverified (JS page); Uruguay FTP
-egress untested; Ecuador open CSV has no importer names.
+credits/paid approval); Ecuador open CSV has no importer names.
 
 Rows land via confirm_customs_import: PENDING candidates, deduped
 against candidates/companies/leads, source stamped. Nothing becomes
@@ -328,22 +330,56 @@ AUTO_SOURCES = {
 }
 
 
+def pull_company_atlas(db: Session, now: datetime | None = None,
+                       fetcher=None) -> dict:
+    """One Company Atlas pull: rows -> PENDING candidates via
+    confirm_customs_import, card marked with a summary carrying
+    the credits used. Raises company_atlas.NotConnected when the
+    owner has not connected yet (callers decide skip vs show)."""
+    from app.services import acquisition, company_atlas
+
+    now = now or datetime.utcnow()
+    if fetcher is not None:
+        fetched = fetcher()
+        if isinstance(fetched, tuple):
+            rows, credits, summary = fetched
+        else:
+            rows, credits, summary = fetched, 0, ""
+    else:
+        rows, credits, summary = company_atlas.fetch_rows(db, now=now)
+    result = acquisition.confirm_customs_import(
+        db, rows, source=company_atlas.SOURCE_KEY)
+    if not summary:
+        summary = (f"Company Atlas 月拉：credits {credits}/"
+                   f"{company_atlas.MONTHLY_CREDITS}"
+                   f"（计划 {company_atlas.PLAN_CREDITS}），"
+                   f"返回 {len(rows)} 家")
+    summary += f"，新增待审 {result['created']} 家"
+    customs_sources.mark_pulled(
+        db, company_atlas.SOURCE_KEY, result["created"], now=now,
+        summary=summary)
+    return {"fetched": len(rows), "credits": credits,
+            "summary": summary, **result}
+
+
 def run_auto_pull(db: Session, now: datetime | None = None,
                   fetchers: dict | None = None) -> dict:
     """Pull every auto source whose registry card is due. A failed
     source stays due (worker retries later, rate-limited there);
     a successful pull marks the card with the created count."""
-    from app.services import acquisition
+    from app.services import company_atlas
 
     now = now or datetime.utcnow()
     fetchers = fetchers or AUTO_SOURCES
     cards = {c["key"]: c for c in customs_sources.registry(db, now=now)}
     stats: dict[str, dict] = {}
     for key, fetch in fetchers.items():
+        if key in ("customs-comext-eu", company_atlas.SOURCE_KEY):
+            continue  # handled below (summary / OAuth token)
         if not cards.get(key, {}).get("due"):
             continue
         rows = fetch()
-        result = acquisition.confirm_customs_import(db, rows, source=key)
+        result = _confirm_rows(db, rows, key)
         customs_sources.mark_pulled(db, key, result["created"], now=now)
         stats[key] = {"fetched": len(rows), **result}
     # Comext is aggregate-only: summary on the card, no candidates.
@@ -354,7 +390,24 @@ def run_auto_pull(db: Session, now: datetime | None = None,
         customs_sources.mark_pulled(db, key, count, now=now,
                                     summary=summary)
         stats[key] = {"fetched": count, "summary": summary}
+    # Company Atlas needs the owner's one-time OAuth connection:
+    # with no token stored it is skipped quietly — no error, and
+    # the card is NOT marked pulled, so it stays due.
+    key = company_atlas.SOURCE_KEY
+    if cards.get(key, {}).get("due") and (
+            fetchers is AUTO_SOURCES or key in fetchers):
+        try:
+            stats[key] = pull_company_atlas(
+                db, now=now, fetcher=fetchers.get(key))
+        except company_atlas.NotConnected:
+            stats[key] = {"skipped": "not_connected"}
     return stats
+
+
+def _confirm_rows(db: Session, rows: list[dict], key: str) -> dict:
+    from app.services import acquisition
+
+    return acquisition.confirm_customs_import(db, rows, source=key)
 
 
 # --- Argentina ARCA / Uruguay DNA / Colombia DIAN (2026-12-25) ---
