@@ -110,7 +110,7 @@ def _funnel_data(db: Session) -> dict:
         .filter(Quote.valid_until >= date.today())
         .filter(Quote.valid_until <= horizon)
         .order_by(Quote.valid_until.asc())
-        .limit(50)
+        .limit(20)
         .all()
     ):
         expiring.append(

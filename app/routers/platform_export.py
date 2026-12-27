@@ -19,7 +19,7 @@ from app.database import get_db
 from app.models import ExportLog, SourcingItem, SourcingPlatformPrice
 from app.models.platform_export import TARGET_PLATFORMS, allowed_targets
 from app.rendering import templates
-from app.routers.common import page_ctx, parse_decimal, parse_int
+from app.routers.common import page_ctx, paginate_query, parse_decimal, parse_int
 from app.services import platform_export as export_service
 from app.services import pricing as pricing_service
 
@@ -351,9 +351,11 @@ async def export_build(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/export/logs")
 def export_logs(request: Request, db: Session = Depends(get_db)):
-    logs = db.query(ExportLog).order_by(ExportLog.id.desc()).limit(200).all()
+    pagination = paginate_query(
+        db.query(ExportLog).order_by(ExportLog.id.desc()), request)
     return templates.TemplateResponse(
-        request, "export/logs.html", page_ctx(request, "export", logs=logs)
+        request, "export/logs.html",
+        page_ctx(request, "export", logs=pagination.items, pagination=pagination),
     )
 
 

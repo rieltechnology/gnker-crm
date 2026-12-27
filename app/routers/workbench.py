@@ -9,7 +9,7 @@ from app.database import get_db
 from app.models import Company, Task
 from app.models.task import TaskStatus
 from app.rendering import templates
-from app.routers.common import page_ctx
+from app.routers.common import page_ctx, paginate_list
 from app.services import quote_requests as qr_service
 from app.services import web_chat as web_chat_service
 from app.services import insights_today, whatsapp_stats, workbench
@@ -79,11 +79,13 @@ def scores_page(request: Request, db: Session = Depends(get_db), tag: str = ""):
     rows = workbench.ranked_companies(db, limit=200)
     if tag:
         rows = [r for r in rows if tag in r["tags"]]
+    pagination = paginate_list(rows, request)
+    rows = pagination.items
     return templates.TemplateResponse(
         request,
         "workbench/scores.html",
         page_ctx(
-            request, "scores", rows=rows, tag=tag,
+            request, "scores", rows=rows, tag=tag, pagination=pagination,
             tag_cloud=workbench.tag_cloud(db),
         ),
     )

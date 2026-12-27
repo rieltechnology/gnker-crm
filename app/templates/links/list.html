@@ -102,7 +102,7 @@
 <section class="cand-list">
   <div class="cand-list-head">
     <h2>平台列表</h2>
-    <span class="cand-list-count">{{ account_site }} · 共 {{ platforms | length }} 家</span>
+    <span class="cand-list-count">{{ account_site }} · 共 {{ pagination.total if pagination else platforms | length }} 家</span>
   </div>
   {% if platforms %}
   <div class="link-grid">
@@ -142,5 +142,6 @@
   {% else %}
   <p class="empty">{{ account_site }} 还没有外链平台。点右上角“新建平台”开始登记，或切换上方站点查看其他网站的外链。</p>
   {% endif %}
+  {% include "_pagination.html" %}
 </section>
 {% endblock %}

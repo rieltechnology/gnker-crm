@@ -1,6 +1,8 @@
 {% extends "base.html" %}
-{% block title %}客户评分与标签 · {{ app_name }}{% endblock %}
-{% block page_title %}客户评分与标签{% endblock %}
+{% block title %}客户评分与标签 · {{ app_name }}{% include "_pagination.html" %}
+{% endblock %}
+{% block page_title %}客户评分与标签{% include "_pagination.html" %}
+{% endblock %}
 {% block content %}
 <section class="card">
   <div class="card-head"><h2>客户评分排行</h2><span class="card-hint">规则评分 0–100，每分都有原因；标签用逗号分隔，保存即生效</span></div>
@@ -25,4 +27,5 @@
     </tbody>
   </table>
 </section>
+{% include "_pagination.html" %}
 {% endblock %}

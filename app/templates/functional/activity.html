@@ -1,6 +1,8 @@
 {% extends "base.html" %}
-{% block title %}活动日志 · {{ app_name }}{% endblock %}
-{% block page_title %}活动日志{% endblock %}
+{% block title %}活动日志 · {{ app_name }}{% include "_pagination.html" %}
+{% endblock %}
+{% block page_title %}活动日志{% include "_pagination.html" %}
+{% endblock %}
 {% block content %}
 <section class="card">
   <div class="card-head"><h2>最近活动</h2><span class="card-hint">{% if current_user and current_user.is_manager_or_admin %}全员{% else %}仅自己{% endif %}</span></div>
@@ -14,4 +16,5 @@
   {% endfor %}</tbody></table>
   {% else %}<p class="empty">暂无活动记录。</p>{% endif %}
 </section>
+{% include "_pagination.html" %}
 {% endblock %}

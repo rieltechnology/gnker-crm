@@ -80,7 +80,7 @@ def test_company_and_list_layouts(client):
     assert "filter-bar" in client.get("/companies").text
     assert "view-switch" in client.get("/opportunities").text
     today_html = client.get("/today").text
-    assert "follow-grid" in today_html
-    # Follow-up zone comes before quote review.
-    assert today_html.index("<h2>逾期 + 今日任务</h2>") < today_html.index(
-        "<h2>报价审核</h2>")
+    assert "today-grid2b" in today_html
+    # Todo zone comes before stale opportunities.
+    assert today_html.index("<h2>待办与协作</h2>") < today_html.index(
+        "<h2>停滞商机</h2>")

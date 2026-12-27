@@ -1,6 +1,8 @@
 {% extends "base.html" %}
-{% block title %}通知中心 · {{ app_name }}{% endblock %}
-{% block page_title %}通知中心{% endblock %}
+{% block title %}通知中心 · {{ app_name }}{% include "_pagination.html" %}
+{% endblock %}
+{% block page_title %}通知中心{% include "_pagination.html" %}
+{% endblock %}
 {% block content %}
 <section class="card">
   <div class="card-head"><h2>通知（{{ notifications|length }}）</h2>
@@ -20,4 +22,5 @@
   {% else %}<p class="empty">暂无通知。新询盘、待审核报价、任务到期、客户消息和同事@你会出现在这里。</p>{% endif %}
 </section>
 <script>document.getElementById("notif-read-all").addEventListener("click",function(){fetch("/api/notifications/read",{method:"POST"}).then(function(){location.reload();});});</script>
+{% include "_pagination.html" %}
 {% endblock %}

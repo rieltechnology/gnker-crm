@@ -11,7 +11,7 @@ from app.models import User
 from app.models.engagement import AiDraftLog, Segment
 from app.models.opportunity import OpportunityStage
 from app.rendering import templates
-from app.routers.common import page_ctx
+from app.routers.common import page_ctx, paginate_list
 from app.services import ai_draft_guard, segments as segments_service
 from app.services.auth import get_admin_user, get_current_user
 
@@ -72,8 +72,10 @@ def segments_page(
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    pagination = paginate_list(
+        db.query(Segment).order_by(Segment.id.desc()).all(), request)
     rows = []
-    for segment in db.query(Segment).order_by(Segment.id.desc()).all():
+    for segment in pagination.items:
         filters = segments_service.segment_filters(segment)
         rows.append({
             "segment": segment,
@@ -86,6 +88,7 @@ def segments_page(
         page_ctx(
             request, "segments",
             rows=rows,
+            pagination=pagination,
             stages=[s.value for s in OpportunityStage],
             channels=list(segments_service.CHANNEL_LABELS.items()),
         ),

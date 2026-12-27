@@ -25,7 +25,7 @@ from app.models.functional import (
     Notification, ReplyTemplate, SavedView, UserPreference,
 )
 from app.rendering import templates
-from app.routers.common import page_ctx
+from app.routers.common import page_ctx, paginate_query
 from app.services.auth import get_admin_user, get_current_user
 from app.services.functional import (
     apply_undo, kind_label, make_undo, notify, scan_notifications,
@@ -192,13 +192,16 @@ def notifications_read(request: Request, id: int = Form(0),
 def notifications_page(request: Request, db: Session = Depends(get_db),
                        user: User = Depends(get_current_user)):
     scan_notifications(db, user)
-    rows = (db.query(Notification).filter(Notification.user_id == user.id)
-            .order_by(Notification.id.desc()).limit(100).all())
+    pagination = paginate_query(
+        db.query(Notification).filter(Notification.user_id == user.id)
+        .order_by(Notification.id.desc()), request)
+    rows = pagination.items
     for row in rows:
         row.kind_label = kind_label(row.kind)
     return templates.TemplateResponse(
         request, "functional/notifications.html",
-        page_ctx(request, "notifications", notifications=rows))
+        page_ctx(request, "notifications", notifications=rows,
+                 pagination=pagination))
 
 
 # ------------------------------------------------------------ saved views
@@ -490,10 +493,11 @@ def activity_page(request: Request, db: Session = Depends(get_db),
     q = db.query(AuditLog).order_by(AuditLog.id.desc())
     if not user.is_manager_or_admin:
         q = q.filter(AuditLog.actor_user_id == user.id)
-    rows = q.limit(100).all()
+    pagination = paginate_query(q, request)
+    rows = pagination.items
     return templates.TemplateResponse(
         request, "functional/activity.html",
-        page_ctx(request, "activity", logs=rows))
+        page_ctx(request, "activity", logs=rows, pagination=pagination))
 
 
 @router.get("/sla")

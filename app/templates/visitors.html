@@ -165,7 +165,7 @@
     <table class="table">
       <thead><tr><th>#</th><th>关键词</th><th>点击</th><th>展示</th><th>点击率</th><th>平均排名</th></tr></thead>
       <tbody>
-        {% for q in gsc_report.queries %}
+        {% for q in gsc_report.queries[:20] %}
         <tr>
           <td>{{ loop.index }}</td>
           <td style="word-break:break-all">{{ q.query }}</td>

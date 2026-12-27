@@ -10,7 +10,7 @@ from app.services.auth import get_manager_or_admin
 from app.services.security_guards import clean_http_url
 from app.models.external_link import ACCOUNT_SITES, LinkSite, LinkStatus, LinkValue
 from app.rendering import templates
-from app.routers.common import page_ctx
+from app.routers.common import page_ctx, paginate_query
 
 router = APIRouter(tags=["links"])
 
@@ -142,10 +142,12 @@ def list_page(
     except ValueError:
         list_site = None
     if list_site is None:
-        platforms = []
+        platforms, pagination = [], None
     else:
-        platforms = _apply_filters(
-            db, q, status, value, effective_site).all()
+        # 744-row registry: paginate 20/page like every other list.
+        pagination = paginate_query(
+            _apply_filters(db, q, status, value, effective_site), request)
+        platforms = pagination.items
     # Status cards count the selected site only, so they update when
     # the account site switches; filtering by one status never zeroes
     # the other cards within that site.
@@ -177,6 +179,7 @@ def list_page(
             request,
             "links",
             platforms=platforms,
+            pagination=pagination,
             counts=counts,
             site_counts=site_counts,
             statuses=STATUSES,
