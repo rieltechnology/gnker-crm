@@ -27,18 +27,35 @@
     <div class="today-donut" style="background: conic-gradient({{ insight.donut_gradient }})"><div class="today-donut-hole"><span>商机总数</span><b data-count="{{ insight.total_opportunities }}">{{ insight.total_opportunities }}</b></div></div>
     {% for s in insight.source_mix %}<div class="today-leg"><i style="background:{{ s.color }}"></i>{{ s.label }}<b>{{ s.count }} · {{ s.share }}</b></div>{% endfor %}
   </div>
-  <div class="card">
-    <div class="card-head"><h2>待办与协作</h2><a href="/tasks">全部任务 →</a></div>
-    {% for t in overview.overdue_tasks + overview.due_today_tasks %}
-    <div class="follow-item">
-      <form method="post" action="/today/tasks/{{ t.id }}/complete"><button class="task-check" type="submit" title="一键完成" aria-label="完成任务">✓</button></form>
-      <div class="task-main">
-        <div class="task-title"><a href="/tasks/{{ t.id }}/edit">{{ t.title }}</a></div>
-        <div class="task-meta"><span class="due-badge {% if t in overview.overdue_tasks %}overdue{% else %}today{% endif %}">{{ t.due_date }}</span></div>
-      </div>
-      <form method="post" action="/tasks/{{ t.id }}/postpone"><input type="hidden" name="days" value="1"><button class="btn btn-sm" type="submit">延期1天</button></form>
+  <div class="card today-todo">
+    <div class="card-head"><h2>待办与协作</h2><span class="todo-counts"><i class="todo-dot overdue"></i>逾期 {{ overview.overdue_tasks|length }}<i class="todo-dot today"></i>今日 {{ overview.due_today_tasks|length }}</span><a href="/tasks">全部任务 →</a></div>
+    <div class="todo-collab">
+      <a href="/internal-chat">内部协作</a><a href="/notifications">通知中心</a><a href="/tasks">我的任务</a>
     </div>
-    {% else %}<p class="empty">没有逾期或今日到期任务，节奏很好。</p>{% endfor %}
+    {% macro todo_row(t, kind) %}
+    <div class="todo-row">
+      <form method="post" action="/today/tasks/{{ t.id }}/complete"><button class="todo-check" type="submit" title="一键完成" aria-label="完成任务">✓</button></form>
+      <a class="todo-title" href="/tasks/{{ t.id }}/edit" title="{{ t.title }}">{{ t.title }}</a>
+      <span class="due-badge {{ kind }}">{{ t.due_date }}</span>
+      <form method="post" action="/tasks/{{ t.id }}/postpone"><input type="hidden" name="days" value="1"><button class="btn todo-postpone" type="submit" title="延期1天">延1天</button></form>
+    </div>
+    {% endmacro %}
+    <div class="todo-scroll">
+      {% if overview.overdue_tasks %}
+      <details class="todo-group" open>
+        <summary><span class="todo-group-name overdue">逾期</span><span class="todo-group-n">{{ overview.overdue_tasks|length }}</span></summary>
+        {% for t in overview.overdue_tasks %}{{ todo_row(t, "overdue") }}{% endfor %}
+      </details>
+      {% endif %}
+      {% if overview.due_today_tasks %}
+      <details class="todo-group" {% if not overview.overdue_tasks %}open{% endif %}>
+        <summary><span class="todo-group-name today">今日到期</span><span class="todo-group-n">{{ overview.due_today_tasks|length }}</span></summary>
+        {% for t in overview.due_today_tasks %}{{ todo_row(t, "today") }}{% endfor %}
+      </details>
+      {% endif %}
+      {% if not overview.overdue_tasks and not overview.due_today_tasks %}<p class="empty">没有逾期或今日到期任务，节奏很好。</p>{% endif %}
+    </div>
+    {% if overview.overdue_tasks|length + overview.due_today_tasks|length > 8 %}<p class="todo-foot">共 {{ overview.overdue_tasks|length + overview.due_today_tasks|length }} 项 · 列表内滚动，点分组标题可折叠</p>{% endif %}
   </div>
 </section>
 <section class="today-grid2">
