@@ -3395,3 +3395,68 @@ input:focus,select:focus,textarea:focus { border-color:#2F7DF6; box-shadow:0 0 0
   .todo-collab a { padding:9px 4px; }
 }
 @media (prefers-reduced-motion: reduce) { .todo-group > summary::after { transition:none; } }
+
+/* 今日页停滞商机压缩（2026-12-27）：与待办卡同规格 限高内滚+分组折叠+紧凑行 */
+.today-stale { display:flex; flex-direction:column; max-height:392px; padding-bottom:12px; }
+.today-stale .card-head { flex:none; gap:8px; flex-wrap:nowrap; margin-bottom:8px; }
+.today-stale .card-head h2, .today-stale .card-head a { white-space:nowrap; }
+.today-stale .card-head h2 { margin-right:auto; }
+.stale-row { display:flex; align-items:center; gap:8px; padding:5px 2px;
+  border-bottom:1px solid var(--border); min-height:36px; }
+.stale-row:last-child { border-bottom:0; }
+.stale-title { flex:1 1 auto; min-width:0; font-size:13px; color:var(--text);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.stale-row .stage-pill { flex:none; font-size:11px; }
+.stale-days { flex:none; font-size:11.5px; font-weight:700; color:var(--warn);
+  padding:1px 7px; border-radius:999px; background:rgba(217,119,6,.10); white-space:nowrap; }
+.stale-days.severe { color:var(--danger); background:rgba(220,38,38,.10); }
+.stale-follow { flex:none; font-size:11.5px; padding:3px 8px; min-height:26px; border-radius:8px; }
+.stale-detail-scroll { max-height:216px; overflow-y:auto; scrollbar-width:thin;
+  scrollbar-color:rgba(22,119,255,.35) transparent; padding-right:2px; }
+@media (max-width:1100px) { .today-stale { max-height:430px; } }
+@media (max-width:900px) {
+  .today-stale { max-height:400px; }
+  .stale-row { min-height:44px; }
+  .stale-follow { min-height:34px; padding:5px 10px; }
+}
+
+/* 今日页整页重排（2026-12-27）：列宽比例+等高对齐+空白填充，右侧利用率 */
+.today-kpis { align-items:stretch; }
+.today-kpi { height:100%; }
+.today-grid3 { grid-template-columns:1.5fr .82fr 1.18fr; align-items:stretch; }
+.today-grid3 > .card { display:flex; flex-direction:column; min-height:392px; }
+.today-grid3 .today-chart { flex:1 1 auto; min-height:0; }
+.today-donut { width:142px; height:142px; margin:2px auto 8px; flex:none; }
+.today-donut-hole { width:88px; height:88px; }
+.today-leg { padding:3.5px 0; }
+.today-todo { max-height:none; height:100%; }
+.today-grid2 { grid-template-columns:1.55fr 1.45fr; align-items:stretch; }
+.today-grid2 > .card { display:flex; flex-direction:column; min-height:340px; }
+.today-funnel { flex:1 1 auto; height:auto; min-height:210px; }
+.today-stale { max-height:none; height:100%; }
+.today-insight .kpi-row { grid-template-columns:repeat(2, minmax(220px, 440px)); }
+.today-wa .kpi-row { grid-template-columns:repeat(5, minmax(0,1fr)); }
+.today-cadence { display:flex; align-items:center; gap:18px; flex-wrap:wrap; padding-top:16px; padding-bottom:16px; }
+.today-cadence .card-head { margin:0; flex:1 1 320px; }
+.today-grid2b { grid-template-columns:1fr 1fr; align-items:stretch; }
+.today-grid2b > .card { height:100%; }
+.today-grid2b .table th, .today-grid2b .table td,
+.today-sla .table th, .today-sla .table td { padding-top:8px; padding-bottom:8px; }
+@media (max-width:1100px) {
+  .today-grid3 { grid-template-columns:1.35fr .9fr 1.1fr; }
+  .today-wa .kpi-row { grid-template-columns:repeat(3, minmax(0,1fr)); }
+}
+@media (max-width:900px) {
+  .today-grid3, .today-grid2, .today-grid2b { grid-template-columns:1fr; }
+  .today-grid3 > .card, .today-grid2 > .card { min-height:0; }
+  .today-todo, .today-stale { max-height:400px; height:auto; }
+  .today-funnel { min-height:170px; }
+  .today-wa .kpi-row, .today-insight .kpi-row { grid-template-columns:repeat(2, minmax(0,1fr)); }
+}
+/* 等高定高修正：行高固定，列表内滚不撑高 */
+@media (min-width:901px) {
+  .today-grid3 { height:392px; }
+  .today-grid3 > .card { min-height:0; height:392px; overflow:hidden; }
+  .today-grid2 { height:340px; }
+  .today-grid2 > .card { min-height:0; height:340px; overflow:hidden; }
+}

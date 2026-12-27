@@ -65,13 +65,34 @@
       {% for step in insight.funnel %}<div class="today-bar b{{ loop.index }}" style="--h:{{ step.height_pct }}%">{{ step.label }}<br>{{ step.count }}<br><small>转化 {{ step.conversion }}</small></div>{% endfor %}
     </div>
   </div>
-  <div class="card">
-    <div class="card-head"><h2>停滞商机</h2><a href="/opportunities/board">商机看板 →</a></div>
-    <table class="table"><thead><tr><th>商机</th><th>阶段</th><th>未更新</th></tr></thead><tbody>
-    {% for r in overview.rotting[:15] %}
-      <tr><td><a href="/opportunities/{{ r.opportunity.id }}">{{ r.opportunity.title }}</a></td><td><span class="stage-pill">{{ r.opportunity.stage.value }}</span></td><td>{{ r.days }} 天</td></tr>
-    {% else %}<tr><td colspan="3" class="empty">没有停滞商机。</td></tr>{% endfor %}
-    </tbody></table>
+  <div class="card today-stale">
+    <div class="card-head"><h2>停滞商机</h2><span class="todo-counts"><i class="todo-dot overdue"></i>≥14天 {{ overview.rotting|selectattr("days", "ge", 14)|list|length }}<i class="todo-dot today"></i>共 {{ overview.rotting|length }}</span><a href="/opportunities/board">商机看板 →</a></div>
+    {% macro stale_row(r) %}
+    <div class="stale-row">
+      <a class="stale-title" href="/opportunities/{{ r.opportunity.id }}" title="{{ r.opportunity.title }}">{{ r.opportunity.title }}</a>
+      <span class="stage-pill">{{ r.opportunity.stage.value }}</span>
+      <span class="stale-days {% if r.days >= 14 %}severe{% endif %}">{{ r.days }} 天</span>
+      <a class="btn stale-follow" href="/opportunities/{{ r.opportunity.id }}">跟进</a>
+    </div>
+    {% endmacro %}
+    <div class="todo-scroll">
+      {% set severe = overview.rotting|selectattr("days", "ge", 14)|list %}
+      {% set mild = overview.rotting|selectattr("days", "lt", 14)|list %}
+      {% if severe %}
+      <details class="todo-group" open>
+        <summary><span class="todo-group-name overdue">停滞 ≥14 天</span><span class="todo-group-n">{{ severe|length }}</span></summary>
+        {% for r in severe %}{{ stale_row(r) }}{% endfor %}
+      </details>
+      {% endif %}
+      {% if mild %}
+      <details class="todo-group" {% if not severe %}open{% endif %}>
+        <summary><span class="todo-group-name today">停滞 &lt;14 天</span><span class="todo-group-n">{{ mild|length }}</span></summary>
+        {% for r in mild %}{{ stale_row(r) }}{% endfor %}
+      </details>
+      {% endif %}
+      {% if not overview.rotting %}<p class="empty">没有停滞商机。</p>{% endif %}
+    </div>
+    {% if overview.rotting|length > 8 %}<p class="todo-foot">共 {{ overview.rotting|length }} 项 · 列表内滚动，点分组标题可折叠</p>{% endif %}
   </div>
 </section>
 <section class="kpi-row">
@@ -81,7 +102,7 @@
   <div class="card kpi"><div class="kpi-label">高意向待回复</div><div class="kpi-value" data-count="{{ webchat_high_intent_pending }}">{{ webchat_high_intent_pending }}</div><div class="kpi-sub"><a href="/web-chat?status=pending">网站聊天待回复队列 →</a> · 留了邮箱且问了 MOQ/价格/数量的访客</div></div>
   <div class="card kpi"><div class="kpi-label">报价审核</div><div class="kpi-value" data-count="{{ quote_requests_pending }}">{{ quote_requests_pending }}</div><div class="kpi-sub">批准后按价格表自动报价；无价格档位只发准备中邮件</div></div>
 </section>
-<section class="card">
+<section class="card today-wa">
   <div class="card-head"><h2>WhatsApp</h2><a href="/whatsapp">会话列表 →</a></div>
   <section class="kpi-row">
     <div class="card kpi"><div class="kpi-label">今日入站</div><div class="kpi-value" data-count="{{ whatsapp.today.inbound }}">{{ whatsapp.today.inbound }}</div></div>
@@ -92,7 +113,7 @@
   </section>
   <p class="card-hint">今日新会话 {{ whatsapp.today.new_conversations }} · 自动化今日：欢迎语 {{ whatsapp.automation_today.welcome }} / 关键词 {{ whatsapp.automation_today.keyword }} / AI {{ whatsapp.automation_today.ai }} / 转人工 {{ whatsapp.automation_today.handoff }} · <a href="/whatsapp/stats">全部数据 →</a></p>
 </section>
-<section class="card">
+<section class="card today-insight">
   <div class="card-head"><h2>经营洞察</h2><span class="card-hint">商机总数 {{ insight.total_opportunities }} · 丢单 {{ insight.lost }}</span></div>
   <section class="kpi-row">
     <div class="card kpi"><div class="kpi-label">首次响应中位（7 天）</div><div class="kpi-value" data-count="{{ insight.response_median_label }}">{{ insight.response_median_label }}</div><div class="kpi-sub">样本 {{ insight.response_sample_count }}</div></div>
@@ -100,20 +121,28 @@
   </section>
   <p class="card-hint">来源构成：{% for s in insight.source_mix %}{{ s.label }} {{ s.count }}（{{ s.share }}）{% if not loop.last %} · {% endif %}{% endfor %}</p>
   {% if insight.stale_rows %}
-  <table class="table"><thead><tr><th>停滞商机</th><th>阶段</th><th>未更新</th></tr></thead><tbody>
-  {% for r in insight.stale_rows %}
-    <tr><td><a href="/opportunities/{{ r.opportunity.id }}">{{ r.opportunity.title }}</a></td><td><span class="stage-pill">{{ r.opportunity.stage.value }}</span></td><td>{{ r.days }} 天</td></tr>
-  {% endfor %}
-  </tbody></table>
+  <details class="todo-group stale-detail">
+    <summary><span class="todo-group-name overdue">停滞商机明细</span><span class="todo-group-n">{{ insight.stale_count }}</span></summary>
+    <div class="stale-detail-scroll">
+    {% for r in insight.stale_rows %}
+    <div class="stale-row">
+      <a class="stale-title" href="/opportunities/{{ r.opportunity.id }}" title="{{ r.opportunity.title }}">{{ r.opportunity.title }}</a>
+      <span class="stage-pill">{{ r.opportunity.stage.value }}</span>
+      <span class="stale-days severe">{{ r.days }} 天</span>
+      <a class="btn stale-follow" href="/opportunities/{{ r.opportunity.id }}">跟进</a>
+    </div>
+    {% endfor %}
+    </div>
+  </details>
   {% endif %}
 </section>
-<section class="card">
+<section class="card today-cadence">
   <div class="card-head"><h2>一键生成跟进任务</h2><span class="card-hint">为停滞商机、到期报价、已送达样品生成任务（只建任务，不发任何消息）</span></div>
   {% if current_user and current_user.is_manager_or_admin %}
   <form method="post" action="/today/cadence"><button class="btn btn-primary" type="submit">生成跟进任务</button></form>
   {% else %}<p class="card-hint">生成跟进任务由主管/老板操作。</p>{% endif %}
 </section>
-<section class="grid-2">
+<section class="grid-2 today-grid2b">
   <div class="card">
     <div class="card-head"><h2>即将到期报价</h2><a href="/quotes">全部报价 →</a></div>
     <table class="table"><thead><tr><th>报价编号</th><th>有效期</th></tr></thead><tbody>
@@ -132,7 +161,7 @@
     {% if overview.tag_cloud %}<p class="card-hint">标签：{% for tag, n in overview.tag_cloud %}<a href="/workbench/scores?tag={{ tag }}">{{ tag }}({{ n }})</a> {% endfor %}</p>{% endif %}
   </div>
 </section>
-<section class="card">
+<section class="card today-sla">
   <div class="card-head"><h2>询盘 SLA 与高意向</h2><span class="card-hint">询盘超 4 小时未推进提醒负责人，超 24 小时升级主管</span></div>
   {% if funnel_today.sla %}
   <table class="table"><thead><tr><th>超时询盘</th><th>公司</th><th>等待</th><th></th></tr></thead><tbody>

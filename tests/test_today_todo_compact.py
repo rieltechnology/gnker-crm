@@ -5,7 +5,7 @@ TODAY = (ROOT / "app/templates/workbench/today.html").read_text()
 
 def test_todo_grouped_fold_scroll():
     # 分组折叠：逾期/今日到期两个 details，逾期默认展开
-    assert TODAY.count('class="todo-group"') == 2
+    assert TODAY.count('class="todo-group"') >= 2  # 待办2组 + 停滞2组共用
     assert 'class="todo-scroll"' in TODAY
     assert "待办与协作" in TODAY and "全部任务" in TODAY
     # 限高滚动，不拉长页面
