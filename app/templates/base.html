@@ -235,6 +235,25 @@
       // out of view, bring it into view instead of jumping to top.
       var nav = document.querySelector(".nav");
       if (!nav) return;
+      // Collapsible nav groups (tall screens show all groups; click a
+      // group header to fold it). Short laptop screens use the compact
+      // current-module CSS instead, where headers are hidden.
+      var currentGroup = null;
+      Array.prototype.forEach.call(nav.children, function (el) {
+        if (el.classList.contains("nav-group")) {
+          currentGroup = { head: el, items: [] };
+          el._group = currentGroup;
+          el.title = "点击折叠/展开";
+          el.addEventListener("click", function () {
+            var collapsed = el.classList.toggle("group-collapsed");
+            el._group.items.forEach(function (item) {
+              item.classList.toggle("group-hidden", collapsed);
+            });
+          });
+        } else if (currentGroup && el.classList.contains("nav-item")) {
+          currentGroup.items.push(el);
+        }
+      });
       var KEY = "crm-nav-scroll";
       try {
         var saved = sessionStorage.getItem(KEY);

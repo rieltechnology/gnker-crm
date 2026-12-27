@@ -10,7 +10,7 @@ def test_ydisks_tokens():
     assert "nav-item-strong" in CSS.split("Ydisks")[1]
 
 def test_nav_modules_kept():
-    assert BASE.count('class="nav-item') == 47
+    assert BASE.count('class="nav-item') == 48
     assert BASE.count('class="nav-group') == 8
     for href in ["/mail","/whatsapp","/messenger","/web-chat","/internal-chat",
                  "/today","/companies","/opportunities/board","/acquisition",
