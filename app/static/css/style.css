@@ -3314,3 +3314,39 @@ input:focus,select:focus,textarea:focus { border-color:#2F7DF6; box-shadow:0 0 0
 .sidebar-panel a { padding:3px 6px; font-size:13px; }
 .sidebar-foot { flex:none; padding:8px 12px; }
 .sidebar-foot a { padding:5px 6px; font-size:13px; }
+
+/* ReactBits 商用组动画（今日页）：错峰入场/聚光悬停/上浮阴影/漏斗生长/导航微移，纯 CSS/JS 无 React */
+@keyframes rb-rise { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:none; } }
+.today-hello, .today-kpis > .card, .today-grid3 > .card, .today-grid2 > .card, .kpi-row > .card {
+  animation: rb-rise .6s cubic-bezier(.22,1,.36,1) both;
+}
+.today-kpis > .card:nth-child(1) { animation-delay:.04s; } .today-kpis > .card:nth-child(2) { animation-delay:.11s; }
+.today-kpis > .card:nth-child(3) { animation-delay:.18s; } .today-kpis > .card:nth-child(4) { animation-delay:.25s; }
+.today-grid3 > .card:nth-child(1) { animation-delay:.30s; } .today-grid3 > .card:nth-child(2) { animation-delay:.37s; }
+.today-grid3 > .card:nth-child(3) { animation-delay:.44s; }
+.today-grid2 > .card:nth-child(1) { animation-delay:.48s; } .today-grid2 > .card:nth-child(2) { animation-delay:.54s; }
+.kpi-row > .card:nth-child(2) { animation-delay:.06s; } .kpi-row > .card:nth-child(3) { animation-delay:.12s; }
+.kpi-row > .card:nth-child(4) { animation-delay:.18s; } .kpi-row > .card:nth-child(5) { animation-delay:.24s; }
+/* Spotlight 聚光 + 悬停上浮（JS 加 .rb-spot 并写 --mx/--my） */
+.rb-spot { transition: transform .22s ease, box-shadow .22s ease; }
+.rb-spot:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 18px 38px rgba(30,80,150,.16);
+  background-image: radial-gradient(320px circle at var(--mx,50%) var(--my,50%), rgba(22,119,255,.12), transparent 65%);
+}
+.today-grid3 > .card.rb-spot:hover, .today-grid2 > .card.rb-spot:hover { transform: translateY(-2px); }
+/* 漏斗条生长：--h 为真实高度，动画只做入场 */
+.today-bar { height: var(--h, 44px); animation: rb-grow 1s cubic-bezier(.22,1,.36,1) both; }
+.today-bar.b2 { animation-delay:.08s; } .today-bar.b3 { animation-delay:.16s; } .today-bar.b4 { animation-delay:.24s; }
+@keyframes rb-grow { from { height:44px; } to { height:var(--h, 44px); } }
+/* 导航微移 */
+.sidebar .nav-item { transition: background .18s ease, color .18s ease, transform .18s ease; }
+@media (hover:hover) and (pointer:fine) {
+  .sidebar .nav-item:hover { transform: translateX(3px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .today-hello, .today-kpis > .card, .today-grid3 > .card, .today-grid2 > .card,
+  .kpi-row > .card, .today-bar { animation: none !important; }
+  .rb-spot, .sidebar .nav-item { transition: none !important; }
+  .rb-spot:hover, .sidebar .nav-item:hover { transform: none !important; }
+}

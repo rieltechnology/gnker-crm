@@ -8,10 +8,10 @@
   <p>以下是今天的客户与商机概览，先处理红色待办。</p>
 </section>
 <section class="today-kpis">
-  <div class="card today-kpi"><div class="today-kicon teal">✓</div><div><div class="kpi-label">逾期任务</div><div class="kpi-value">{{ overview.overdue_tasks|length }}</div><div class="kpi-sub">先清这批</div></div></div>
-  <div class="card today-kpi"><div class="today-kicon navy">◷</div><div><div class="kpi-label">今日到期任务</div><div class="kpi-value">{{ overview.due_today_tasks|length }}</div><div class="kpi-sub">今天截止</div></div></div>
-  <div class="card today-kpi"><div class="today-kicon teal">▤</div><div><div class="kpi-label">待审核报价申请</div><div class="kpi-value">{{ quote_requests_pending }}</div><div class="kpi-sub"><a href="/quote-requests">审核队列 →</a></div></div></div>
-  <div class="card today-kpi"><div class="today-kicon navy">✉</div><div><div class="kpi-label">WhatsApp 待回复</div><div class="kpi-value">{{ whatsapp.conversations.pending }}</div><div class="kpi-sub">未读 {{ whatsapp.conversations.unread_total }}</div></div></div>
+  <div class="card today-kpi"><div class="today-kicon teal">✓</div><div><div class="kpi-label">逾期任务</div><div class="kpi-value" data-count="{{ overview.overdue_tasks|length }}">{{ overview.overdue_tasks|length }}</div><div class="kpi-sub">先清这批</div></div></div>
+  <div class="card today-kpi"><div class="today-kicon navy">◷</div><div><div class="kpi-label">今日到期任务</div><div class="kpi-value" data-count="{{ overview.due_today_tasks|length }}">{{ overview.due_today_tasks|length }}</div><div class="kpi-sub">今天截止</div></div></div>
+  <div class="card today-kpi"><div class="today-kicon teal">▤</div><div><div class="kpi-label">待审核报价申请</div><div class="kpi-value" data-count="{{ quote_requests_pending }}">{{ quote_requests_pending }}</div><div class="kpi-sub"><a href="/quote-requests">审核队列 →</a></div></div></div>
+  <div class="card today-kpi"><div class="today-kicon navy">✉</div><div><div class="kpi-label">WhatsApp 待回复</div><div class="kpi-value" data-count="{{ whatsapp.conversations.pending }}">{{ whatsapp.conversations.pending }}</div><div class="kpi-sub">未读 {{ whatsapp.conversations.unread_total }}</div></div></div>
 </section>
 <section class="today-grid3">
   <div class="card">
@@ -24,7 +24,7 @@
   </div>
   <div class="card">
     <div class="card-head"><h2>商机来源结构</h2><span class="card-hint">全部商机</span></div>
-    <div class="today-donut" style="background: conic-gradient({{ insight.donut_gradient }})"><div class="today-donut-hole"><span>商机总数</span><b>{{ insight.total_opportunities }}</b></div></div>
+    <div class="today-donut" style="background: conic-gradient({{ insight.donut_gradient }})"><div class="today-donut-hole"><span>商机总数</span><b data-count="{{ insight.total_opportunities }}">{{ insight.total_opportunities }}</b></div></div>
     {% for s in insight.source_mix %}<div class="today-leg"><i style="background:{{ s.color }}"></i>{{ s.label }}<b>{{ s.count }} · {{ s.share }}</b></div>{% endfor %}
   </div>
   <div class="card">
@@ -45,7 +45,7 @@
   <div class="card">
     <div class="card-head"><h2>商机漏斗</h2><span class="card-hint">商机总数 {{ insight.total_opportunities }} · 丢单 {{ insight.lost }}</span></div>
     <div class="today-funnel">
-      {% for step in insight.funnel %}<div class="today-bar b{{ loop.index }}" style="height:{{ step.height_pct }}%">{{ step.label }}<br>{{ step.count }}<br><small>转化 {{ step.conversion }}</small></div>{% endfor %}
+      {% for step in insight.funnel %}<div class="today-bar b{{ loop.index }}" style="--h:{{ step.height_pct }}%">{{ step.label }}<br>{{ step.count }}<br><small>转化 {{ step.conversion }}</small></div>{% endfor %}
     </div>
   </div>
   <div class="card">
@@ -58,19 +58,19 @@
   </div>
 </section>
 <section class="kpi-row">
-  <div class="card kpi"><div class="kpi-label">停滞商机</div><div class="kpi-value">{{ overview.rotting|length }}</div><div class="kpi-sub">按阶段阈值判定</div></div>
-  <div class="card kpi"><div class="kpi-label">7 天内到期报价</div><div class="kpi-value">{{ overview.expiring_quotes|length }}</div></div>
-  <div class="card kpi"><div class="kpi-label">样品待问反馈</div><div class="kpi-value">{{ overview.sample_followups|length }}</div></div>
-  <div class="card kpi"><div class="kpi-label">高意向待回复</div><div class="kpi-value">{{ webchat_high_intent_pending }}</div><div class="kpi-sub"><a href="/web-chat?status=pending">网站聊天待回复队列 →</a> · 留了邮箱且问了 MOQ/价格/数量的访客</div></div>
-  <div class="card kpi"><div class="kpi-label">报价审核</div><div class="kpi-value">{{ quote_requests_pending }}</div><div class="kpi-sub">批准后按价格表自动报价；无价格档位只发准备中邮件</div></div>
+  <div class="card kpi"><div class="kpi-label">停滞商机</div><div class="kpi-value" data-count="{{ overview.rotting|length }}">{{ overview.rotting|length }}</div><div class="kpi-sub">按阶段阈值判定</div></div>
+  <div class="card kpi"><div class="kpi-label">7 天内到期报价</div><div class="kpi-value" data-count="{{ overview.expiring_quotes|length }}">{{ overview.expiring_quotes|length }}</div></div>
+  <div class="card kpi"><div class="kpi-label">样品待问反馈</div><div class="kpi-value" data-count="{{ overview.sample_followups|length }}">{{ overview.sample_followups|length }}</div></div>
+  <div class="card kpi"><div class="kpi-label">高意向待回复</div><div class="kpi-value" data-count="{{ webchat_high_intent_pending }}">{{ webchat_high_intent_pending }}</div><div class="kpi-sub"><a href="/web-chat?status=pending">网站聊天待回复队列 →</a> · 留了邮箱且问了 MOQ/价格/数量的访客</div></div>
+  <div class="card kpi"><div class="kpi-label">报价审核</div><div class="kpi-value" data-count="{{ quote_requests_pending }}">{{ quote_requests_pending }}</div><div class="kpi-sub">批准后按价格表自动报价；无价格档位只发准备中邮件</div></div>
 </section>
 <section class="card">
   <div class="card-head"><h2>WhatsApp</h2><a href="/whatsapp">会话列表 →</a></div>
   <section class="kpi-row">
-    <div class="card kpi"><div class="kpi-label">今日入站</div><div class="kpi-value">{{ whatsapp.today.inbound }}</div></div>
-    <div class="card kpi"><div class="kpi-label">今日出站</div><div class="kpi-value">{{ whatsapp.today.outbound }}</div><div class="kpi-sub">人工 {{ whatsapp.today.outbound_human }} · 自动 {{ whatsapp.today.outbound_auto }}</div></div>
-    <div class="card kpi"><div class="kpi-label">待回复</div><div class="kpi-value">{{ whatsapp.conversations.pending }}</div><div class="kpi-sub">超 {{ whatsapp.conversations.waiting_alert_hours }} 小时 {{ whatsapp.conversations.pending_overdue }} · 未读 {{ whatsapp.conversations.unread_total }}</div></div>
-    <div class="card kpi"><div class="kpi-label">首次响应中位（7 天）</div><div class="kpi-value">{{ whatsapp.first_response.median_label }}</div><div class="kpi-sub">样本 {{ whatsapp.first_response.sample_count }}</div></div>
+    <div class="card kpi"><div class="kpi-label">今日入站</div><div class="kpi-value" data-count="{{ whatsapp.today.inbound }}">{{ whatsapp.today.inbound }}</div></div>
+    <div class="card kpi"><div class="kpi-label">今日出站</div><div class="kpi-value" data-count="{{ whatsapp.today.outbound }}">{{ whatsapp.today.outbound }}</div><div class="kpi-sub">人工 {{ whatsapp.today.outbound_human }} · 自动 {{ whatsapp.today.outbound_auto }}</div></div>
+    <div class="card kpi"><div class="kpi-label">待回复</div><div class="kpi-value" data-count="{{ whatsapp.conversations.pending }}">{{ whatsapp.conversations.pending }}</div><div class="kpi-sub">超 {{ whatsapp.conversations.waiting_alert_hours }} 小时 {{ whatsapp.conversations.pending_overdue }} · 未读 {{ whatsapp.conversations.unread_total }}</div></div>
+    <div class="card kpi"><div class="kpi-label">首次响应中位（7 天）</div><div class="kpi-value" data-count="{{ whatsapp.first_response.median_label }}">{{ whatsapp.first_response.median_label }}</div><div class="kpi-sub">样本 {{ whatsapp.first_response.sample_count }}</div></div>
     <div class="card kpi"><div class="kpi-label">本月群发估算花费</div><div class="kpi-value">${{ "%.2f"|format(whatsapp.broadcast.month_spend_usd) }}</div><div class="kpi-sub">月上限 ${{ "%.2f"|format(whatsapp.broadcast.monthly_cap_usd) }}</div></div>
   </section>
   <p class="card-hint">今日新会话 {{ whatsapp.today.new_conversations }} · 自动化今日：欢迎语 {{ whatsapp.automation_today.welcome }} / 关键词 {{ whatsapp.automation_today.keyword }} / AI {{ whatsapp.automation_today.ai }} / 转人工 {{ whatsapp.automation_today.handoff }} · <a href="/whatsapp/stats">全部数据 →</a></p>
@@ -78,8 +78,8 @@
 <section class="card">
   <div class="card-head"><h2>经营洞察</h2><span class="card-hint">商机总数 {{ insight.total_opportunities }} · 丢单 {{ insight.lost }}</span></div>
   <section class="kpi-row">
-    <div class="card kpi"><div class="kpi-label">首次响应中位（7 天）</div><div class="kpi-value">{{ insight.response_median_label }}</div><div class="kpi-sub">样本 {{ insight.response_sample_count }}</div></div>
-    <div class="card kpi"><div class="kpi-label">停滞商机 &gt;14 天</div><div class="kpi-value">{{ insight.stale_count }}</div></div>
+    <div class="card kpi"><div class="kpi-label">首次响应中位（7 天）</div><div class="kpi-value" data-count="{{ insight.response_median_label }}">{{ insight.response_median_label }}</div><div class="kpi-sub">样本 {{ insight.response_sample_count }}</div></div>
+    <div class="card kpi"><div class="kpi-label">停滞商机 &gt;14 天</div><div class="kpi-value" data-count="{{ insight.stale_count }}">{{ insight.stale_count }}</div></div>
   </section>
   <p class="card-hint">来源构成：{% for s in insight.source_mix %}{{ s.label }} {{ s.count }}（{{ s.share }}）{% if not loop.last %} · {% endif %}{% endfor %}</p>
   {% if insight.stale_rows %}
@@ -135,4 +135,42 @@
   {% endif %}
   <p class="card-hint">预计成交金额（金额 × 预测概率）：{% for cur, amt in funnel_today.weighted.weighted.items() %}{{ cur }} {{ "{:,.0f}".format(amt) }}{% if not loop.last %} · {% endif %}{% else %}暂无进行中商机金额{% endfor %}</p>
 </section>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // CountUp 数字滚动（商用组）：真实值已在 HTML，JS 只做入场动画，无闪烁兜底
+  if (!reduced) {
+    document.querySelectorAll("[data-count]").forEach(function(el){
+      var target = parseInt(el.getAttribute("data-count"), 10);
+      if (isNaN(target) || target <= 0) return;
+      var dur = 900, start = null;
+      function tick(now){
+        if (!start) start = now;
+        var p = Math.min(1, (now - start) / dur), e = 1 - Math.pow(1 - p, 3);
+        el.textContent = Math.round(target * e);
+        if (p < 1) requestAnimationFrame(tick); else el.textContent = target;
+      }
+      requestAnimationFrame(tick);
+    });
+  }
+  // SpotlightCard 鼠标聚光：仅精细指针，rAF 节流
+  if (window.matchMedia("(pointer: fine)").matches) {
+    document.querySelectorAll(".today-kpis .card, .today-grid3 .card, .today-grid2 .card, .kpi-row .card").forEach(function(card){
+      card.classList.add("rb-spot");
+      var raf = null;
+      card.addEventListener("mousemove", function(ev){
+        if (raf) return;
+        raf = requestAnimationFrame(function(){
+          raf = null;
+          var r = card.getBoundingClientRect();
+          card.style.setProperty("--mx", ((ev.clientX - r.left) / r.width * 100) + "%");
+          card.style.setProperty("--my", ((ev.clientY - r.top) / r.height * 100) + "%");
+        });
+      });
+    });
+  }
+})();
+</script>
 {% endblock %}
