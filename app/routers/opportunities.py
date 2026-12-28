@@ -28,6 +28,12 @@ from app.routers.common import (
 
 router = APIRouter(tags=["opportunities"])
 
+
+def _opp_timeline(db, opp, page):
+    from app.services.timeline import opportunity_timeline
+
+    return opportunity_timeline(db, opp, page=page)
+
 def _funnel_opp(db, opp):
     from app.services import funnel
 
@@ -358,7 +364,8 @@ def create_page(
 
 
 @router.get("/opportunities/{opp_id}")
-def detail_page(request: Request, opp_id: int, db: Session = Depends(get_db)):
+def detail_page(request: Request, opp_id: int, tl_page: int = 1,
+                db: Session = Depends(get_db)):
     opp = db.get(Opportunity, opp_id)
     if opp is None or opp.deleted_at:
         return RedirectResponse(url="/opportunities", status_code=303)
@@ -382,6 +389,7 @@ def detail_page(request: Request, opp_id: int, db: Session = Depends(get_db)):
             tasks=tasks,
             stages=STAGES,
             funnel_opp=_funnel_opp(db, opp),
+            timeline=_opp_timeline(db, opp, tl_page),
         ),
     )
 
@@ -450,6 +458,7 @@ def update_page(
         )
     from app.services import funnel as _funnel
 
+    old_stage = opp.stage
     if _funnel.record_stage_change(opp, stage_value, lost_reason):
         db.rollback()
         return RedirectResponse(
@@ -465,6 +474,11 @@ def update_page(
     opp.source = source.strip()[:50]
     opp.notes = notes.strip()
     db.commit()
+    if old_stage != stage_value:
+        log_audit(db, getattr(request.state, "user", None),
+                  "stage_change", "opportunity", opp.id,
+                  f"{old_stage.value} → {stage_value.value}"
+                  + (f"（{opp.lost_reason}）" if opp.lost_reason else ""))
     return RedirectResponse(url=f"/opportunities/{opp.id}", status_code=303)
 
 
@@ -483,6 +497,7 @@ def delete_page(opp_id: int, db: Session = Depends(get_db),
 
 @router.post("/opportunities/{opp_id}/stage")
 def move_stage_page(
+    request: Request,
     opp_id: int,
     stage: str = Form(...),
     format: str = Form(""),
@@ -504,6 +519,7 @@ def move_stage_page(
         return RedirectResponse(url=f"/opportunities/{opp_id}", status_code=303)
     from app.services import funnel as _funnel
 
+    old_stage = opp.stage
     err = _funnel.record_stage_change(opp, new_stage, lost_reason)
     if err:
         db.rollback()
@@ -514,6 +530,11 @@ def move_stage_page(
             url=f"/opportunities/{opp_id}?error=lost-reason",
             status_code=303)
     db.commit()
+    if old_stage != new_stage:
+        # Stage history for the deal timeline (batch4).
+        log_audit(db, getattr(request.state, "user", None), "stage_change", "opportunity", opp.id,
+                  f"{old_stage.value} → {new_stage.value}"
+                  + (f"（{opp.lost_reason}）" if opp.lost_reason else ""))
     if format == "json":
         return JSONResponse({"ok": True, "stage": opp.stage.value})
     return RedirectResponse(url=f"/opportunities/{opp_id}", status_code=303)

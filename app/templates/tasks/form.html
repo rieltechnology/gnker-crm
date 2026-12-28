@@ -39,6 +39,7 @@
           <option value="">— 无关联 —</option>
           <option value="opportunity" {% if preselect_type == "opportunity" %}selected{% endif %}>商机</option>
           <option value="company" {% if preselect_type == "company" %}selected{% endif %}>公司</option>
+          <option value="person" {% if preselect_type == "person" %}selected{% endif %}>联系人</option>
         </select>
       </div>
       <div class="field">
@@ -50,13 +51,18 @@
             <option value="{{ o.id }}" data-type="opportunity" {% if preselect_type == "opportunity" and preselect_id|string == o.id|string %}selected{% endif %}>{{ o.title }}</option>
             {% endfor %}
           </optgroup>
+          <optgroup label="联系人">
+            {% for p in people or [] %}
+            <option value="{{ p.id }}" data-type="person" {% if preselect_type == "person" and preselect_id|string == p.id|string %}selected{% endif %}>{{ p.name }}</option>
+            {% endfor %}
+          </optgroup>
           <optgroup label="公司">
             {% for c in companies %}
             <option value="{{ c.id }}" data-type="company" {% if preselect_type == "company" and preselect_id|string == c.id|string %}selected{% endif %}>{{ c.name }}</option>
             {% endfor %}
           </optgroup>
         </select>
-        <span class="hint">先选关联类型，再选对应的商机或公司。</span>
+        <span class="hint">先选关联类型，再选对应的商机、公司或联系人。</span>
       </div>
       <div class="field full">
         <label>备注</label>

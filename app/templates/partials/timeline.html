@@ -1,0 +1,26 @@
+{# Aggregated timeline list (batch4): newest first, 20/page.
+   Caller sets tl (dict from app.services.timeline) and tl_base
+   (path without query, e.g. "/opportunities/3"). Truncation is
+   labelled, never silent. #}
+{% if tl.truncated %}<p class="truncation-note">记录较多，仅聚合每个来源最近 {{ tl.source_cap }} 条，更早的请到对应渠道页查看。</p>{% endif %}
+{% if tl.events %}
+<p class="queue-summary">共 {{ tl.total }} 条 · 本页显示 {{ tl.events | length }} 条 · 第 {{ tl.page }}/{{ tl.total_pages }} 页</p>
+<ul class="timeline-list">
+  {% for e in tl.events %}
+  <li class="timeline-item timeline-{{ e.kind }}">
+    <span class="badge timeline-label">{{ e.label }}</span>
+    <span class="sub">{{ e.at | shanghai('%Y-%m-%d %H:%M') }}{% if e.who %} · {{ e.who }}{% endif %}</span>
+    <div class="timeline-text">{% if e.url %}<a href="{{ e.url }}">{{ e.text or "（无内容）" }}</a>{% else %}{{ e.text or "（无内容）" }}{% endif %}</div>
+  </li>
+  {% endfor %}
+</ul>
+{% if tl.total_pages > 1 %}
+<nav class="pagination" aria-label="时间线翻页">
+  {% if tl.has_prev %}<a class="pagination-link" href="{{ tl_base }}?tl_page={{ tl.page - 1 }}#timeline">‹ 上一页</a>{% else %}<span class="pagination-link disabled" aria-disabled="true">‹ 上一页</span>{% endif %}
+  <span class="pagination-link current">{{ tl.page }} / {{ tl.total_pages }}</span>
+  {% if tl.has_next %}<a class="pagination-link" href="{{ tl_base }}?tl_page={{ tl.page + 1 }}#timeline">下一页 ›</a>{% else %}<span class="pagination-link disabled" aria-disabled="true">下一页 ›</span>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<p class="empty">暂无记录。</p>
+{% endif %}

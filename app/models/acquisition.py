@@ -212,6 +212,17 @@ class AcquisitionCandidate(Base):
     whatsapp_checked_at: Mapped[datetime | None] = mapped_column(
         DateTime, nullable=True
     )
+    # Ecosystem bridge (batch4): the company / opportunity created
+    # when this candidate was approved, so the card and the approval
+    # result can link straight to the deal. Null for pending rows
+    # and for approvals that predate the column (the card then
+    # falls back to the lead lookup by batch/company name).
+    company_id: Mapped[int | None] = mapped_column(
+        ForeignKey("companies.id"), nullable=True, index=True
+    )
+    opportunity_id: Mapped[int | None] = mapped_column(
+        ForeignKey("opportunities.id"), nullable=True, index=True
+    )
 
     @property
     def ai_analysis_parsed(self) -> dict:

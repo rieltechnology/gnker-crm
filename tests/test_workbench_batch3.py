@@ -65,15 +65,16 @@ def test_sidebar_panel_two_col_big_numbers(client):
     assert 'href="/whatsapp-qr"' in text
     assert "共 0 项" in text
     css = (ROOT / "app/static/css/style.css").read_text(encoding="utf-8")
-    tail = css[css.index("工作台第3批"):]
+    # Batch4 owner feedback superseded the batch3 white stretchy
+    # card: navy translucent, fixed height, label-left/number-right.
+    tail = css[css.index("工作台第4批：侧栏概览打磨"):]
     assert ".sidebar-panel-grid" in tail
-    assert "grid-template-columns: 1fr 1fr" in tail
-    assert "background: #fff" in tail
-    assert "clamp(22px" in tail
-    assert "#1677FF" in tail
-    # short-screen current-module mode untouched, panel still fills
+    assert "background: rgba(255, 255, 255, .07)" in tail
+    assert "flex: none" in tail
+    assert "height: 34px" in tail
+    assert "text-align: right" in tail
+    assert "tabular-nums" in tail
     assert "max-height: 920px" in tail
-    assert "flex: 1 1 0" in tail
     assert "@media (max-width: 900px)" in tail
 
 

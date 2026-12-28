@@ -3848,3 +3848,123 @@ a.today-kpi:hover { border-color:#1677FF; }
 .board-col-count-note {
   margin: 0 0 8px; color: var(--muted); font-size: 12px; font-weight: 600;
 }
+
+/* ===== 工作台第4批：侧栏概览打磨（老板反馈白底格格不入+拉伸） =====
+   深蓝同色系半透明卡（与侧栏渐变融合）、固定高度不拉伸：卡片
+   flex:none 定高，剩余空间由导航区 flex 吸收（导航可滚），
+   卡下不留白拉卡。六行紧凑整齐：标签左、数字右对齐等宽，
+   卡片与导航同宽（margin 0，行内边距与 nav-item 对齐 12px）。 */
+.sidebar .nav { flex: 1 1 auto; min-height: 0; }
+.sidebar-panel {
+  flex: none; min-height: 0; margin: 10px 0 0; padding: 10px 6px 6px;
+  display: flex; flex-direction: column; gap: 2px;
+  background: rgba(255, 255, 255, .07);
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 14px; box-shadow: none;
+}
+.sidebar-panel-title {
+  display: flex; align-items: baseline; justify-content: space-between;
+  padding: 2px 10px 8px; color: rgba(230, 241, 255, .72);
+  font-size: 12px; font-weight: 700; letter-spacing: .08em;
+}
+.sidebar-panel-total {
+  color: #7DD3FC; font-size: 12px; font-weight: 700; letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-panel-grid {
+  flex: none; display: flex; flex-direction: column; gap: 0;
+}
+.sidebar-panel a.sidebar-stat {
+  display: flex; flex-direction: row; align-items: center;
+  justify-content: space-between; gap: 10px;
+  height: 34px; min-height: 34px; padding: 0 10px;
+  background: transparent; border: none; border-radius: 9px;
+  color: rgba(230, 241, 255, .88); text-decoration: none;
+}
+.sidebar-panel a.sidebar-stat + a.sidebar-stat {
+  border-top: 1px solid rgba(255, 255, 255, .06);
+}
+.sidebar-panel a.sidebar-stat:hover {
+  background: rgba(255, 255, 255, .12); color: #fff;
+}
+.sidebar-panel a.sidebar-stat span {
+  font-size: 13px; font-weight: 600; letter-spacing: 0;
+  text-align: left; line-height: 1.2; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.sidebar-panel a.sidebar-stat b {
+  margin-left: auto; min-width: 28px; text-align: right;
+  color: rgba(230, 241, 255, .45); font-size: 15px; font-weight: 800;
+  line-height: 1; font-variant-numeric: tabular-nums;
+}
+.sidebar-panel a.sidebar-stat.has { background: transparent; }
+.sidebar-panel a.sidebar-stat.has b { color: #fff; }
+.sidebar-panel a.sidebar-stat.has span { color: #fff; }
+@media (min-width: 901px) and (max-height: 920px) {
+  .sidebar-panel { margin-top: 8px; padding: 8px 6px 4px; gap: 0; }
+  .sidebar-panel-title { padding: 0 10px 6px; font-size: 12px; }
+  .sidebar-panel-grid { gap: 0; }
+  .sidebar-panel a.sidebar-stat { height: 30px; min-height: 30px; padding: 0 10px; }
+  .sidebar-panel a.sidebar-stat b { font-size: 14px; }
+  .sidebar-panel a.sidebar-stat span { font-size: 12.5px; white-space: nowrap; }
+}
+@media (max-width: 900px) {
+  .sidebar-panel {
+    display: flex; flex: none; min-height: 0;
+    margin: 10px 0 0; padding: 10px 6px 6px; border-radius: 14px;
+  }
+  .sidebar-panel-grid { flex: none; }
+  .sidebar-panel a.sidebar-stat { height: 34px; min-height: 34px; padding: 0 10px; }
+  .sidebar-panel a.sidebar-stat b { font-size: 15px; }
+}
+
+/* ===== 工作台第4批补桥 P0（2026-12-28） =====
+   渠道动作组 / 时间线 / 报价状态 / 费率编辑 / 候选直达。
+   Ydisks：亮蓝 #1677FF、白卡、紧凑行距，390 不溢出。 */
+.channel-actions {
+  display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px;
+}
+.channel-actions .btn { flex: none; }
+.channel-actions-hint { margin: 2px 0 8px; }
+.cand-approved-banner { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cand-bridge { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.timeline-list { list-style: none; margin: 0; padding: 0; }
+.timeline-item {
+  display: grid; grid-template-columns: 110px 172px 1fr; gap: 4px 10px;
+  align-items: baseline; padding: 8px 2px;
+  border-bottom: 1px solid var(--border);
+}
+.timeline-item:last-child { border-bottom: none; }
+.timeline-label { justify-self: start; white-space: nowrap; }
+.timeline-text { min-width: 0; overflow-wrap: anywhere; font-size: 13.5px; }
+@media (max-width: 700px) {
+  .timeline-item { grid-template-columns: 84px 1fr; }
+  .timeline-text { grid-column: 1 / -1; }
+}
+.quote-status-tabs {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  margin-bottom: 10px;
+}
+.quote-status-flow {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  margin-top: 12px; padding: 10px 12px; border-radius: 12px;
+  background: #F2F8FF; border: 1px solid #DCE9F7;
+}
+.badge.quote-status-draft { background: #EEF2F7; color: #64748B; }
+.badge.quote-status-sent { background: #E6F1FF; color: #1677FF; }
+.badge.quote-status-viewed { background: #E0F2FE; color: #0369A1; }
+.badge.quote-status-accepted { background: #DCFCE7; color: #15803D; }
+.badge.quote-status-rejected { background: #FEE2E2; color: #B91C1C; }
+.badge.quote-status-expired { background: #FEF3C7; color: #92400E; }
+.badge.quote-status-current { outline: 2px solid #1677FF; outline-offset: 1px; font-weight: 800; }
+.fee-actions { white-space: nowrap; }
+.fee-edit-list { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.fee-edit { display: block; }
+.fee-edit > summary { list-style: none; cursor: pointer; }
+.fee-edit > summary::-webkit-details-marker { display: none; }
+.fee-edit[open] {
+  display: block; padding: 12px; border: 1px solid #DCE9F7;
+  border-radius: 12px; background: #F8FBFF;
+}
+.fee-edit-form .form-grid { gap: 10px; }
+

@@ -165,8 +165,9 @@
         {% if current_user and current_user.is_admin %}<a href="/settings/backup-status" data-module="settings" class="nav-item {% if active == 'backup_status' %}active{% endif %}"><span>数据备份状态</span></a>{% endif %}
         <a href="/api-docs" data-module="settings" class="nav-item {% if active == 'api_docs' %}active{% endif %}"><span>API 文档</span></a>
       </nav>
-      {# 待处理概览（第3批重做）：白卡两列大数字，六个队列与各渠道
-         未读/待审同源（request.state），点数字直达对应队列。 #}
+      {# 待处理概览（第4批打磨）：深蓝同色系半透明卡、六行定高不
+         拉伸，标签左数字右；六个队列与各渠道未读/待审同源
+         （request.state），点行直达对应队列。 #}
       {% set _pending = [
         ('/mail', '邮件未读', request.state.mail_unread_total or 0),
         ('/whatsapp', 'WhatsApp未读', request.state.whatsapp_unread_total or 0),
@@ -179,7 +180,7 @@
         <div class="sidebar-panel-title"><span>待处理概览</span><span class="sidebar-panel-total">共 {{ _pending | map(attribute=2) | sum }} 项</span></div>
         <div class="sidebar-panel-grid">
           {% for href, label, n in _pending %}
-          <a class="sidebar-stat{% if n %} has{% endif %}" href="{{ href }}"><b>{{ n }}</b><span>{{ label }}</span></a>
+          <a class="sidebar-stat{% if n %} has{% endif %}" href="{{ href }}"><span>{{ label }}</span><b>{{ n }}</b></a>
           {% endfor %}
         </div>
       </div>

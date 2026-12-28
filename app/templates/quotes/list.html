@@ -13,6 +13,12 @@
       <option value="{{ o.id }}" {% if opportunity_id|string == o.id|string %}selected{% endif %}>{{ o.title }}（{{ companies.get(o.company_id, "") }}）</option>
       {% endfor %}
     </select>
+    <select name="status" aria-label="报价状态">
+      <option value="">全部状态</option>
+      {% for key in ["draft", "sent", "viewed", "accepted", "rejected", "expired"] %}
+      <option value="{{ key }}" {% if status == key %}selected{% endif %}>{{ status_labels[key] }}（{{ status_counts.get(key, 0) }}）</option>
+      {% endfor %}
+    </select>
     <button class="btn" type="submit">筛选</button>
     <span class="spacer"></span>
     <a class="btn btn-primary" href="/quotes/new">+ 新建报价</a>
@@ -20,14 +26,22 @@
 </section>
 
 <section class="card">
+  <div class="quote-status-tabs">
+    <a class="btn btn-sm{% if not status %} btn-primary{% endif %}" href="/quotes">全部</a>
+    {% for key in ["draft", "sent", "viewed", "accepted", "rejected", "expired"] %}
+    <a class="btn btn-sm{% if status == key %} btn-primary{% endif %}" href="/quotes?status={{ key }}">{{ status_labels[key] }} {{ status_counts.get(key, 0) }}</a>
+    {% endfor %}
+    <span class="sub">已过期 = 已发送/已查看且超过有效期自动标记；草稿超期仍是草稿。</span>
+  </div>
   {% if quotes %}
   <table class="table">
-    <thead><tr><th>报价编号</th><th>商机</th><th>金额</th><th>有效期</th><th>Incoterms</th><th>MOQ</th><th>付款方式</th><th></th></tr></thead>
+    <thead><tr><th>报价编号</th><th>状态</th><th>商机</th><th>金额</th><th>有效期</th><th>Incoterms</th><th>MOQ</th><th>付款方式</th><th></th></tr></thead>
     <tbody>
       {% for q in quotes %}
       {% set d = days_left.get(q.id) %}
       <tr>
         <td><a href="/quotes/{{ q.id }}"><strong>{{ q.quote_number }}</strong></a></td>
+        <td><span class="badge quote-status-{{ q.effective_status }}">{{ q.status_label }}</span>{% if q.sent_at %}<div class="sub">发 {{ q.sent_at | shanghai('%m-%d') }}</div>{% endif %}{% if q.view_count %}<div class="sub">查看 {{ q.view_count }} 次</div>{% endif %}</td>
         <td>{{ opp_map.get(q.opportunity_id).title if opp_map.get(q.opportunity_id) else "—" }}</td>
         <td>{% if q.total is not none %}{{ q.currency }} {{ "%.2f"|format(q.total) }}{% else %}—{% endif %}</td>
         <td>
@@ -46,7 +60,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="empty">还没有报价。点右上角“新建报价”录入第一张报价单。</p>
+  <p class="empty">{% if status %}没有「{{ status_labels[status] }}」状态的报价。{% else %}还没有报价。点右上角“新建报价”录入第一张报价单。{% endif %}</p>
   {% endif %}
   {% include "_pagination.html" %}
 </section>

@@ -16,7 +16,7 @@
   </div>
   <dl class="kv" style="margin-top:16px">
     <dt>公司</dt><dd>{% if company %}<a href="/companies/{{ company.id }}">{{ company.name }}</a>{% else %}—{% endif %}</dd>
-    <dt>联系人</dt><dd>{{ person.name if person else "—" }}</dd>
+    <dt>联系人</dt><dd>{% if person %}<a href="/people/{{ person.id }}">{{ person.name }}</a>{% else %}—{% endif %}</dd>
     {% if person and person.phone %}<dt>WhatsApp获客</dt><dd><a class="btn btn-sm btn-primary" href="/whatsapp-qr/jump?opportunity_id={{ opportunity.id }}">小号WhatsApp联系</a> <span class="text-muted">{{ person.phone }}</span></dd>{% endif %}
     <dt>金额</dt><dd>{% if opportunity.amount is not none %}{{ opportunity.currency }} {{ "%.2f"|format(opportunity.amount) }}{% else %}—{% endif %}</dd>
     <dt>成交概率</dt><dd>{{ opportunity.probability }}%（系统预测 {{ funnel_opp.predicted }}%）</dd>
@@ -54,11 +54,12 @@
     <div class="card-head"><h2>报价（{{ opportunity.quotes | length }}）</h2><span><form method="post" action="/opportunities/{{ opportunity.id }}/quote" style="display:inline"><button class="btn btn-sm btn-primary" type="submit">一键生成报价</button></form> <a class="btn btn-sm" href="/quotes/new?opportunity_id={{ opportunity.id }}">+ 新建报价</a></span></div>
     {% if opportunity.quotes %}
     <table class="table">
-      <thead><tr><th>编号</th><th>金额</th><th>有效期</th><th>单据</th></tr></thead>
+      <thead><tr><th>编号</th><th>状态</th><th>金额</th><th>有效期</th><th>单据</th></tr></thead>
       <tbody>
         {% for q in opportunity.quotes %}
         <tr>
-          <td><strong>{{ q.quote_number }}</strong></td>
+          <td><a href="/quotes/{{ q.id }}"><strong>{{ q.quote_number }}</strong></a></td>
+          <td><span class="badge quote-status-{{ q.effective_status }}">{{ q.status_label }}</span></td>
           <td>{% if q.amount is not none %}{{ q.currency }} {{ "%.2f"|format(q.amount) }}{% else %}—{% endif %}</td>
           <td>{{ q.valid_until or "—" }}</td>
           <td><a class="btn-ghost" href="/quotes/{{ q.id }}">一键转 PI / 合同 →</a>
@@ -80,7 +81,7 @@
       <tbody>
         {% for s in opportunity.samples %}
         <tr>
-          <td><strong>{{ s.product_name }}</strong></td>
+          <td><a href="/samples/{{ s.id }}"><strong>{{ s.product_name }}</strong></a>{% if s.product_id %} <a class="sub" href="/product-assets/{{ s.product_id }}">产品页</a>{% endif %}</td>
           <td>{{ s.quantity }}</td>
           <td>{{ s.tracking_number or "—" }}</td>
         </tr>
@@ -92,6 +93,12 @@
     <p class="empty">暂无样品。</p>
     {% endif %}
   </div>
+</section>
+
+<section class="card" id="timeline">
+  <div class="card-head"><h2>商机时间线</h2><span class="card-hint">阶段 / 报价 / 样品 / 邮件 / WhatsApp / Messenger / 网站聊天 / 任务 / 备注，倒序</span></div>
+  {% set tl = timeline %}{% set tl_base = '/opportunities/' ~ opportunity.id %}
+  {% include "partials/timeline.html" %}
 </section>
 
 <section class="card">

@@ -46,6 +46,12 @@
   </form>
   {% endif %}
 
+  {% if not profile_rail %}
+  {% set ca_person = person %}{% set ca_name = (messages and messages[-1].customer_name) or wa_id %}
+  {% set ca_phone = wa_id %}{% set ca_source = 'WhatsApp' %}
+  {% set ca_back = rail_next or '' %}{% set ca_channel = 'whatsapp' %}
+  {% include "partials/channel_actions.html" %}
+  {% endif %}
   {% include "_profile_rail.html" %}
 
   <h3 class="console-profile-h">会话管理</h3>

@@ -5,7 +5,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Company, Opportunity, Sample
+from app.models import Company, Opportunity, Product, Sample
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_query, parse_date, parse_decimal, parse_int
 from app.services.auth import get_current_user
@@ -18,6 +18,7 @@ def _serialize(s: Sample) -> dict:
     return {
         "id": s.id,
         "opportunity_id": s.opportunity_id,
+        "product_id": s.product_id,
         "product_name": s.product_name,
         "quantity": s.quantity,
         "fee": float(s.fee) if s.fee is not None else None,
@@ -70,12 +71,23 @@ def _owner_for(db, opportunity_id, creator_id):
     return creator_id
 
 
+def _products(db):
+    return db.query(Product).order_by(Product.name.asc()).all()
+
+
+def _valid_product_id(db, raw):
+    pid = parse_int(raw)
+    if pid and db.get(Product, pid) is not None:
+        return pid
+    return None
+
+
 def _form_error(request, db, sample, opportunity_id, error):
     opps, companies = _opp_map(db)
     return templates.TemplateResponse(
         request, "samples/form.html",
         page_ctx(request, "samples", sample=sample, opportunities=opps,
-                 companies=companies,
+                 companies=companies, products=_products(db),
                  preselect_opportunity=opportunity_id, error=error),
         status_code=400,
     )
@@ -105,6 +117,7 @@ def list_page(
             opportunities=opps,
             opp_map=opp_map,
             companies=companies,
+            product_map={p.id: p for p in _products(db)},
             q=q or "",
             opportunity_id=opportunity_id or "",
         ),
@@ -115,6 +128,7 @@ def list_page(
 def new_page(
     request: Request,
     opportunity_id: int | None = None,
+    product_id: int | None = None,
     db: Session = Depends(get_db),
 ):
     opps, companies = _opp_map(db)
@@ -127,6 +141,8 @@ def new_page(
             sample=None,
             opportunities=opps,
             companies=companies,
+            products=_products(db),
+            preselect_product=_valid_product_id(db, product_id) or "",
             preselect_opportunity=opportunity_id or "",
             error="",
         ),
@@ -137,7 +153,8 @@ def new_page(
 def create_page(
     request: Request,
     opportunity_id: int = Form(...),
-    product_name: str = Form(...),
+    product_name: str = Form(""),
+    product_id: str = Form(""),
     quantity: str = Form("1"),
     fee: str = Form(""),
     currency: str = Form("USD"),
@@ -154,10 +171,14 @@ def create_page(
                     parse_date(shipped_date), parse_date(delivered_date))
     if err:
         return _form_error(request, db, None, opportunity_id, err)
+    pid = _valid_product_id(db, product_id)
+    product = db.get(Product, pid) if pid else None
     sample = Sample(
         opportunity_id=opportunity_id,
         owner_user_id=_owner_for(db, opportunity_id, current_user.id),
-        product_name=product_name.strip(),
+        product_id=pid,
+        product_name=product_name.strip()
+        or (product.name if product else ""),
         quantity=qty,
         fee=parse_decimal(fee),
         currency=(currency or "USD").strip().upper()[:3],
@@ -190,6 +211,8 @@ def detail_page(request: Request, sample_id: int, db: Session = Depends(get_db))
             sample=sample,
             opportunity=opp,
             company_name=company_name,
+            product=db.get(Product, sample.product_id)
+            if sample.product_id else None,
         ),
     )
 
@@ -209,6 +232,8 @@ def edit_page(request: Request, sample_id: int, db: Session = Depends(get_db)):
             sample=sample,
             opportunities=opps,
             companies=companies,
+            products=_products(db),
+            preselect_product=sample.product_id or "",
             preselect_opportunity=sample.opportunity_id,
             error="",
         ),
@@ -220,7 +245,8 @@ def update_page(
     request: Request,
     sample_id: int,
     opportunity_id: int = Form(...),
-    product_name: str = Form(...),
+    product_name: str = Form(""),
+    product_id: str = Form(""),
     quantity: str = Form("1"),
     fee: str = Form(""),
     currency: str = Form("USD"),
@@ -240,7 +266,11 @@ def update_page(
     if err:
         return _form_error(request, db, sample, opportunity_id, err)
     sample.opportunity_id = opportunity_id
-    sample.product_name = product_name.strip()
+    pid = _valid_product_id(db, product_id)
+    product = db.get(Product, pid) if pid else None
+    sample.product_id = pid
+    sample.product_name = product_name.strip() or (
+        product.name if product else sample.product_name)
     sample.quantity = qty
     sample.fee = parse_decimal(fee)
     sample.currency = (currency or "USD").strip().upper()[:3]
@@ -298,6 +328,7 @@ def api_create(payload: dict, db: Session = Depends(get_db),
     if err:
         raise HTTPException(status_code=400, detail=err)
     sample = Sample(
+        product_id=_valid_product_id(db, payload.get("product_id")),
         opportunity_id=int(payload["opportunity_id"]),
         owner_user_id=_owner_for(
             db, int(payload["opportunity_id"]), current_user.id),
@@ -336,6 +367,8 @@ def api_update(sample_id: int, payload: dict, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail=err)
     if "opportunity_id" in payload and parse_int(payload.get("opportunity_id")):
         sample.opportunity_id = int(payload["opportunity_id"])
+    if "product_id" in payload:
+        sample.product_id = _valid_product_id(db, payload.get("product_id"))
     if "product_name" in payload:
         sample.product_name = (payload["product_name"] or "").strip()
     if "quantity" in payload:

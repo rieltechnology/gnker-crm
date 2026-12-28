@@ -109,6 +109,76 @@ def list_page(
     )
 
 
+@router.get("/people/{person_id}")
+def detail_page(
+    request: Request, person_id: int, tl_page: int = 1,
+    db: Session = Depends(get_db),
+):
+    """Contact detail (batch4): identity, company, deals, quotes /
+    samples, cross-channel timeline, tasks, tags — every section
+    links onward instead of dead-ending at the edit form."""
+    from sqlalchemy import or_
+
+    from app.models import Quote, Sample, Task
+    from app.models.tag import CustomerTag
+    from app.services.timeline import person_timeline
+
+    person = db.get(Person, person_id)
+    if person is None or person.deleted_at:
+        return RedirectResponse(url="/people", status_code=303)
+    company = db.get(Company, person.company_id)
+    opps = (
+        db.query(Opportunity)
+        .filter(or_(Opportunity.person_id == person.id,
+                    Opportunity.company_id == person.company_id),
+                Opportunity.deleted_at.is_(None))
+        .order_by(Opportunity.updated_at.desc(), Opportunity.id.desc())
+        .all()
+    )
+    opp_ids = [o.id for o in opps]
+    quotes = (
+        db.query(Quote).filter(Quote.opportunity_id.in_(opp_ids))
+        .order_by(Quote.created_at.desc(), Quote.id.desc()).limit(20).all()
+        if opp_ids else []
+    )
+    samples = (
+        db.query(Sample).filter(Sample.opportunity_id.in_(opp_ids))
+        .order_by(Sample.created_at.desc(), Sample.id.desc()).limit(20).all()
+        if opp_ids else []
+    )
+    task_conds = [
+        (Task.related_type == "person") & (Task.related_id == person.id),
+        (Task.related_type == "company")
+        & (Task.related_id == person.company_id),
+    ]
+    if opp_ids:
+        task_conds.append(
+            (Task.related_type == "opportunity")
+            & Task.related_id.in_(opp_ids))
+    tasks = (
+        db.query(Task).filter(or_(*task_conds))
+        .order_by(Task.id.desc()).limit(20).all()
+    )
+    tags = (
+        db.query(CustomerTag)
+        .filter(or_(CustomerTag.person_id == person.id,
+                    CustomerTag.company_id == person.company_id))
+        .order_by(CustomerTag.id.asc()).all()
+    )
+    latest_open = next(
+        (o for o in opps if o.stage.value not in ("成交", "丢单")), None)
+    return templates.TemplateResponse(
+        request,
+        "people/detail.html",
+        page_ctx(
+            request, "people", person=person, company=company,
+            opportunities=opps, quotes=quotes, samples=samples,
+            tasks=tasks, tags=tags, latest_open_opp=latest_open,
+            timeline=person_timeline(db, person, page=tl_page),
+        ),
+    )
+
+
 @router.get("/people/new")
 def new_page(request: Request, company_id: int | None = None, db: Session = Depends(get_db)):
     companies = db.query(Company).order_by(Company.name.asc()).all()

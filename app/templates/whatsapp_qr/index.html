@@ -427,6 +427,10 @@
           {% if row.opportunity_id %}<a href="/opportunities/{{ row.opportunity_id }}">商机</a>{% else %}回复后自动建公司+商机{% endif %}
         </dd></div>
       </dl>
+      {% set ca_company_id = row.company_id %}{% set ca_opp_id = row.opportunity_id %}
+      {% set ca_name = row.company_name or row.peer_name or '' %}
+      {% set ca_source = 'WhatsApp' %}{% set ca_back = '/whatsapp-qr' %}{% set ca_channel = 'waqr' %}
+      {% include "partials/channel_actions.html" %}
       <div class="waqr-acq-script"><span class="lbl">话术译文（确认后发送内容）</span>{{ row.body_sent }}</div>
       <details class="waqr-acq-zh"><summary>中文原文</summary><p style="white-space:pre-wrap">{{ row.body_zh }}</p>{% if row.intent_reason %}<p>意向判断：{{ row.intent_reason }}</p>{% endif %}</details>
       {% if row.error %}<p class="form-error">{{ row.error }}</p>{% endif %}
@@ -512,6 +516,9 @@
           <p style="margin:2px 0 8px"><a href="/whatsapp-qr?a={{ acc.id }}">‹ 返回会话列表</a>
           <strong>{{ selected.peer_name or selected.peer_phone }}</strong>
           <span class="text-muted">{{ selected.peer_phone }}</span></p>
+          {% set ca_name = selected.peer_name or selected.peer_phone %}
+          {% set ca_source = 'WhatsApp' %}{% set ca_back = '/whatsapp-qr' %}{% set ca_channel = 'waqr' %}
+          {% include "partials/channel_actions.html" %}
           {% if messages_total > messages | length %}<p class="truncation-note">共 {{ messages_total }} 条消息 · 仅显示最近 {{ messages | length }} 条</p>{% endif %}
           {% for msg in messages %}
           <div class="waqr-bubble {{ msg.direction }}">{% if msg.media_path %}<a href="/uploads/{{ msg.media_path }}" target="_blank" rel="noopener"><img class="waqr-media" src="/uploads/{{ msg.media_path }}" alt="图片"></a>{% endif %}{% if msg.body_zh and msg.body_zh != msg.body_text %}{{ msg.body_zh }}<details class="waqr-orig"><summary>原文</summary>{{ msg.body_text }}</details>{% else %}{{ msg.body_text }}{% if msg.id in translate_failed %}<span class="meta">翻译失败，显示原文</span>{% endif %}{% endif %}{% if msg.original_body %}<details class="waqr-orig"><summary>中文原文</summary>{{ msg.original_body }}</details>{% endif %}<span class="meta">{{ msg.created_at.strftime('%m-%d %H:%M') if msg.created_at else '' }}{% if msg.status == 'failed' %} · 发送失败{% endif %}</span></div>

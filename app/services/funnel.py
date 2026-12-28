@@ -845,6 +845,9 @@ def record_quote_view(db: Session, token: str) -> Quote | None:
     quote.view_count = (quote.view_count or 0) + 1
     quote.first_viewed_at = quote.first_viewed_at or now
     quote.last_viewed_at = now
+    if getattr(quote, "status", "") == "sent":
+        quote.status = "viewed"
+        quote.status_at = now
     db.add(quote)
     db.commit()
     return quote

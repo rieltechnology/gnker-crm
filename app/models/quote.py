@@ -7,6 +7,29 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
+# Quote lifecycle (workbench batch4). Stored states are the ones a
+# human / the sender sets; "expired" is never stored — it is derived
+# from valid_until so it can never go stale. "viewed" is stored when
+# the share link is opened after sending, and also derived from
+# view_count for quotes sent before the status column existed.
+QUOTE_STATUSES = ("draft", "sent", "viewed", "accepted", "rejected")
+QUOTE_STATUS_LABELS = {
+    "draft": "草稿",
+    "sent": "已发送",
+    "viewed": "已查看",
+    "accepted": "已接受",
+    "rejected": "已拒绝",
+    "expired": "已过期",
+}
+# Allowed manual transitions (expired is derived, never a target).
+QUOTE_STATUS_TRANSITIONS = {
+    "draft": ("sent",),
+    "sent": ("viewed", "accepted", "rejected", "draft"),
+    "viewed": ("accepted", "rejected", "sent"),
+    "accepted": ("sent",),
+    "rejected": ("draft", "sent"),
+}
+
 
 class Quote(Base):
     __tablename__ = "quotes"
@@ -73,12 +96,38 @@ class Quote(Base):
     view_count: Mapped[int] = mapped_column(Integer, default=0)
     first_viewed_at: Mapped[datetime | None] = mapped_column(DateTime)
     last_viewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Lifecycle status (batch4): draft/sent/viewed/accepted/rejected.
+    # Legacy rows backfilled viewed (share link opened) or draft —
+    # sending was never recorded before, so a legacy "draft" may in
+    # fact have been sent; the UI says so and lets staff correct it.
+    status: Mapped[str] = mapped_column(String(20), default="draft", index=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    status_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     opportunity: Mapped["Opportunity | None"] = relationship(back_populates="quotes")
     lines: Mapped[list["QuoteLineItem"]] = relationship(
         back_populates="quote", cascade="all, delete-orphan"
     )
+
+    @property
+    def effective_status(self) -> str:
+        """Display/filter status. Expired is derived honestly: only a
+        quote that was actually sent (sent/viewed) can expire — a
+        draft past its valid_until is still a draft. A sent quote
+        whose share link was opened counts as viewed even if the
+        stored status was never advanced (legacy rows)."""
+        status = self.status if self.status in QUOTE_STATUSES else "draft"
+        if status in ("sent", "viewed"):
+            if self.valid_until and self.valid_until < date.today():
+                return "expired"
+            if status == "sent" and (self.view_count or 0) > 0:
+                return "viewed"
+        return status
+
+    @property
+    def status_label(self) -> str:
+        return QUOTE_STATUS_LABELS[self.effective_status]
 
     @property
     def total(self) -> float | None:

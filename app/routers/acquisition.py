@@ -246,8 +246,54 @@ def candidates_page(
             ai_engine_labels=candidate_ai.ENGINE_DISPLAY,
             notice=notice,
             cand_flags=_cand_flags(db, pagination),
+            cand_links=_cand_links(db, pagination),
+            approved_opp=_approved_opp(request, db),
         ),
     )
+
+
+def _cand_links(db, pagination):
+    """candidate id -> {company_id, opportunity_id} for approved
+    cards. Batch4 approvals store the ids on the candidate; older
+    approvals fall back to the lead created for the same company
+    name/website (only when it has a deal)."""
+    links = {}
+    for cand in getattr(pagination, "items", []) or []:
+        if cand.company_id or cand.opportunity_id:
+            links[cand.id] = {
+                "company_id": cand.company_id,
+                "opportunity_id": cand.opportunity_id,
+            }
+        elif cand.status == CandidateStatus.IMPORTED:
+            lead = (
+                db.query(AcquisitionLead)
+                .filter(
+                    AcquisitionLead.company_name == cand.company_name,
+                    AcquisitionLead.opportunity_id.isnot(None),
+                )
+                .order_by(AcquisitionLead.id.desc())
+                .first()
+            )
+            if lead is not None:
+                links[cand.id] = {
+                    "company_id": lead.company_id,
+                    "opportunity_id": lead.opportunity_id,
+                }
+    return links
+
+
+def _approved_opp(request, db):
+    """Approval-result banner data (?notice=approved&opp=<id>)."""
+    from app.models import Company, Opportunity
+
+    raw = request.query_params.get("opp") or ""
+    if not raw.isdigit():
+        return None
+    opp = db.get(Opportunity, int(raw))
+    if opp is None:
+        return None
+    company = db.get(Company, opp.company_id)
+    return {"opp": opp, "company": company}
 
 
 def _cand_flags(db, pagination):
@@ -308,7 +354,20 @@ def candidate_approve(candidate_id: int, db: Session = Depends(get_db)):
         .first()
     )
     if candidate is not None:
-        mining.approve_candidate(db, candidate)
+        result = mining.approve_candidate(db, candidate)
+        opp_id = result.get("opportunity_id") or candidate.opportunity_id
+        if opp_id:
+            # Approval result: land on the imported list with a
+            # banner linking straight to the new deal/company.
+            return RedirectResponse(
+                url=f"/acquisition/candidates?status=imported"
+                    f"&notice=approved&opp={opp_id}",
+                status_code=303)
+        if candidate.status == CandidateStatus.REJECTED:
+            return RedirectResponse(
+                url="/acquisition/candidates?status=pending"
+                    "&notice=approve-duplicate",
+                status_code=303)
     return RedirectResponse(url="/acquisition/candidates?status=pending", status_code=303)
 
 

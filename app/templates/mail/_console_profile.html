@@ -11,11 +11,10 @@
     <dt>邮箱账号</dt><dd>{{ account.email if account else "—" }}</dd>
   </dl>
   {% if not profile_rail %}
-  <div class="console-list-links">
-    <a class="btn btn-sm" href="/opportunities/new">＋ 新建商机</a>
-    <a class="btn btn-sm" href="/quotes/new">＋ 新建报价</a>
-    {% if profile_company %}<a class="btn btn-sm" href="/companies/{{ profile_company.id }}">打开公司档案</a>{% endif %}
-  </div>
+  {% set ca_company = profile_company %}{% set ca_person = profile_person %}
+  {% set ca_name = contact_email or '' %}{% set ca_email = contact_email or '' %}
+  {% set ca_source = '邮件' %}{% set ca_back = rail_next or '/mail' %}{% set ca_channel = 'mail' %}
+  {% include "partials/channel_actions.html" %}
   {% endif %}
   {% include "_profile_rail.html" %}
   {% if not profile_rail %}

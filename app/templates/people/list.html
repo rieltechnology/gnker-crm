@@ -82,7 +82,7 @@
       {% for p in people %}
       <tr>
         <td><input type="checkbox" class="row-check" value="{{ p.id }}" aria-label="选择"></td>
-        <td><strong>{{ p.name }}</strong></td>
+        <td><a href="/people/{{ p.id }}"><strong>{{ p.name }}</strong></a></td>
         <td><a href="/companies/{{ p.company_id }}">{{ company_map.get(p.company_id, "—") }}</a></td>
         <td>{{ p.title or "—" }}</td>
         <td>{% if p.email %}<a href="mailto:{{ p.email }}">{{ p.email }}</a>{% else %}—{% endif %}</td>
@@ -93,7 +93,7 @@
           <a class="btn btn-sm" href="{{ whatsapp_url(p.phone) }}" target="_blank" rel="noopener" {% if whatsapp_needs_country_code(p.phone) %}title="WhatsApp：号码没有国家码，请确认号码含国家码"{% endif %}>WhatsApp</a>
           {% endif %}
         </td>
-        <td><a class="btn-ghost" href="/people/{{ p.id }}/edit">编辑</a></td>
+        <td><a class="btn-ghost" href="/people/{{ p.id }}">详情</a> <a class="btn-ghost" href="/people/{{ p.id }}/edit">编辑</a></td>
       </tr>
       {% endfor %}
     </tbody>

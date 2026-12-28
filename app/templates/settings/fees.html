@@ -4,6 +4,10 @@
 {% block page_title %}费率设置{% endblock %}
 
 {% block content %}
+{% if notice == "saved" %}<div class="alert alert-info">费率已保存，定价计算器立即按新费率估算。</div>
+{% elif notice == "created" %}<div class="alert alert-info">费率已新增。</div>
+{% elif notice == "deleted" %}<div class="alert alert-info">费率已删除。</div>{% endif %}
+{% if error %}<div class="alert">保存失败：{{ error }}。原费率未改动，请修正后重试。</div>{% endif %}
 <section class="card">
   <div class="card-head"><h2>平台费率</h2></div>
   <p class="text-muted">
@@ -17,7 +21,7 @@
     <tbody>
       {% for r in rates %}
       <tr>
-        <td><strong>{{ r.platform }}</strong></td>
+        <td><strong>{{ r.platform }}</strong>{% if not r.is_active %} <span class="badge badge-warn">已停用</span>{% endif %}</td>
         <td>{{ r.category or "（默认）" }}</td>
         <td>{{ r.fulfillment_mode or "—" }}</td>
         <td>
@@ -29,7 +33,8 @@
         <td>{% if r.fulfillment_fee is not none %}{{ r.currency }} {{ r.fulfillment_fee }}{% else %}—{% endif %}</td>
         <td>{{ r.version }}{% if r.effective_date %}<br>{{ r.effective_date }}{% endif %}</td>
         <td class="text-muted">{{ r.source }}{% if r.notes %}<br>{{ r.notes }}{% endif %}</td>
-        <td>
+        <td class="fee-actions">
+          <a class="btn btn-sm" href="#fee-edit-{{ r.id }}">编辑</a>
           <form method="post" action="/settings/fees/{{ r.id }}/delete" style="display:inline" onsubmit="return confirm('确定删除这条费率吗？')">
             <button class="btn-ghost" type="submit" style="color:#b91c1c">删除</button>
           </form>
@@ -38,6 +43,40 @@
       {% endfor %}
     </tbody>
   </table>
+  <div class="fee-edit-list">
+    <p class="sub">点开任意一条直接改并保存（仅管理员，百分比 0–100、金额不为负，保存有校验与审计记录）：</p>
+    {% for r in rates %}
+          <details class="fee-edit" id="fee-edit-{{ r.id }}">
+            <summary class="btn btn-sm">编辑 {{ r.platform }}{% if r.category %} / {{ r.category }}{% endif %}{% if r.fulfillment_mode %} / {{ r.fulfillment_mode }}{% endif %}</summary>
+            <form method="post" action="/settings/fees/{{ r.id }}/edit" class="fee-edit-form">
+              <div class="form-grid">
+                <div class="field"><label>平台 <span class="req">*</span></label>
+                  <select name="platform" required>
+                    {% if r.platform not in platforms %}<option value="{{ r.platform }}" selected>{{ r.platform }}</option>{% endif %}
+                    {% for p in platforms %}<option value="{{ p }}" {% if r.platform == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
+                  </select></div>
+                <div class="field"><label>类目（空 = 平台默认）</label><input type="text" name="category" value="{{ r.category }}"></div>
+                <div class="field"><label>履约方式（空 = 不限）</label><input type="text" name="fulfillment_mode" value="{{ r.fulfillment_mode }}"></div>
+                <div class="field"><label>佣金 %（0–100）</label><input type="number" step="0.001" min="0" max="100" name="commission_pct" value="{{ r.commission_pct if r.commission_pct is not none else '' }}"></div>
+                <div class="field"><label>佣金最低（金额）</label><input type="number" step="0.01" min="0" name="commission_min" value="{{ r.commission_min if r.commission_min is not none else '' }}"></div>
+                <div class="field"><label>交易费 %（0–100）</label><input type="number" step="0.001" min="0" max="100" name="transaction_fee_pct" value="{{ r.transaction_fee_pct if r.transaction_fee_pct is not none else '' }}"></div>
+                <div class="field"><label>固定费（每单）</label><input type="number" step="0.01" min="0" name="fixed_fee" value="{{ r.fixed_fee if r.fixed_fee is not none else '' }}"></div>
+                <div class="field"><label>履约费（每件）</label><input type="number" step="0.01" min="0" name="fulfillment_fee" value="{{ r.fulfillment_fee if r.fulfillment_fee is not none else '' }}"></div>
+                <div class="field"><label>货币</label><input type="text" name="currency" maxlength="3" value="{{ r.currency }}"></div>
+                <div class="field full"><label>分档 tiers_json</label><input type="text" name="tiers_json" value="{{ r.tiers_json }}"></div>
+                <div class="field"><label>版本</label><input type="text" name="version" value="{{ r.version }}"></div>
+                <div class="field"><label>生效日期</label><input type="date" name="effective_date" value="{{ r.effective_date or '' }}"></div>
+                <div class="field full"><label>来源</label><input type="text" name="source" value="{{ r.source }}"></div>
+                <div class="field full"><label>备注</label><textarea name="notes">{{ r.notes }}</textarea></div>
+                <div class="field"><label><input type="checkbox" name="is_active" value="on" {% if r.is_active %}checked{% endif %}> 启用中</label></div>
+              </div>
+              <div class="form-actions">
+                <button class="btn btn-primary" type="submit">保存费率</button>
+              </div>
+            </form>
+          </details>
+    {% endfor %}
+  </div>
   {% else %}
   <p class="empty">暂无费率数据。</p>
   {% endif %}
@@ -71,6 +110,6 @@
       <button class="btn btn-primary" type="submit">添加费率</button>
     </div>
   </form>
-  <p class="text-muted">改已有费率请直接在数据库改，或删了重建；费率表以平台结算单为准，计算器结果只是估算。</p>
+  <p class="text-muted">改已有费率点表格下方对应条目直接改并保存（仅管理员，保存有校验与审计记录）；费率表以平台结算单为准，计算器结果只是估算。</p>
 </section>
 {% endblock %}

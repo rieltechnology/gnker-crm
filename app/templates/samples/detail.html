@@ -14,6 +14,7 @@
     </form>
   </div>
   <dl class="kv" style="margin-top:16px">
+    <dt>关联产品</dt><dd>{% if product %}<a href="/product-assets/{{ product.id }}">{{ product.name }}（{{ product.sku }}）</a> · <a href="/products/{{ product.id }}/edit">编辑产品</a>{% else %}未关联产品库（手工产品名）{% endif %}</dd>
     <dt>商机</dt><dd>{% if opportunity %}<a href="/opportunities/{{ opportunity.id }}">{{ opportunity.title }}</a>{% else %}—{% endif %}</dd>
     <dt>客户</dt><dd>{{ company_name or "—" }}</dd>
     <dt>数量</dt><dd>{{ sample.quantity }}</dd>

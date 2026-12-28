@@ -9,20 +9,22 @@
    already filled in — company/person/channel/latest open deal —
    instead of landing on a blank form. `rail_source` is set by each
    console (邮件/WhatsApp/Messenger/网站询盘); empty elsewhere. #}
-{% set rail_who = rail.company.name if rail.company else (rail.person.name if rail.person else '') %}
-<div class="console-list-links rail-actions">
-  <a class="btn btn-sm btn-primary" href="/opportunities/new?{% if rail.company %}company_id={{ rail.company.id }}&{% endif %}{% if rail.person %}person_id={{ rail.person.id }}&{% endif %}{% if rail_source %}source={{ rail_source | urlencode }}&{% endif %}title={{ (rail_who ~ ' 询盘') | urlencode }}{% if rail_next %}&notes={{ ('来自' ~ (rail_source or '客户档案') ~ '会话：' ~ rail_next) | urlencode }}{% endif %}">＋ 新建商机</a>
-  <a class="btn btn-sm" href="/quotes/new?{% if rail.latest_open_opp %}opportunity_id={{ rail.latest_open_opp.id }}&{% endif %}{% if rail.company %}company_id={{ rail.company.id }}&{% endif %}{% if rail.person %}person_id={{ rail.person.id }}{% endif %}">＋ 新建报价</a>
-  <a class="btn btn-sm" href="/tasks/new?{% if rail.latest_open_opp %}related_type=opportunity&related_id={{ rail.latest_open_opp.id }}&{% elif rail.company %}related_type=company&related_id={{ rail.company.id }}&{% endif %}title={{ ('跟进 ' ~ rail_who) | urlencode }}{% if rail_next %}&notes={{ ('来自' ~ (rail_source or '客户档案') ~ '会话：' ~ rail_next) | urlencode }}{% endif %}">＋ 新建任务</a>
-  {% if rail.company %}<a class="btn btn-sm" href="/companies/{{ rail.company.id }}">公司档案</a>{% endif %}
-</div>
-{% if rail.latest_open_opp %}<p class="sub rail-prefill-hint">新建报价/任务默认挂到进行中商机「{{ rail.latest_open_opp.title }}」，表单里可改。</p>{% endif %}
+{% set ca_company = rail.company %}
+{% set ca_person = rail.person %}
+{% set ca_opp = rail.latest_open_opp %}
+{% set ca_name = rail.company.name if rail.company else (rail.person.name if rail.person else '') %}
+{% set ca_email = rail.person.email if rail.person else '' %}
+{% set ca_phone = rail.person.phone if rail.person else '' %}
+{% set ca_source = rail_source or '' %}
+{% set ca_back = rail_next or '' %}
+{% set ca_channel = {'邮件': 'mail', 'WhatsApp': 'whatsapp', 'Messenger': 'messenger', '网站询盘': 'webchat'}.get(rail_source or '', '') %}
+{% include "partials/channel_actions.html" %}
 
 <dl class="console-kv">
   <dt>公司</dt>
   <dd>{% if rail.company %}<a href="/companies/{{ rail.company.id }}">{{ rail.company.name }}</a>{% if rail.company.country %} · {{ rail.company.country }}{% endif %}{% if rail.company.type %} · {{ rail.company.type }}{% endif %}{% if rail.company.source %} · 来源 {{ rail.company.source }}{% endif %}{% else %}未关联{% endif %}</dd>
   <dt>联系人</dt>
-  <dd>{% if rail.person %}<a href="/people/{{ rail.person.id }}/edit">{{ rail.person.name }}</a>{% if rail.person.title %} · {{ rail.person.title }}{% endif %}{% if rail.person.email %}<div class="sub">{{ rail.person.email }}</div>{% endif %}{% if rail.person.phone %}<div class="sub">{{ rail.person.phone }}</div>{% endif %}{% else %}未关联{% endif %}</dd>
+  <dd>{% if rail.person %}<a href="/people/{{ rail.person.id }}">{{ rail.person.name }}</a>{% if rail.person.title %} · {{ rail.person.title }}{% endif %}{% if rail.person.email %}<div class="sub">{{ rail.person.email }}</div>{% endif %}{% if rail.person.phone %}<div class="sub">{{ rail.person.phone }}</div>{% endif %}{% else %}未关联{% endif %}</dd>
   {% if rail.person and (rail.person.utm_source or rail.person.utm_medium or rail.person.utm_campaign) %}
   <dt>来源归因</dt>
   <dd>{{ [rail.person.utm_source, rail.person.utm_medium, rail.person.utm_campaign] | select | join(' / ') }} <span class="sub">（首次触达 UTM）</span></dd>

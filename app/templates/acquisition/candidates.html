@@ -50,8 +50,12 @@
     </div>
   </div>
   <p class="cand-note">AI 深度调研：每家新候选都会多抓几页官网（首页 + 产品/关于/联系等，最多 5 页），再由 AI 一次读完给结论。列表默认按 AI 分数从高到低排。注意：AI 只看抓到的页面文字判断，不能核邮箱能不能收到信，也不能确认实时库存，纯 JS 渲染的站抓到的文字会很少——通过前仍请点开网站看一眼。</p>
-  {% if notice.startswith("bulk-") %}
-  <div class="alert alert-info">批量操作完成：{{ notice }}。</div>
+  {% if notice == "approved" and approved_opp %}
+  <div class="alert alert-info cand-approved-banner">已批准并建商机：<a class="btn btn-sm btn-primary" href="/opportunities/{{ approved_opp.opp.id }}">直达商机「{{ approved_opp.opp.title }}」</a>{% if approved_opp.company %} <a class="btn btn-sm" href="/companies/{{ approved_opp.company.id }}">公司档案</a>{% endif %} <a class="btn btn-sm" href="/acquisition/candidates?status=pending">继续审核待审候选</a></div>
+  {% elif notice == "approve-duplicate" %}
+  <div class="alert">这家已存在于 CRM，未重复建公司/商机，已标记丢弃。可在客户/商机里按公司名查找已有记录。</div>
+  {% elif notice.startswith("bulk-") %}
+  <div class="alert alert-info">批量操作完成：{{ notice }}。{% if notice.startswith("bulk-approve") %}批准的候选已建公司+商机，在<a href="/acquisition/candidates?status=imported">已导入列表</a>每张卡上可直达商机。{% endif %}</div>
   {% elif notice == "rescreened" %}
   <div class="alert alert-info">已重跑并更新了这家的 AI 分析。</div>
   {% elif notice == "rescreen-failed" %}
@@ -216,6 +220,18 @@
         </div>
       </div>
     </details>
+    {% endif %}
+    {% set link = cand_links.get(c.id) %}
+    {% if link and link.opportunity_id %}
+    <div class="cand-actions cand-bridge">
+      <span class="badge badge-ok">已建商机</span>
+      <a class="btn btn-sm btn-primary" href="/opportunities/{{ link.opportunity_id }}">直达商机</a>
+      {% if link.company_id %}<a class="btn btn-sm" href="/companies/{{ link.company_id }}">公司档案</a>{% endif %}
+      <a class="btn btn-sm" href="/quotes/new?opportunity_id={{ link.opportunity_id }}">建报价</a>
+      <a class="btn btn-sm" href="/tasks/new?related_type=opportunity&related_id={{ link.opportunity_id }}&title={{ ('跟进 ' ~ c.company_name) | urlencode }}">建任务</a>
+    </div>
+    {% elif c.status == "imported" %}
+    <div class="cand-actions cand-bridge"><span class="badge">已导入（商机链接未记录，可在商机页按公司名查找）</span></div>
     {% endif %}
     {% if c.status == "rejected" %}
     <div class="cand-actions">

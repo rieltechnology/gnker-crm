@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block title %}{{ person.name }} · {{ app_name }}{% endblock %}
+{% block page_title %}联系人详情{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="detail-head">
+    <h1>{{ person.name }}</h1>
+    {% if person.title %}<span class="badge">{{ person.title }}</span>{% endif %}
+    {% if company %}<a class="badge badge-accent" href="/companies/{{ company.id }}">{{ company.name }}</a>{% endif %}
+    <span class="spacer" style="flex:1"></span>
+    <a class="btn" href="/people/{{ person.id }}/edit">编辑</a>
+    <a class="btn" href="/people">返回联系人列表</a>
+  </div>
+  {% set ca_company = company %}{% set ca_person = person %}{% set ca_opp = latest_open_opp %}
+  {% set ca_name = person.name %}{% set ca_email = person.email or '' %}{% set ca_phone = person.phone or '' %}
+  {% set ca_source = '' %}{% set ca_back = '/people/' ~ person.id %}{% set ca_channel = 'person' %}
+  {% include "partials/channel_actions.html" %}
+  <dl class="kv" style="margin-top:16px">
+    <dt>所属公司</dt><dd>{% if company %}<a href="/companies/{{ company.id }}">{{ company.name }}</a>{% if company.country %} · {{ company.country }}{% endif %}{% if company.type %} · {{ company.type }}{% endif %}{% else %}—{% endif %}</dd>
+    <dt>职位</dt><dd>{{ person.title or "—" }}</dd>
+    <dt>邮箱</dt><dd>{% if person.email %}<a href="mailto:{{ person.email }}">{{ person.email }}</a>{% if person.email_opt_out %} <span class="badge badge-warn">已退订邮件</span>{% endif %}{% else %}—{% endif %}</dd>
+    <dt>电话 / WhatsApp</dt><dd>{{ person.phone or "—" }}{% if person.whatsapp_opt_out %} <span class="badge badge-warn">已退订 WhatsApp</span>{% endif %}{% if person.messenger_opt_out %} <span class="badge badge-warn">已退订 Messenger</span>{% endif %}</dd>
+    {% if person.utm_source or person.utm_medium or person.utm_campaign %}
+    <dt>来源归因</dt><dd>{{ [person.utm_source, person.utm_medium, person.utm_campaign] | select | join(' / ') }} <span class="sub">（首次触达 UTM）</span></dd>
+    {% endif %}
+    <dt>标签</dt><dd>{% for t in tags %}<span class="rail-tag">{{ t.name }}</span> {% else %}暂无标签{% endfor %}</dd>
+    <dt>建档时间</dt><dd>{{ person.created_at | shanghai('%Y-%m-%d %H:%M') if person.created_at else "—" }}</dd>
+  </dl>
+</section>
+
+<section class="detail-grid">
+  <div class="card">
+    <div class="card-head"><h2>商机（{{ opportunities | length }}）</h2>
+      <a class="btn btn-sm btn-primary" href="/opportunities/new?company_id={{ person.company_id }}&person_id={{ person.id }}&title={{ (person.name ~ ' 询盘') | urlencode }}">+ 新建商机</a></div>
+    {% if opportunities %}
+    <table class="table">
+      <thead><tr><th>商机</th><th>阶段</th><th>金额</th><th>来源</th></tr></thead>
+      <tbody>
+        {% for o in opportunities %}
+        <tr>
+          <td><a href="/opportunities/{{ o.id }}"><strong>{{ o.title }}</strong></a>{% if o.person_id != person.id %} <span class="sub">（同公司）</span>{% endif %}</td>
+          <td><span class="badge badge-accent">{{ o.stage.value }}</span></td>
+          <td>{% if o.amount is not none %}{{ o.currency }} {{ "%.2f"|format(o.amount) }}{% else %}—{% endif %}</td>
+          <td>{{ o.source or "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="empty">暂无商机，点右上角新建。</p>{% endif %}
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>跟进任务（{{ tasks | length }}）</h2>
+      <a class="btn btn-sm" href="/tasks/new?related_type=person&related_id={{ person.id }}&title={{ ('跟进 ' ~ person.name) | urlencode }}">+ 新建任务</a></div>
+    {% if tasks %}
+    <table class="table">
+      <thead><tr><th>任务</th><th>截止日</th><th>状态</th></tr></thead>
+      <tbody>
+        {% for t in tasks %}
+        <tr><td><a href="/tasks/{{ t.id }}/edit"><strong>{{ t.title }}</strong></a></td>
+        <td>{{ t.due_date or "—" }}</td>
+        <td>{% if t.status.value == "done" %}<span class="badge badge-ok">已完成</span>{% else %}<span class="badge">待办</span>{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="empty">暂无跟进任务。</p>{% endif %}
+  </div>
+</section>
+
+<section class="detail-grid">
+  <div class="card">
+    <div class="card-head"><h2>报价（{{ quotes | length }}）</h2>
+      <a class="btn btn-sm" href="/quotes/new?company_id={{ person.company_id }}&person_id={{ person.id }}">+ 新建报价</a></div>
+    {% if quotes %}
+    <table class="table">
+      <thead><tr><th>编号</th><th>状态</th><th>金额</th><th>有效期</th></tr></thead>
+      <tbody>
+        {% for q in quotes %}
+        <tr><td><a href="/quotes/{{ q.id }}"><strong>{{ q.quote_number }}</strong></a></td>
+        <td><span class="badge quote-status-{{ q.effective_status }}">{{ q.status_label }}</span></td>
+        <td>{% if q.total is not none %}{{ q.currency }} {{ "%.2f"|format(q.total) }}{% else %}—{% endif %}</td>
+        <td>{{ q.valid_until or "—" }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="empty">暂无报价。</p>{% endif %}
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>样品（{{ samples | length }}）</h2></div>
+    {% if samples %}
+    <table class="table">
+      <thead><tr><th>产品</th><th>数量</th><th>快递单号</th></tr></thead>
+      <tbody>
+        {% for s in samples %}
+        <tr><td><a href="/samples/{{ s.id }}"><strong>{{ s.product_name }}</strong></a>{% if s.product_id %} <a class="sub" href="/product-assets/{{ s.product_id }}">产品页</a>{% endif %}</td>
+        <td>{{ s.quantity }}</td><td>{{ s.tracking_number or "—" }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="empty">暂无样品。</p>{% endif %}
+  </div>
+</section>
+
+<section class="card" id="timeline">
+  <div class="card-head"><h2>跨渠道会话时间线</h2><span class="card-hint">邮件 / WhatsApp官方 / Messenger / 网站聊天 / 扫码小号，按时间倒序</span></div>
+  {% set tl = timeline %}{% set tl_base = '/people/' ~ person.id %}
+  {% include "partials/timeline.html" %}
+</section>
+{% endblock %}

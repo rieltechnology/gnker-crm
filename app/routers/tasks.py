@@ -12,7 +12,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Company, Opportunity, Task, User
+from app.models import Company, Opportunity, Person, Task, User
 from app.services.auth import get_current_user
 from app.models.task import TaskStatus
 from app.rendering import templates
@@ -314,6 +314,7 @@ def new_page(
             task=None,
             opportunities=opportunities,
             companies=companies,
+            people=db.query(Person).order_by(Person.name.asc()).all(),
             preselect_type=related_type or "",
             preselect_id=related_id or "",
             prefill_title=title.strip()[:255],
@@ -370,6 +371,7 @@ def edit_page(request: Request, task_id: int, db: Session = Depends(get_db)):
             task=task,
             opportunities=opportunities,
             companies=companies,
+            people=db.query(Person).order_by(Person.name.asc()).all(),
             preselect_type=task.related_type,
             preselect_id=task.related_id or "",
             staff=_staff(db),

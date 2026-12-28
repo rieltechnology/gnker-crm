@@ -1,0 +1,31 @@
+{# Unified channel action group (workbench batch4).
+
+   One bridge component for every conversation surface — mail /
+   WhatsApp official / Messenger / web chat right rails, the QR
+   small-account detail, and the contact detail page. Callers set:
+     ca_company / ca_person / ca_opp   linked records (or None)
+     ca_name                           display name fallback
+     ca_email / ca_phone               contact handles (or "")
+     ca_source                         opportunity source label
+     ca_back                           this conversation's path
+     ca_channel                        mail|whatsapp|messenger|webchat|waqr|person
+   Every link prefills company/person/source and carries the
+   conversation path in notes so the new record points back here.
+   Actions that need a handle only render when the handle exists;
+   the small-account WhatsApp action never renders inside the QR
+   console itself, and 发邮件 never inside the mail console. #}
+{% set ca_company_id = ca_company.id if ca_company else (ca_company_id or '') %}
+{% set ca_person_id = ca_person.id if ca_person else (ca_person_id or '') %}
+{% set ca_opp_id = ca_opp.id if ca_opp else (ca_opp_id or '') %}
+{% set ca_who = ca_company.name if ca_company else (ca_person.name if ca_person else (ca_name or '')) %}
+{% set ca_notes = ('来自' ~ (ca_source or '客户会话') ~ '：' ~ ca_back) if ca_back else '' %}
+<div class="channel-actions" aria-label="快捷动作">
+  <a class="btn btn-sm btn-primary" href="/opportunities/new?{% if ca_company_id %}company_id={{ ca_company_id }}&{% endif %}{% if ca_person_id %}person_id={{ ca_person_id }}&{% endif %}{% if ca_source %}source={{ ca_source | urlencode }}&{% endif %}title={{ ((ca_who ~ ' 询盘') if ca_who else '新询盘') | urlencode }}{% if ca_notes %}&notes={{ ca_notes | urlencode }}{% endif %}">＋ 建商机</a>
+  <a class="btn btn-sm" href="/quotes/new?{% if ca_opp_id %}opportunity_id={{ ca_opp_id }}&{% endif %}{% if ca_company_id %}company_id={{ ca_company_id }}&{% endif %}{% if ca_person_id %}person_id={{ ca_person_id }}{% endif %}">＋ 建报价</a>
+  <a class="btn btn-sm" href="/tasks/new?{% if ca_opp_id %}related_type=opportunity&related_id={{ ca_opp_id }}&{% elif ca_company_id %}related_type=company&related_id={{ ca_company_id }}&{% elif ca_person_id %}related_type=person&related_id={{ ca_person_id }}&{% endif %}title={{ ('跟进 ' ~ ca_who if ca_who else '跟进客户') | urlencode }}{% if ca_notes %}&notes={{ ca_notes | urlencode }}{% endif %}">＋ 建任务</a>
+  {% if ca_email and ca_channel != 'mail' %}<a class="btn btn-sm" href="/mail/compose?to={{ ca_email | urlencode }}{% if ca_who %}&subject={{ ('GNKER — ' ~ ca_who) | urlencode }}{% endif %}">发邮件</a>{% endif %}
+  {% if ca_phone and ca_channel != 'waqr' %}<a class="btn btn-sm" href="/whatsapp-qr/jump?phone={{ ca_phone | urlencode }}&peer_name={{ (ca_person.name if ca_person else (ca_name or '')) | urlencode }}&company_name={{ (ca_company.name if ca_company else '') | urlencode }}{% if ca_opp_id %}&opportunity_id={{ ca_opp_id }}{% endif %}">小号WhatsApp联系</a>{% endif %}
+  {% if ca_person_id and ca_channel != 'person' %}<a class="btn btn-sm" href="/people/{{ ca_person_id }}">联系人详情</a>{% endif %}
+  {% if ca_company_id %}<a class="btn btn-sm" href="/companies/{{ ca_company_id }}">公司档案</a>{% endif %}
+</div>
+{% if ca_opp %}<p class="sub channel-actions-hint">建报价/任务默认挂到进行中商机「{{ ca_opp.title }}」，表单里可改。</p>{% endif %}

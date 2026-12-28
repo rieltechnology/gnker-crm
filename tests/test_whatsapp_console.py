@@ -148,7 +148,7 @@ def test_console_selected_chat_and_profile(client):
     assert "console-profile" in resp.text
     assert "Berlin AV GmbH" in resp.text
     assert f"/companies/{company_id}" in resp.text
-    assert f"/people/{person_id}/edit" in resp.text
+    assert f"/people/{person_id}" in resp.text
     assert "K400 OEM 500pcs" in resp.text
     assert "报价已发" in resp.text
     assert "+49" in resp.text

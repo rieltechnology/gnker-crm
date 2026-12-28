@@ -16,6 +16,11 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.models import Company, MailAccount, Opportunity, Product, Quote, QuoteLineItem
+from app.models.quote import (
+    QUOTE_STATUSES,
+    QUOTE_STATUS_LABELS,
+    QUOTE_STATUS_TRANSITIONS,
+)
 from app.models.opportunity import OpportunityStage
 from app.rendering import templates
 from app.routers.common import page_ctx, paginate_query, parse_date, parse_decimal, parse_int
@@ -70,6 +75,9 @@ def _serialize(q: Quote) -> dict:
         "total_cartons": q.total_cartons,
         "total_gw_kg": float(q.total_gw_kg) if q.total_gw_kg is not None else None,
         "total_volume_cbm": float(q.total_volume_cbm) if q.total_volume_cbm is not None else None,
+        "status": q.effective_status,
+        "status_label": q.status_label,
+        "sent_at": q.sent_at.isoformat() if q.sent_at else None,
         "owner_user_id": q.owner_user_id,
         "created_at": q.created_at.isoformat() if q.created_at else None,
         "lines": [
@@ -98,13 +106,44 @@ def _days_left(q: Quote) -> int | None:
     return (q.valid_until - date.today()).days
 
 
-def _apply_filters(db: Session, q: str | None, opportunity_id: int | None):
+def _status_condition(status: str):
+    """SQL condition matching Quote.effective_status exactly:
+    expired = sent/viewed past valid_until; viewed also covers a
+    sent quote whose share link was opened; a draft past its
+    valid_until stays a draft (never sent, cannot expire)."""
+    from sqlalchemy import and_, or_
+
+    today = date.today()
+    not_expired = or_(Quote.valid_until.is_(None),
+                      Quote.valid_until >= today)
+    if status == "expired":
+        return and_(Quote.status.in_(("sent", "viewed")),
+                    Quote.valid_until.isnot(None),
+                    Quote.valid_until < today)
+    if status == "viewed":
+        return and_(
+            or_(Quote.status == "viewed",
+                and_(Quote.status == "sent", Quote.view_count > 0)),
+            not_expired)
+    if status == "sent":
+        return and_(Quote.status == "sent", Quote.view_count == 0,
+                    not_expired)
+    if status in QUOTE_STATUSES:
+        return Quote.status == status
+    return None
+
+
+def _apply_filters(db: Session, q: str | None, opportunity_id: int | None,
+                   status: str = ""):
     query = db.query(Quote)
     if q:
         like = f"%{q}%"
         query = query.filter(Quote.quote_number.ilike(like))
     if opportunity_id:
         query = query.filter(Quote.opportunity_id == opportunity_id)
+    cond = _status_condition(status)
+    if cond is not None:
+        query = query.filter(cond)
     return query.order_by(Quote.valid_until.asc().nulls_last(), Quote.id.desc())
 
 
@@ -337,9 +376,17 @@ def list_page(
     request: Request,
     q: str | None = None,
     opportunity_id: int | None = None,
+    status: str = "",
     db: Session = Depends(get_db),
 ):
-    pagination = paginate_query(_apply_filters(db, q, opportunity_id), request)
+    if status not in QUOTE_STATUSES + ("expired",):
+        status = ""
+    pagination = paginate_query(
+        _apply_filters(db, q, opportunity_id, status), request)
+    status_counts = {
+        key: db.query(Quote).filter(_status_condition(key)).count()
+        for key in QUOTE_STATUSES + ("expired",)
+    }
     quotes = pagination.items
     opps, companies = _opp_map(db)
     opp_map = {o.id: o for o in opps}
@@ -357,6 +404,9 @@ def list_page(
             days_left={quote.id: _days_left(quote) for quote in quotes},
             q=q or "",
             opportunity_id=opportunity_id or "",
+            status=status,
+            status_labels=QUOTE_STATUS_LABELS,
+            status_counts=status_counts,
         ),
     )
 
@@ -579,6 +629,10 @@ def detail_page(
             asset_today=date.today(),
             sent=sent,
             error=error,
+            status_labels=QUOTE_STATUS_LABELS,
+            status_transitions=QUOTE_STATUS_TRANSITIONS.get(
+                quote.status if quote.status in QUOTE_STATUSES else "draft",
+                ()),
             **_send_context(db, quote),
         ),
     )
@@ -657,6 +711,39 @@ def _send_context(db: Session, quote: Quote) -> dict:
     }
 
 
+@router.post("/quotes/{quote_id}/status")
+def status_page(
+    request: Request,
+    quote_id: int,
+    status: str = Form(...),
+    db: Session = Depends(get_db),
+):
+    """Manual lifecycle move (batch4). Only transitions in
+    QUOTE_STATUS_TRANSITIONS are accepted; expired is derived from
+    valid_until and can never be set by hand."""
+    from datetime import datetime
+    from urllib.parse import quote as urlquote
+
+    quote = db.get(Quote, quote_id)
+    if quote is None:
+        return RedirectResponse(url="/quotes", status_code=303)
+    current = quote.status if quote.status in QUOTE_STATUSES else "draft"
+    if status not in QUOTE_STATUS_TRANSITIONS.get(current, ()):
+        return RedirectResponse(
+            url=f"/quotes/{quote_id}?error="
+                f"{urlquote(f'不能从「{QUOTE_STATUS_LABELS[current]}」直接改为「{QUOTE_STATUS_LABELS.get(status, status)}」')}",
+            status_code=303)
+    quote.status = status
+    quote.status_at = datetime.utcnow()
+    if status == "sent" and quote.sent_at is None:
+        quote.sent_at = quote.status_at
+    db.commit()
+    log_audit(db, getattr(request.state, "user", None),
+              "quote_status", "quote", quote.id,
+              f"{quote.quote_number} {current} → {status}")
+    return RedirectResponse(url=f"/quotes/{quote_id}", status_code=303)
+
+
 @router.post("/quotes/{quote_id}/send-email")
 def send_email_page(
     quote_id: int,
@@ -706,6 +793,14 @@ def send_email_page(
             url=f"/quotes/{quote_id}?error={urlquote(f'发送失败：{exc}')}",
             status_code=303,
         )
+    from datetime import datetime as _dt
+
+    if quote.status in ("draft", "sent", "viewed", "", None):
+        quote.status = "sent"
+        quote.sent_at = _dt.utcnow()
+        quote.status_at = quote.sent_at
+        db.add(quote)
+        db.commit()
     opp = db.get(Opportunity, quote.opportunity_id) if quote.opportunity_id else None
     if opp is not None:
         order = list(OpportunityStage)

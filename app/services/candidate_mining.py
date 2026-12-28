@@ -1070,6 +1070,8 @@ def approve_candidate(
             "skipped_lead": 0,
             "batch": "",
             "already": True,
+            "company_id": candidate.company_id,
+            "opportunity_id": candidate.opportunity_id,
         }
     # Contact email priority for the import: a Hunter-verified
     # enriched email first, then the AI screening's contact email.
@@ -1130,6 +1132,23 @@ def approve_candidate(
     batch = new_batch_id(db)
     result = confirm_import(db, [row], batch, source_default=row["source"])
     if result["created"] >= 1:
+        # Ecosystem bridge (batch4): remember the company/deal this
+        # approval created so the card + result link straight there.
+        from app.models import AcquisitionLead as _Lead
+
+        lead = (
+            db.query(_Lead)
+            .filter(_Lead.batch == batch,
+                    _Lead.company_name == candidate.company_name)
+            .order_by(_Lead.id.desc())
+            .first()
+        )
+        if lead is not None:
+            candidate.company_id = lead.company_id
+            candidate.opportunity_id = lead.opportunity_id
+            result["lead_id"] = lead.id
+            result["company_id"] = lead.company_id
+            result["opportunity_id"] = lead.opportunity_id
         candidate.status = CandidateStatus.IMPORTED
         candidate.reviewed_at = now
         suffix = f"已导入为线索（批次 {batch}）。"

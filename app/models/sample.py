@@ -21,6 +21,12 @@ class Sample(Base):
     owner_user_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id"), nullable=True, index=True
     )
+    # Catalogue link (batch4): nullable — legacy/manual samples keep
+    # only the free-text product_name. When set, product_name stays
+    # as the label captured at creation time.
+    product_id: Mapped[int | None] = mapped_column(
+        ForeignKey("products.id"), nullable=True, index=True
+    )
     product_name: Mapped[str] = mapped_column(String(255), nullable=False)
     quantity: Mapped[int] = mapped_column(default=1)
     fee: Mapped[float | None] = mapped_column(Numeric(14, 2))
@@ -32,3 +38,4 @@ class Sample(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     opportunity: Mapped["Opportunity"] = relationship(back_populates="samples")
+    product: Mapped["Product | None"] = relationship()

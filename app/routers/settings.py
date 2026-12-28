@@ -150,7 +150,8 @@ def _validated_fee_values(form_values: dict) -> dict:
 
 @router.get("/settings/fees")
 def fees_page(
-    request: Request, db: Session = Depends(get_db),
+    request: Request, notice: str = "", error: str = "",
+    db: Session = Depends(get_db),
     _admin: User = Depends(get_admin_user),
 ):
     rates = (
@@ -160,7 +161,8 @@ def fees_page(
     )
     return templates.TemplateResponse(
         request, "settings/fees.html",
-        page_ctx(request, "fees", rates=rates, platforms=TARGET_PLATFORMS),
+        page_ctx(request, "fees", rates=rates, platforms=TARGET_PLATFORMS,
+                 notice=notice, error=error),
     )
 
 
@@ -183,11 +185,24 @@ def fees_new(
     db: Session = Depends(get_db),
     admin: User = Depends(get_admin_user),
 ):
-    values = _validated_fee_values({
-        "commission_pct": commission_pct, "commission_min": commission_min,
-        "transaction_fee_pct": transaction_fee_pct, "fixed_fee": fixed_fee,
-        "fulfillment_fee": fulfillment_fee, "tiers_json": tiers_json,
-    })
+    try:
+        values = _validated_fee_values({
+            "commission_pct": commission_pct,
+            "commission_min": commission_min,
+            "transaction_fee_pct": transaction_fee_pct,
+            "fixed_fee": fixed_fee,
+            "fulfillment_fee": fulfillment_fee, "tiers_json": tiers_json,
+        })
+    except HTTPException as exc:
+        from urllib.parse import quote as _q
+
+        return RedirectResponse(
+            url=f"/settings/fees?error={_q(str(exc.detail))}",
+            status_code=303)
+    if not platform.strip():
+        return RedirectResponse(
+            url="/settings/fees?error=%E5%B9%B3%E5%8F%B0%E4%B8%8D%E8%83%BD%E4%B8%BA%E7%A9%BA",
+            status_code=303)
     rate = FeeRate(
         platform=platform.strip(),
         category=category.strip(),
@@ -210,7 +225,8 @@ def fees_new(
     db.refresh(rate)
     log_audit(db, admin, "fee_rate_create", "fee_rate", rate.id,
               f"{rate.platform}/{rate.category} commission_pct={rate.commission_pct}")
-    return RedirectResponse(url="/settings/fees", status_code=303)
+    return RedirectResponse(url="/settings/fees?notice=created",
+                            status_code=303)
 
 
 @router.post("/settings/fees/{rate_id}/edit")
@@ -237,11 +253,24 @@ def fees_edit(
     rate = db.get(FeeRate, rate_id)
     if rate is None:
         return RedirectResponse(url="/settings/fees", status_code=303)
-    values = _validated_fee_values({
-        "commission_pct": commission_pct, "commission_min": commission_min,
-        "transaction_fee_pct": transaction_fee_pct, "fixed_fee": fixed_fee,
-        "fulfillment_fee": fulfillment_fee, "tiers_json": tiers_json,
-    })
+    try:
+        values = _validated_fee_values({
+            "commission_pct": commission_pct,
+            "commission_min": commission_min,
+            "transaction_fee_pct": transaction_fee_pct,
+            "fixed_fee": fixed_fee,
+            "fulfillment_fee": fulfillment_fee, "tiers_json": tiers_json,
+        })
+    except HTTPException as exc:
+        from urllib.parse import quote as _q
+
+        return RedirectResponse(
+            url=f"/settings/fees?error={_q(str(exc.detail))}",
+            status_code=303)
+    if not platform.strip():
+        return RedirectResponse(
+            url="/settings/fees?error=%E5%B9%B3%E5%8F%B0%E4%B8%8D%E8%83%BD%E4%B8%BA%E7%A9%BA",
+            status_code=303)
     rate.platform = platform.strip()
     rate.category = category.strip()
     rate.fulfillment_mode = fulfillment_mode.strip()
@@ -260,7 +289,8 @@ def fees_edit(
     db.commit()
     log_audit(db, admin, "fee_rate_edit", "fee_rate", rate.id,
               f"{rate.platform}/{rate.category} commission_pct={rate.commission_pct}")
-    return RedirectResponse(url="/settings/fees", status_code=303)
+    return RedirectResponse(url="/settings/fees?notice=saved",
+                            status_code=303)
 
 
 @router.post("/settings/fees/{rate_id}/delete")
@@ -274,7 +304,8 @@ def fees_delete(
         db.delete(rate)
         db.commit()
         log_audit(db, admin, "fee_rate_delete", "fee_rate", rate_id, detail)
-    return RedirectResponse(url="/settings/fees", status_code=303)
+    return RedirectResponse(url="/settings/fees?notice=deleted",
+                            status_code=303)
 
 
 # ---- API tokens (per user, for the collector extension) ----

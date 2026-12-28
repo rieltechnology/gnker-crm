@@ -821,6 +821,8 @@ def compose_page(
     request: Request,
     account_id: int | None = None,
     reply_to: int | None = None,
+    to: str = "",
+    subject: str = "",
     ai: str = "",
     error: str = "",
     db: Session = Depends(get_db),
@@ -840,8 +842,10 @@ def compose_page(
     if account is None:
         account = default_from_account(db) or accounts[0]
     quotes = db.query(Quote).order_by(Quote.id.desc()).limit(50).all()
-    to = ""
-    subject = ""
+    # Channel action group prefill (batch4): ?to=&subject= from a
+    # conversation rail; reply_to still wins when present.
+    to = to.strip()[:255]
+    subject = subject.strip()[:500]
     if reply_msg is not None:
         if reply_msg.direction == MessageDirection.INCOMING:
             to = reply_msg.sender

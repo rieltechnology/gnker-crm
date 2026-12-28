@@ -155,7 +155,7 @@ def test_mail_console_selected_message_and_profile(client):
     assert "console-profile" in resp.text
     assert "Berlin AV GmbH" in resp.text
     assert f"/companies/{company_id}" in resp.text
-    assert f"/people/{person_id}/edit" in resp.text
+    assert f"/people/{person_id}" in resp.text
     assert "K400 OEM 500pcs" in resp.text
     assert "报价已发" in resp.text
     assert "跨渠道时间线" in resp.text  # profile rail replaces 最近往来邮件

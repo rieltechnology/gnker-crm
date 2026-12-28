@@ -164,7 +164,7 @@ def test_migration_links_site_column_round_trip(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/links-site-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["e3f4a5b6c904"]  # quote requests migration
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["f4a5b6c7d905"]  # quote requests migration
     command.upgrade(cfg, "head")
     cols = {
         c["name"]
