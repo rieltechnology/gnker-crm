@@ -12,7 +12,7 @@ from app.rendering import templates
 from app.routers.common import page_ctx, paginate_list
 from app.services import quote_requests as qr_service
 from app.services import web_chat as web_chat_service
-from app.services import insights_today, whatsapp_stats, workbench
+from app.services import insights_today, whatsapp_qr_outreach, whatsapp_stats, workbench
 from app.services.auth import get_current_user, get_manager_or_admin
 from app.services.permissions import owner_visible
 
@@ -47,6 +47,7 @@ def today_page(request: Request, db: Session = Depends(get_db), msg: str = ""):
             webchat_high_intent_pending=web_chat_service.high_intent_pending_count(db),
             insight=insights_today.today_insight(db, whatsapp=stats),
             funnel_today=_funnel_today(db),
+            waqr_high_intent=whatsapp_qr_outreach.high_intent_recent(db),
             msg=msg,
         ),
     )

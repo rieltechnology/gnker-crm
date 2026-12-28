@@ -203,6 +203,15 @@ class AcquisitionCandidate(Base):
     # lead at approval time; empty means "use the step-1 template".
     custom_subject: Mapped[str] = mapped_column(String(500), default="")
     custom_body: Mapped[str] = mapped_column(Text, default="")
+    # WhatsApp number harvested from the candidate's own website
+    # (wa.me / api.whatsapp.com links only — never guessed).
+    # whatsapp_source: "website" found, "website_none" checked
+    # and none published, "" not checked yet.
+    whatsapp_phone: Mapped[str] = mapped_column(String(30), default="")
+    whatsapp_source: Mapped[str] = mapped_column(String(50), default="")
+    whatsapp_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True
+    )
 
     @property
     def ai_analysis_parsed(self) -> dict:

@@ -64,6 +64,15 @@ class WhatsappQrAccount(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     risk_confirmed_at: Mapped[str] = mapped_column(String(40), default="")
     last_error: Mapped[str] = mapped_column(Text, default="")
+    # Warm-up clock: first time the gateway session connected.
+    # Daily cap ramps 5->30 over the first 7 days from here
+    # (app.services.whatsapp_qr.daily_limit_for).
+    first_connected_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Circuit breaker: "" healthy, "broken" = ban/logout anomaly
+    # auto-disabled this account and moved its queue (owner
+    # 2026-12-28). Re-enable by hand clears it.
+    circuit_state: Mapped[str] = mapped_column(String(20), default="")
+    circuit_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow
     )
@@ -139,6 +148,7 @@ OUTREACH_REPLIED = "replied"
 OUTREACH_REJECTED = "rejected"
 OUTREACH_FAILED = "failed"
 OUTREACH_OPTOUT = "optout"
+OUTREACH_INVALID = "invalid"    # number not on WhatsApp (pre-check)
 
 
 class WhatsappQrOutreach(Base):
@@ -179,6 +189,21 @@ class WhatsappQrOutreach(Base):
     opportunity_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("opportunities.id")
     )
+    # A/B script variant actually used ("A"/"B", stable split).
+    variant: Mapped[str] = mapped_column(String(10), default="")
+    product_name: Mapped[str] = mapped_column(String(255), default="")
+    # Number pre-check: "" unchecked / "valid" / "invalid" /
+    # "unknown" (gateway offline — never blocks enqueue).
+    number_check: Mapped[str] = mapped_column(String(20), default="")
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Buyer-timezone business window: approve before this UTC
+    # time is deferred (night queue), never auto-sent.
+    scheduled_after: Mapped[datetime | None] = mapped_column(DateTime)
+    buyer_timezone: Mapped[str] = mapped_column(String(60), default="")
+    # AI intent grading of the reply: high/medium/low + reason.
+    intent_level: Mapped[str] = mapped_column(String(20), default="")
+    intent_reason: Mapped[str] = mapped_column(Text, default="")
+    intent_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow
     )

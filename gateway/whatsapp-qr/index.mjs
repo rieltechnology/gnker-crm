@@ -27,6 +27,7 @@
  *   POST /connect {account_id}  -> start QR login (idempotent)
  *   POST /logout  {account_id}  -> disconnect + wipe that auth
  *   POST /send    {account_id, to, text} single text only
+ *   POST /check   {account_id, to} -> {exists} onWhatsApp pre-check
  *   POST /send-image {account_id, to, image_base64, mime, caption}
  * Calls without account_id use the legacy "default" session
  * (auth at AUTH_DIR root) for backward compatibility.
@@ -84,6 +85,7 @@ function getSession(key) {
       mePhone: null,
       meName: null,
       reconnectAttempt: 0,
+      disconnectCode: null,
       reconnectTimer: null,
       wantConnected: false,
       starting: false,
@@ -118,6 +120,7 @@ function statusPayload(session) {
     qr_png_data_url: session.state === 'qr' ? session.qrPngDataUrl : null,
     me_phone: session.mePhone,
     me_name: session.meName,
+    disconnect_code: session.disconnectCode,
   };
 }
 
@@ -138,6 +141,7 @@ async function setState(session, next) {
       state: next,
       me_phone: session.mePhone,
       me_name: session.meName,
+      disconnect_code: session.disconnectCode,
     });
   }
 }
@@ -242,6 +246,7 @@ async function startSocket(session) {
       }
       if (connection === 'open') {
         session.reconnectAttempt = 0;
+        session.disconnectCode = null;
         const me = sock?.user || {};
         session.mePhone =
           (me.id || '').split('@')[0].split(':')[0] || null;
@@ -253,6 +258,7 @@ async function startSocket(session) {
           lastDisconnect?.error?.output?.statusCode ??
           lastDisconnect?.error?.output?.payload?.statusCode;
         log(`[${session.key}] connection closed, statusCode =`, statusCode);
+        session.disconnectCode = statusCode ?? null;
         session.sock = null;
         if (statusCode === DisconnectReason.loggedOut) {
           session.wantConnected = false;
@@ -376,7 +382,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, statusPayload(getSession(key)));
     }
     if (req.method === 'POST' &&
-        ['/connect', '/logout', '/send', '/send-image']
+        ['/connect', '/logout', '/send', '/send-image', '/check']
           .includes(url.pathname)) {
       // Image payloads are base64 (<=10MB decoded -> ~14MB body).
       const body = await readJson(
@@ -418,6 +424,15 @@ const server = http.createServer(async (req, res) => {
         });
       }
       const jid = `${to}@s.whatsapp.net`;
+      if (url.pathname === '/check') {
+        // Number pre-check only — sends nothing.
+        const results = await session.sock.onWhatsApp(jid);
+        const hit = Array.isArray(results) ? results[0] : null;
+        return sendJson(res, 200, {
+          ok: true, exists: Boolean(hit?.exists),
+          jid: hit?.jid || null,
+        });
+      }
       if (url.pathname === '/send-image') {
         const mime = String(body.mime || '');
         if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp']

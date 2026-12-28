@@ -49,8 +49,38 @@ BLACKLISTED_NUMBERS = {
     "8618823763418",  # 188 website / phone-app number
 }
 
-# Anti-ban send cap PER ACCOUNT per UTC day.
+# Anti-ban send cap PER ACCOUNT per UTC day (mature accounts).
 DAILY_SEND_LIMIT = 30
+
+# New-number warm-up ramp (owner 2026-12-28): a fresh small
+# number starts at 5/day and reaches the full 30 on day 7,
+# counted from first gateway connection (account creation when
+# never connected). Index = age in whole days, capped.
+WARMUP_RAMP = (5, 8, 12, 16, 20, 25, 30)
+
+
+def warmup_day(account, now=None) -> int:
+    """1-based warm-up day (1 = first day, >=7 = mature)."""
+    start = getattr(account, "first_connected_at", None) or getattr(
+        account, "created_at", None
+    )
+    if start is None:
+        return len(WARMUP_RAMP)
+    age = ((now or datetime.utcnow()) - start).days
+    return max(1, age + 1)
+
+
+def daily_limit_for(account, now=None) -> int:
+    """Today's per-account cap under the warm-up ramp."""
+    day = warmup_day(account, now=now)
+    return WARMUP_RAMP[min(day, len(WARMUP_RAMP)) - 1]
+
+
+def note_connected(db: Session, account) -> None:
+    """Stamp first connection (warm-up clock start) once."""
+    if account is not None and not account.first_connected_at:
+        account.first_connected_at = datetime.utcnow()
+        db.commit()
 
 # Gateway memory budget guard: one process multi-session.
 MAX_ACCOUNTS = 10
@@ -167,6 +197,9 @@ def enable_account(
     account.enabled = True
     account.risk_confirmed_at = _stamp()
     account.last_error = ""
+    # Manual re-enable clears a tripped circuit breaker.
+    account.circuit_state = ""
+    account.circuit_at = None
     db.commit()
     return ""
 

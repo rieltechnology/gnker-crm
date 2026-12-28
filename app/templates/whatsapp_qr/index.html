@@ -232,7 +232,7 @@
       <strong>{{ acc.label }}</strong>
       {% if acc.enabled %}<span class="badge badge-warn">已启用</span>{% else %}<span class="badge badge-ok">已停用</span>{% endif %}
       {% if row.unread %} <span class="nav-badge">{{ row.unread }}</span>{% endif %}
-      <br><span class="text-muted">{{ acc.phone }} · <span class="waqr-statuspill {{ 'on' if row.state == 'connected' else 'off' }}">{{ '🟢 已连接' if row.state == 'connected' else '🟡 ' ~ row.state_label }}</span> · 今日已发 {{ row.sent_today }}/{{ qr.daily_send_limit }}</span>
+      <br><span class="text-muted">{{ acc.phone }} · <span class="waqr-statuspill {{ 'on' if row.state == 'connected' else 'off' }}">{{ '🟢 已连接' if row.state == 'connected' else '🟡 ' ~ row.state_label }}</span> · 今日已发 {{ row.sent_today }}/{{ row.daily_limit }}（养号第{{ row.warmup_day }}天）{% if acc.circuit_state == 'broken' %} · ⛔已熔断停用{% endif %}</span>
       {% if acc.last_error %}<br><span class="form-error">{{ acc.last_error }}</span>{% endif %}
       <div class="ops">
         <a class="btn" href="/whatsapp-qr?a={{ acc.id }}">切换查看</a>
@@ -284,12 +284,13 @@
 
 <details class="card waqr-outreach" open>
   <summary class="card-head"><h2>WhatsApp 获客队列（人工确认 · 待确认 {{ outreach_stats.pending }} · 已发 {{ outreach_stats.sent }} · 回复 {{ outreach_stats.replied }} · 回复率 {{ outreach_stats.reply_rate }}%）</h2></summary>
-  <p class="text-muted">怎么用：去商机详情 / 海外获客候选 / 联系人列表，点「小号WhatsApp」会自动跳到这里入队；也可以在下面手动填买家号码入队。入队 → 话术专业翻译 → 人工确认确切译文才发送。无无差别群发；多号轮换分配（今日发送最少者优先）；每号每日上限 + 发送间隔防封；主号永不参与；opt-out 自动停发；买家回复自动建公司+商机。</p>
+  <p class="text-muted">怎么用：去商机详情 / 海外获客候选 / 联系人列表，点「小号WhatsApp」会自动跳到这里入队；也可以在下面手动填买家号码入队。入队前号码预检（未注册不入队不占限额）→ 话术 A/B 自动分流（{company}/{product} 个性化）专业翻译 → 买家工作时段人工确认才发送（夜间排队）。新号养号限额 5→30/7天；封号异常自动熔断停用并转移队列；主号永不参与；opt-out 自动停发；回复 AI 意向分级，高意向推今日页+通知，自动建公司+商机。</p>
   <form method="post" action="/whatsapp-qr/outreach/enqueue" class="form-grid">
     <div class="field"><label>买家 WhatsApp 号码（带国家码）</label><input name="peer_phone" required placeholder="4915..."></div>
     <div class="field"><label>公司名</label><input name="company_name" placeholder="Berlin AV GmbH"></div>
     <div class="field"><label>联系人</label><input name="peer_name"></div>
-    <div class="field"><label>话术模板</label><select name="template_key">{% for key, tpl in outreach_templates.items() %}<option value="{{ key }}">{{ tpl[0] }}</option>{% endfor %}</select></div>
+    <div class="field"><label>话术模板（A/B 自动分流）</label><select name="template_key">{% for key, tpl in outreach_templates.items() %}<option value="{{ key }}">{{ tpl[0] }}</option>{% endfor %}</select></div>
+    <div class="field"><label>产品名（{product}，可空）</label><input name="product_name" placeholder="K400 演示器"></div>
     <p><button class="btn btn-primary" type="submit">入队待确认</button></p>
   </form>
   {% if outreach_queue %}
@@ -298,18 +299,20 @@
     <tbody>
     {% for row in outreach_queue %}
       <tr>
-        <td>{{ row.company_name or row.peer_name or '—' }}<br><span class="text-muted">+{{ row.peer_phone }} · {{ row.language }}</span></td>
+        <td>{{ row.company_name or row.peer_name or '—' }}<br><span class="text-muted">+{{ row.peer_phone }} · {{ row.language }} · 话术{{ row.variant or 'A' }}{% if row.number_check == 'valid' %} · ✅已注册{% elif row.number_check == 'invalid' %} · ❌未注册{% elif row.number_check == 'unknown' %} · 预检未定{% endif %}{% if row.buyer_timezone %} · {{ row.buyer_timezone }}{% endif %}{% if row.scheduled_after %} · 排队至 {{ row.scheduled_after.strftime('%m-%d %H:%M') }} UTC{% endif %}{% if row.intent_level %} · 意向{{ {'high':'🔥高','medium':'中','low':'低'}[row.intent_level] }}{% endif %}</span></td>
         <td style="white-space:pre-wrap">{{ row.body_sent }}<details><summary>中文原文</summary>{{ row.body_zh }}</details></td>
         <td>{{ row.status }}{% if row.error %}<br><span class="form-error">{{ row.error }}</span>{% endif %}</td>
         <td>{% if row.status == 'pending' %}
           <form method="post" action="/whatsapp-qr/outreach/{{ row.id }}/approve" style="display:inline"><button class="btn btn-sm btn-primary" type="submit">确认发送</button></form>
           <form method="post" action="/whatsapp-qr/outreach/{{ row.id }}/reject" style="display:inline"><button class="btn btn-sm" type="submit">拒绝</button></form>
+          <form method="post" action="/whatsapp-qr/outreach/{{ row.id }}/recheck" style="display:inline"><button class="btn btn-sm" type="submit">预检号码</button></form>
         {% elif row.opportunity_id %}<a href="/opportunities/{{ row.opportunity_id }}">商机</a>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table></div>
   {% else %}<p class="empty">暂无获客条目。</p>{% endif %}
+  {% if outreach_stats.per_variant %}<p class="text-muted">A/B 回复率：{% for key, b in outreach_stats.per_variant.items() %}{{ key }} 已发{{ b.sent }} 回复{{ b.replied }}（{{ b.reply_rate }}%）{% if not loop.last %} · {% endif %}{% endfor %}{% if outreach_stats.invalid %} · 预检无效 {{ outreach_stats.invalid }} 条{% endif %}</p>{% endif %}
 </details>
 
 <section class="card waqr-stage">
@@ -329,7 +332,7 @@
       <div class="waqr-phone-head">
         <a href="/whatsapp-qr?a={{ acc.id }}"><strong>{{ acc.label }}</strong></a>
         {% if row.unread %} <span class="nav-badge">{{ row.unread }}</span>{% endif %}
-        <div class="sub">{{ acc.phone }} · {{ row.state_label }}{% if not acc.enabled %} · 已停用{% endif %} · 今日 {{ row.sent_today }}/{{ qr.daily_send_limit }}</div>
+        <div class="sub">{{ acc.phone }} · {{ row.state_label }}{% if not acc.enabled %} · 已停用{% endif %} · 今日 {{ row.sent_today }}/{{ row.daily_limit }}{% if acc.circuit_state == 'broken' %} · ⛔熔断{% endif %}</div>
       </div>
       {% if is_active and current_user and current_user.is_admin %}
       <form method="post" action="/whatsapp-qr/send" enctype="multipart/form-data" class="waqr-phone-form">

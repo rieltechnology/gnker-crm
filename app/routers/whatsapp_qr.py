@@ -119,6 +119,26 @@ def _enforce_bound_number(
     return message
 
 
+def _maybe_circuit_break(db, account, status):
+    """Gateway reports loggedOut(401)/forbidden(403) on an
+    enabled account = ban anomaly: circuit-break it (disable +
+    move queue + notify). Manual logout carries no code."""
+    code = (status or {}).get("disconnect_code")
+    if (
+        code in (401, 403)
+        and account.enabled
+        and account.circuit_state != "broken"
+        and (status or {}).get("state") != "connected"
+    ):
+        outreach.circuit_break(
+            db, account,
+            f"网关断开代码 {code}（疑似封号/被踢下线）",
+            gateway=gateway,
+        )
+        return True
+    return False
+
+
 def _get_or_create_conversation(db, account, peer_phone, peer_name=""):
     conv = (
         db.query(WhatsappQrConversation)
@@ -159,6 +179,9 @@ def whatsapp_qr_page(
     for account in accounts:
         status = statuses["sessions"].get(str(account.id))
         if status:
+            if status.get("state") == "connected":
+                whatsapp_qr.note_connected(db, account)
+            _maybe_circuit_break(db, account, status)
             message = _enforce_bound_number(db, account, status)
             if message and not error:
                 error = message
@@ -245,6 +268,8 @@ def whatsapp_qr_page(
                   else "disconnected")
         )
         account_rows.append({
+            "daily_limit": whatsapp_qr.daily_limit_for(account),
+            "warmup_day": whatsapp_qr.warmup_day(account),
             "account": account,
             "state": state,
             "state_label": _STATE_LABELS.get(state, state),
@@ -557,11 +582,13 @@ async def whatsapp_qr_send(
     if not body and not image_data:
         return _redirect(error="消息不能为空。", account=account.id)
     sent_today = whatsapp_qr.count_sent_today(db, account.id)
-    if sent_today >= whatsapp_qr.DAILY_SEND_LIMIT:
+    daily_limit = whatsapp_qr.daily_limit_for(account)
+    if sent_today >= daily_limit:
         return _redirect(
             error=(
                 f"小号「{account.label}」今日已发 {sent_today} 条，"
-                f"达到每号每日上限 {whatsapp_qr.DAILY_SEND_LIMIT} 条。"
+                f"达到今日上限 {daily_limit} 条"
+                f"（养号第 {whatsapp_qr.warmup_day(account)} 天）。"
                 "限流是防封措施，明天再发；正式客户沟通请走官方 "
                 "WhatsApp 通道。"
             ),
@@ -706,22 +733,29 @@ def whatsapp_qr_outreach_enqueue(
     peer_name: str = Form(""),
     template_key: str = Form("presenter_intro"),
     candidate_id: int = Form(0),
+    product_name: str = Form(""),
     db: Session = Depends(get_db),
     user=Depends(get_admin_user),
 ):
     """Candidate/lead -> outreach queue (one named company, one
     phone, one template; translated text reviewed before send)."""
     cand_company = company_name
-    if candidate_id and not cand_company:
+    cand_country = ""
+    if candidate_id:
         from app.models.acquisition import AcquisitionCandidate
 
         cand = db.get(AcquisitionCandidate, candidate_id)
         if cand is not None:
-            cand_company = cand.company_name
+            cand_company = cand_company or cand.company_name
+            cand_country = cand.country or ""
+            if not peer_phone and cand.whatsapp_phone:
+                peer_phone = cand.whatsapp_phone
     row, error = outreach.enqueue(
         db, peer_phone=peer_phone, company_name=cand_company,
         peer_name=peer_name, template_key=template_key,
         candidate_id=candidate_id or None,
+        product_name=product_name, country=cand_country,
+        gateway=gateway,
     )
     if error:
         return _redirect(error=error)
@@ -794,7 +828,7 @@ def whatsapp_qr_jump(
     row, error = outreach.enqueue(
         db, peer_phone=phone, company_name=company_name,
         peer_name=peer_name, template_key=template_key,
-        candidate_id=candidate_id or None,
+        candidate_id=candidate_id or None, gateway=gateway,
     )
     if error:
         return _redirect(error=error)
@@ -810,6 +844,56 @@ def whatsapp_qr_jump(
         ),
         status_code=303,
     )
+
+@router.post("/whatsapp-qr/outreach/{outreach_id}/recheck")
+def whatsapp_qr_outreach_recheck(
+    outreach_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    row = db.get(WhatsappQrOutreach, outreach_id)
+    if row is None:
+        return _redirect(error="获客条目不存在。")
+    _state, message = outreach.recheck_number(db, row, gateway)
+    return _redirect(ok=f"号码预检：{message}", account=row.account_id)
+
+
+@router.post("/whatsapp-qr/candidate/{candidate_id}/harvest-enqueue")
+def whatsapp_qr_candidate_harvest_enqueue(
+    candidate_id: int,
+    template_key: str = Form("presenter_intro"),
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    """Candidate website -> published WhatsApp number -> queue.
+    Ecosystem bridge: 海外获客候选 -> 官网号码补全 -> 小号获客
+    队列 (pre-check + A/B + buyer window), human-confirm send."""
+    from app.models.acquisition import AcquisitionCandidate
+
+    cand = db.get(AcquisitionCandidate, candidate_id)
+    if cand is None:
+        return _redirect(error="候选不存在。")
+    phone = cand.whatsapp_phone
+    if not phone:
+        phone, error = outreach.harvest_candidate_whatsapp(db, cand)
+        if error:
+            return RedirectResponse(
+                url="/acquisition/candidates?status=pending&notice="
+                    + quote(error),
+                status_code=303,
+            )
+    row, error = outreach.enqueue(
+        db, peer_phone=phone, company_name=cand.company_name,
+        template_key=template_key, candidate_id=cand.id,
+        country=cand.country or "", gateway=gateway,
+    )
+    if error:
+        return _redirect(error=error)
+    return _redirect(
+        ok=f"已从官网补全号码 +{phone} 并入获客队列，人工确认后发送。",
+        account=row.account_id,
+    )
+
 
 @router.post("/api/whatsapp-qr/events")
 async def whatsapp_qr_events(
@@ -865,6 +949,13 @@ async def whatsapp_qr_events(
 
     event_type = payload.get("type")
     if event_type == "connection":
+        if account is not None:
+            if payload.get("state") == "connected":
+                whatsapp_qr.note_connected(db, account)
+            _maybe_circuit_break(db, account, {
+                "state": payload.get("state"),
+                "disconnect_code": payload.get("disconnect_code"),
+            })
         return {"ok": True, "state": payload.get("state"),
                 "account_id": account.id if account else None}
     if event_type != "message":

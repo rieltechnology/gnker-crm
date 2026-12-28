@@ -179,6 +179,16 @@
     <td><a class="btn btn-sm" href="/acquisition/leads?detail={{ lead.id }}">跟进</a></td></tr>
   {% endfor %}</tbody></table>
   {% endif %}
+  {% if waqr_high_intent %}
+  <h3>💬 WhatsApp 获客高意向回复</h3>
+  <table class="table"><thead><tr><th>公司</th><th>意向</th><th>回复时间</th><th></th></tr></thead><tbody>
+  {% for row in waqr_high_intent %}
+    <tr><td><strong>{{ row.company_name or row.peer_phone }}</strong></td>
+    <td><span class="badge badge-warn">高意向</span> {{ row.intent_reason }}</td>
+    <td>{{ row.replied_at.strftime('%m-%d %H:%M') if row.replied_at else '—' }} UTC</td>
+    <td>{% if row.opportunity_id %}<a class="btn btn-sm btn-primary" href="/opportunities/{{ row.opportunity_id }}">立即跟进</a>{% else %}<a class="btn btn-sm" href="/whatsapp-qr">看会话</a>{% endif %}</td></tr>
+  {% endfor %}</tbody></table>
+  {% endif %}
   <p class="card-hint">预计成交金额（金额 × 预测概率）：{% for cur, amt in funnel_today.weighted.weighted.items() %}{{ cur }} {{ "{:,.0f}".format(amt) }}{% if not loop.last %} · {% endif %}{% else %}暂无进行中商机金额{% endfor %}</p>
 </section>
 {% endblock %}

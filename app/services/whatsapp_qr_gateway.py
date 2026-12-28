@@ -67,6 +67,7 @@ def _status_dict(state, data=None, error=""):
         "qr_png_data_url": data.get("qr_png_data_url"),
         "me_phone": data.get("me_phone"),
         "me_name": data.get("me_name"),
+        "disconnect_code": data.get("disconnect_code"),
         "error": error,
     }
 
@@ -109,6 +110,23 @@ def connect(account_id=None):
 def logout(account_id=None):
     """Disconnect + wipe that account's gateway auth."""
     return _call("POST", "/logout", {"account_id": account_id})
+
+
+def check_number(to: str, account_id=None):
+    """Is `to` registered on WhatsApp? Baileys onWhatsApp via
+    the gateway. Returns (state, detail): state is "valid",
+    "invalid" or "unknown" (gateway/session unavailable — the
+    caller must not treat unknown as invalid)."""
+    ok, data = _call(
+        "POST", "/check", {"to": to, "account_id": account_id},
+    )
+    if not ok:
+        return "unknown", str(data)
+    if isinstance(data, dict) and data.get("exists") is True:
+        return "valid", ""
+    if isinstance(data, dict) and data.get("exists") is False:
+        return "invalid", ""
+    return "unknown", "网关未返回校验结果"
 
 
 def send_text(to: str, text: str, account_id=None):

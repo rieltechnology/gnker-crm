@@ -240,6 +240,10 @@
         <select name="template_key"><option value="presenter_intro">演示器话术</option><option value="aio_intro">一体机话术</option></select>
         <button class="btn btn-sm" type="submit">WhatsApp获客入队</button>
       </form>
+      <form method="post" action="/whatsapp-qr/candidate/{{ c.id }}/harvest-enqueue" title="从官网公布的 wa.me 链接补全 WhatsApp 号码并入小号获客队列">
+        <select name="template_key"><option value="presenter_intro">演示器话术</option><option value="aio_intro">一体机话术</option></select>
+        <button class="btn btn-sm" type="submit">{% if c.whatsapp_phone %}官网号 +{{ c.whatsapp_phone }} 入队{% else %}官网补号入队{% endif %}</button>
+      </form>
       <form method="post" action="/acquisition/candidates/{{ c.id }}/rescreen">
         <input type="hidden" name="engine" value="agnes">
         <button class="btn btn-sm" type="submit" title="用 Agnes 重新调研这家">Agnes 重跑</button>
