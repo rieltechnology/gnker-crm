@@ -35,6 +35,7 @@ from app.models.whatsapp_qr import (  # noqa: F401
     WhatsappQrAccount,
     WhatsappQrConversation,
     WhatsappQrMessage,
+    WhatsappQrOutreach,
 )
 from app.models.messenger import (  # noqa: F401
     MessengerAccount,
@@ -147,6 +148,7 @@ __all__ = [
     "WhatsappQrAccount",
     "WhatsappQrConversation",
     "WhatsappQrMessage",
+    "WhatsappQrOutreach",
     "MessengerAccount",
     "MessengerConversation",
     "MessengerMessage",

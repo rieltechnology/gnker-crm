@@ -908,7 +908,7 @@ def test_migration_adds_ai_columns(tmp_path, monkeypatch):
     db_url = f"sqlite:///{tmp_path}/ai-mig.sqlite3"
     monkeypatch.setenv("DATABASE_URL", db_url)
     cfg = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    assert ScriptDirectory.from_config(cfg).get_heads() == ["f9b2c3d4e901"]  # quote requests migration
+    assert ScriptDirectory.from_config(cfg).get_heads() == ["d2e3f4a5b903"]  # quote requests migration
     command.upgrade(cfg, "head")
     inspector = inspect(create_engine(db_url))
     assert "acquisition_candidates" in inspector.get_table_names()

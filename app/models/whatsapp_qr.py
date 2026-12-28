@@ -93,6 +93,9 @@ class WhatsappQrConversation(Base):
     peer_phone: Mapped[str] = mapped_column(String(30), nullable=False)
     peer_name: Mapped[str] = mapped_column(String(255), default="")
     unread: Mapped[int] = mapped_column(Integer, default=0)
+    # Buyer language code (detected from their messages, else
+    # dial-code fallback) — reply-translation target.
+    language: Mapped[str] = mapped_column(String(10), default="")
     last_message_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow
@@ -108,6 +111,16 @@ class WhatsappQrMessage(Base):
     )
     direction: Mapped[str] = mapped_column(String(20), nullable=False)
     body_text: Mapped[str] = mapped_column(Text, default="")
+    # Outgoing image (relative path under uploads_dir, served at
+    # /uploads/<media_path>); "" for plain text. body_text then
+    # holds the caption (may be empty).
+    media_path: Mapped[str] = mapped_column(String(500), default="")
+    # AI translation cache (incoming): Chinese rendering shown by
+    # default, body_text stays the original (folded in the UI).
+    body_zh: Mapped[str] = mapped_column(Text, default="")
+    # Outgoing: Chinese the operator typed when the sent body_text
+    # is its translation into the buyer's language (audit/preview).
+    original_body: Mapped[str] = mapped_column(Text, default="")
     # Baileys message id; dedup key scoped to the conversation
     # (the same provider id may appear under two small-number
     # accounts). NULL when the gateway returned no id.
@@ -118,3 +131,56 @@ class WhatsappQrMessage(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, index=True
     )
+
+
+OUTREACH_PENDING = "pending"      # awaiting human confirmation
+OUTREACH_SENT = "sent"
+OUTREACH_REPLIED = "replied"
+OUTREACH_REJECTED = "rejected"
+OUTREACH_FAILED = "failed"
+OUTREACH_OPTOUT = "optout"
+
+
+class WhatsappQrOutreach(Base):
+    """One acquisition outreach item on a small number.
+
+    Human-confirmation queue: nothing sends until an operator
+    approves the exact translated text. No bulk/blast path exists;
+    each row is one named company + one phone + one template.
+    Company main numbers never participate (blacklist enforced).
+    """
+
+    __tablename__ = "whatsapp_qr_outreach"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
+    account_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("whatsapp_qr_accounts.id"), index=True
+    )
+    candidate_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("acquisition_candidates.id"), index=True
+    )
+    company_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("companies.id"), index=True
+    )
+    company_name: Mapped[str] = mapped_column(String(255), default="")
+    peer_phone: Mapped[str] = mapped_column(String(30), nullable=False)
+    peer_name: Mapped[str] = mapped_column(String(255), default="")
+    template_key: Mapped[str] = mapped_column(String(50), default="")
+    body_zh: Mapped[str] = mapped_column(Text, default="")
+    body_sent: Mapped[str] = mapped_column(Text, default="")
+    language: Mapped[str] = mapped_column(String(10), default="")
+    status: Mapped[str] = mapped_column(
+        String(20), default=OUTREACH_PENDING, index=True
+    )
+    error: Mapped[str] = mapped_column(Text, default="")
+    opportunity_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("opportunities.id")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime)

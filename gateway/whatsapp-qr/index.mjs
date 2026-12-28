@@ -27,6 +27,7 @@
  *   POST /connect {account_id}  -> start QR login (idempotent)
  *   POST /logout  {account_id}  -> disconnect + wipe that auth
  *   POST /send    {account_id, to, text} single text only
+ *   POST /send-image {account_id, to, image_base64, mime, caption}
  * Calls without account_id use the legacy "default" session
  * (auth at AUTH_DIR root) for backward compatibility.
  *
@@ -196,6 +197,8 @@ function extractText(message) {
     message.extendedTextMessage?.text ||
     message.imageMessage?.caption ||
     message.videoMessage?.caption ||
+    (message.imageMessage ? '[图片]' : '') ||
+    (message.videoMessage ? '[视频]' : '') ||
     ''
   );
 }
@@ -334,12 +337,12 @@ function sendJson(res, code, payload) {
   res.end(JSON.stringify(payload));
 }
 
-async function readJson(req) {
+async function readJson(req, maxBytes = 64 * 1024) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 64 * 1024) throw new Error('body too large');
+    if (size > maxBytes) throw new Error('body too large');
     chunks.push(chunk);
   }
   if (!chunks.length) return {};
@@ -373,8 +376,12 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, statusPayload(getSession(key)));
     }
     if (req.method === 'POST' &&
-        ['/connect', '/logout', '/send'].includes(url.pathname)) {
-      const body = await readJson(req);
+        ['/connect', '/logout', '/send', '/send-image']
+          .includes(url.pathname)) {
+      // Image payloads are base64 (<=10MB decoded -> ~14MB body).
+      const body = await readJson(
+        req, url.pathname === '/send-image' ? 16 * 1024 * 1024 : 64 * 1024,
+      );
       const key = sessionKey(body.account_id);
       if (key === null) {
         return sendJson(res, 400, { ok: false, error: 'invalid account_id' });
@@ -400,21 +407,43 @@ const server = http.createServer(async (req, res) => {
         await logout(session);
         return sendJson(res, 200, { ok: true, ...statusPayload(session) });
       }
-      // /send — single text only, deliberately no broadcast.
+      // /send + /send-image — single message only, no broadcast.
       const to = String(body.to || '').replace(/\D+/g, '');
-      const text = String(body.text || '').trim();
       if (!to || to.length < 8 || to.length > 15) {
         return sendJson(res, 400, { ok: false, error: 'invalid to' });
       }
-      if (!text) return sendJson(res, 400, { ok: false, error: 'empty text' });
       if (session.state !== 'connected' || !session.sock) {
         return sendJson(res, 409, {
           ok: false, error: 'not connected', state: session.state,
         });
       }
-      const sent = await session.sock.sendMessage(
-        `${to}@s.whatsapp.net`, { text },
-      );
+      const jid = `${to}@s.whatsapp.net`;
+      if (url.pathname === '/send-image') {
+        const mime = String(body.mime || '');
+        if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp']
+            .includes(mime)) {
+          return sendJson(res, 400, { ok: false, error: 'invalid mime' });
+        }
+        const image = Buffer.from(
+          String(body.image_base64 || ''), 'base64',
+        );
+        if (!image.length || image.length > 10 * 1024 * 1024) {
+          return sendJson(res, 400, {
+            ok: false, error: 'invalid image size',
+          });
+        }
+        const caption = String(body.caption || '').trim();
+        const sent = await session.sock.sendMessage(jid, {
+          image, mimetype: mime,
+          ...(caption ? { caption } : {}),
+        });
+        return sendJson(res, 200, {
+          ok: true, provider_id: sent?.key?.id || null,
+        });
+      }
+      const text = String(body.text || '').trim();
+      if (!text) return sendJson(res, 400, { ok: false, error: 'empty text' });
+      const sent = await session.sock.sendMessage(jid, { text });
       return sendJson(res, 200, {
         ok: true, provider_id: sent?.key?.id || null,
       });

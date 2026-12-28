@@ -293,3 +293,134 @@ def record_error(
     app_settings.set_setting(
         db, LAST_ERROR_SETTING_KEY, f"{_stamp()} {message}"
     )
+
+
+# --- AI translation (owner 2026-12-28) ------------------------------
+# Buyer messages auto-translate to Chinese for reading (original
+# folded in the UI); Chinese typed by the operator is translated
+# into the buyer's language on send, with a preview first. Reuses
+# the professional translator prompt + editable glossary
+# (app.services.translation / web-chat presets page) — never
+# machine-translation word-for-word, numbers/models exact, and
+# nothing added beyond the original (price/cert red lines hold).
+
+# Dial-code -> default language when the buyer's own messages give
+# no detectable language yet. Longest-prefix match.
+_DIAL_LANGUAGE = {
+    "1": "en", "7": "ru", "20": "ar", "27": "en", "30": "el",
+    "31": "nl", "32": "fr", "33": "fr", "34": "es", "36": "hu",
+    "39": "it", "40": "ro", "41": "de", "43": "de", "44": "en",
+    "45": "da", "46": "sv", "47": "no", "48": "pl", "49": "de",
+    "51": "es", "52": "es", "54": "es", "55": "pt", "56": "es",
+    "57": "es", "58": "es", "60": "en", "61": "en", "62": "id",
+    "63": "en", "64": "en", "65": "en", "66": "th", "81": "ja",
+    "82": "ko", "84": "vi", "86": "zh", "90": "tr", "91": "en",
+    "212": "ar", "234": "en", "254": "en", "351": "pt",
+    "353": "en", "358": "fi", "380": "uk", "420": "cs",
+    "852": "zh", "853": "zh", "886": "zh", "966": "ar",
+    "971": "ar", "972": "he",
+}
+
+
+def language_for_phone(phone: str) -> str:
+    digits = normalize_phone(phone)
+    for length in (3, 2, 1):
+        code = _DIAL_LANGUAGE.get(digits[:length])
+        if code:
+            return code
+    return ""
+
+
+def peer_language(db: Session, conversation) -> str:
+    """Buyer language: detected from their messages first (cached
+    on the conversation), dial-code fallback, English last."""
+    from app.models.whatsapp_qr import (
+        DIRECTION_INCOMING,
+        WhatsappQrMessage,
+    )
+    from app.services.language import detect_from_text, normalize_tag
+
+    code = normalize_tag(getattr(conversation, "language", "") or "")
+    if code:
+        return code
+    rows = (
+        db.query(WhatsappQrMessage)
+        .filter(
+            WhatsappQrMessage.conversation_id == conversation.id,
+            WhatsappQrMessage.direction == DIRECTION_INCOMING,
+        )
+        .order_by(WhatsappQrMessage.id)
+        .limit(5)
+        .all()
+    )
+    for row in rows:
+        code = detect_from_text(row.body_text or "")
+        if code:
+            conversation.language = code
+            db.commit()
+            return code
+    return language_for_phone(conversation.peer_phone) or "en"
+
+
+def chat_context(db: Session, conversation, limit: int = 6):
+    """Recent (speaker, text) pairs for translation coherence."""
+    from app.models.whatsapp_qr import (
+        DIRECTION_INCOMING,
+        WhatsappQrMessage,
+    )
+
+    rows = (
+        db.query(WhatsappQrMessage)
+        .filter(WhatsappQrMessage.conversation_id == conversation.id)
+        .order_by(WhatsappQrMessage.id.desc())
+        .limit(limit)
+        .all()
+    )
+    out = []
+    for row in reversed(rows):
+        body = (row.body_zh or row.body_text or "").strip()
+        if body:
+            speaker = (
+                "Buyer" if row.direction == DIRECTION_INCOMING
+                else "Us"
+            )
+            out.append((speaker, body))
+    return out
+
+
+def ensure_message_translations(db: Session, messages: list,
+                                limit: int = 20) -> set:
+    """Fill body_zh for incoming messages (reading aid).
+
+    Mirrors web-chat: cached / already-Chinese rows never call
+    the AI; failures return ids and the UI shows the original
+    plus a note — reading never blocks on translation.
+    """
+    from app.models.whatsapp_qr import DIRECTION_INCOMING
+    from app.services.language import contains_cjk
+    from app.services.translation import (
+        TranslateError,
+        translate_chat_text,
+    )
+
+    failed = set()
+    done = 0
+    for msg in messages:
+        if msg.direction != DIRECTION_INCOMING:
+            continue
+        if (msg.body_zh or "").strip() or not (msg.body_text or "").strip():
+            continue
+        if contains_cjk(msg.body_text):
+            continue
+        if done >= limit:
+            break
+        done += 1
+        try:
+            msg.body_zh = translate_chat_text(
+                db, msg.body_text, "zh",
+            )
+        except TranslateError:
+            failed.add(msg.id)
+    if done:
+        db.commit()
+    return failed

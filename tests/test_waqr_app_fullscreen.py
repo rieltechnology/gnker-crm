@@ -61,7 +61,9 @@ def test_composer_large_autogrow_min44():
     assert ".waqr-inputbar textarea { min-height:46px; max-height:120px;" in MOBILE
     assert "font-size:16px" in MOBILE  # no iOS focus zoom
     assert ".waqr-sendbtn { width:46px; height:46px; }" in MOBILE
-    assert 'class="waqr-toinput"' in QR
+    # recipient input moved to phone top bar (owner 2026-12-28)
+    assert 'class="waqr-tobar"' in QR
+    assert ".waqr-tobar input { min-height:40px; font-size:16px; }" in MOBILE
     # auto-grow + scroll-to-latest script
     assert 'ta.addEventListener("input", grow)' in QR
     assert "Math.min(ta.scrollHeight, 120)" in QR

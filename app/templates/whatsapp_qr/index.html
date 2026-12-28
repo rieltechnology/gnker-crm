@@ -38,9 +38,37 @@
   .waqr-inputbar { background:#f0f0f0; padding:8px; display:flex; gap:8px; align-items:flex-end; }
   .waqr-inputbar textarea { flex:1; min-width:0; min-height:44px; max-height:120px; overflow-y:auto;
     border-radius:22px; border:1px solid #ddd; padding:10px 14px; resize:none; font:inherit; line-height:1.4; }
-  .waqr-toinput { flex:1; min-width:0; min-height:44px; border-radius:22px; border:1px solid #ddd; padding:10px 14px; font:inherit; }
   .waqr-sendbtn { background:#25d366; color:#fff; border:0; border-radius:50%; width:44px; height:44px; font-size:18px; cursor:pointer; flex:none; }
   .waqr-sendbtn:disabled { background:#b6c4bd; cursor:not-allowed; }
+  /* 收件号码在框顶（绿头下方），底部只留消息输入（老板 2026-12-28）。 */
+  .waqr-phone-form { display:flex; flex-direction:column; flex:1 1 auto; min-height:0; }
+  .waqr-tobar { background:#e7f3ef; padding:7px 10px; display:flex; align-items:center; gap:8px; border-bottom:1px solid #d5e5de; }
+  .waqr-tobar label { font-size:12px; color:#075e54; font-weight:700; flex:none; }
+  .waqr-tobar input { flex:1; min-width:0; min-height:38px; border-radius:10px; border:1px solid #bcd8cd; padding:7px 11px; font:inherit; background:#fff; }
+  .waqr-tobar .peer { font-weight:700; color:#075e54; }
+  .waqr-iconbtn { flex:none; width:44px; height:44px; border-radius:50%; border:0; background:#fff;
+    font-size:21px; line-height:1; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
+  .waqr-iconbtn:hover { background:#e7f3ef; }
+  .waqr-iconbtn:disabled { opacity:.45; cursor:not-allowed; }
+  .waqr-emoji-panel { display:none; flex-wrap:wrap; gap:2px; background:#fff; border-top:1px solid #e2e8f0;
+    padding:8px; max-height:168px; overflow-y:auto; }
+  .waqr-emoji-panel.open { display:flex; }
+  .waqr-emoji-panel button { font-size:22px; line-height:1.35; padding:4px 6px; background:none; border:0; border-radius:8px; cursor:pointer; }
+  .waqr-emoji-panel button:hover { background:#e7f3ef; }
+  .waqr-attachbar { display:none; align-items:center; gap:8px; background:#fff; border-top:1px solid #e2e8f0; padding:6px 10px; font-size:13px; }
+  .waqr-attachbar.show { display:flex; }
+  .waqr-attachbar img { width:40px; height:40px; object-fit:cover; border-radius:8px; }
+  .waqr-attachbar .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .waqr-attachbar button { border:0; background:none; font-size:16px; cursor:pointer; color:#b91c1c; }
+  .waqr-bubble img.waqr-media { display:block; max-width:100%; border-radius:8px; margin-bottom:4px; }
+  .waqr-orig { margin-top:4px; font-size:12px; color:#64748b; }
+  .waqr-orig summary { cursor:pointer; }
+  .waqr-translatebar { display:flex; align-items:center; gap:8px; background:#fff; border-top:1px solid #e2e8f0; padding:5px 10px; font-size:13px; flex-wrap:wrap; }
+  .waqr-translatebar label { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
+  .waqr-preview { display:none; background:#e7f3ef; border-top:1px solid #bcd8cd; padding:8px 10px; font-size:14px; }
+  .waqr-preview.show { display:block; }
+  .waqr-preview .head { font-size:12px; color:#075e54; font-weight:700; margin-bottom:3px; }
+  .waqr-preview .text { white-space:pre-wrap; word-break:break-word; }
   /* APP 端（老板批 2026-12-28）：入口在更多抽屉，顶部胶囊切号，
      当前号整屏原生聊天；桌面并排手机框不变。 */
   .waqr-capsules { display:none; }
@@ -104,7 +132,13 @@
     .waqr-inputbar { flex:none; gap:6px; padding:6px 8px; }
     .waqr-inputbar textarea { min-height:46px; max-height:120px; padding:11px 14px;
       font-size:16px; line-height:1.35; }
-    .waqr-toinput { min-height:46px; padding:11px 14px; font-size:16px; }
+    .waqr-tobar { flex:none; padding:6px 8px; }
+    .waqr-tobar input { min-height:40px; font-size:16px; }
+    .waqr-iconbtn { width:46px; height:46px; }
+    .waqr-emoji-panel { flex:none; max-height:180px; }
+    .waqr-attachbar { flex:none; }
+    .waqr-translatebar { flex:none; }
+    .waqr-preview { flex:none; max-height:22dvh; overflow-y:auto; }
     .waqr-sendbtn { width:46px; height:46px; }
   }
 </style>
@@ -183,6 +217,37 @@
 </details>
 
 {% if accounts %}
+
+<details class="card waqr-outreach" open>
+  <summary class="card-head"><h2>WhatsApp 获客队列（人工确认 · 待确认 {{ outreach_stats.pending }} · 已发 {{ outreach_stats.sent }} · 回复 {{ outreach_stats.replied }} · 回复率 {{ outreach_stats.reply_rate }}%）</h2></summary>
+  <p class="text-muted">候选/线索一键入队 → 话术专业翻译 → 人工确认确切译文才发送。无无差别群发；多号轮换分配（今日发送最少者优先）；每号每日上限 + 发送间隔防封；主号永不参与；opt-out 自动停发；买家回复自动建公司+商机。</p>
+  <form method="post" action="/whatsapp-qr/outreach/enqueue" class="form-grid">
+    <div class="field"><label>买家 WhatsApp 号码（带国家码）</label><input name="peer_phone" required placeholder="4915..."></div>
+    <div class="field"><label>公司名</label><input name="company_name" placeholder="Berlin AV GmbH"></div>
+    <div class="field"><label>联系人</label><input name="peer_name"></div>
+    <div class="field"><label>话术模板</label><select name="template_key">{% for key, tpl in outreach_templates.items() %}<option value="{{ key }}">{{ tpl[0] }}</option>{% endfor %}</select></div>
+    <p><button class="btn btn-primary" type="submit">入队待确认</button></p>
+  </form>
+  {% if outreach_queue %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>公司 / 号码</th><th>话术译文（发送内容）</th><th>状态</th><th>操作</th></tr></thead>
+    <tbody>
+    {% for row in outreach_queue %}
+      <tr>
+        <td>{{ row.company_name or row.peer_name or '—' }}<br><span class="text-muted">+{{ row.peer_phone }} · {{ row.language }}</span></td>
+        <td style="white-space:pre-wrap">{{ row.body_sent }}<details><summary>中文原文</summary>{{ row.body_zh }}</details></td>
+        <td>{{ row.status }}{% if row.error %}<br><span class="form-error">{{ row.error }}</span>{% endif %}</td>
+        <td>{% if row.status == 'pending' %}
+          <form method="post" action="/whatsapp-qr/outreach/{{ row.id }}/approve" style="display:inline"><button class="btn btn-sm btn-primary" type="submit">确认发送</button></form>
+          <form method="post" action="/whatsapp-qr/outreach/{{ row.id }}/reject" style="display:inline"><button class="btn btn-sm" type="submit">拒绝</button></form>
+        {% elif row.opportunity_id %}<a href="/opportunities/{{ row.opportunity_id }}">商机</a>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="empty">暂无获客条目。</p>{% endif %}
+</details>
+
 <section class="card waqr-stage">
   <div class="card-head waqr-stage-head"><h2>小号手机（每号一台并排，当前小号：{{ selected_account.label if selected_account }}）</h2></div>
   <nav class="waqr-capsules" aria-label="小号切换">
@@ -202,6 +267,15 @@
         {% if row.unread %} <span class="nav-badge">{{ row.unread }}</span>{% endif %}
         <div class="sub">{{ acc.phone }} · {{ row.state_label }}{% if not acc.enabled %} · 已停用{% endif %} · 今日 {{ row.sent_today }}/{{ qr.daily_send_limit }}</div>
       </div>
+      {% if is_active and current_user and current_user.is_admin %}
+      <form method="post" action="/whatsapp-qr/send" enctype="multipart/form-data" class="waqr-phone-form">
+        <input type="hidden" name="account_id" value="{{ acc.id }}">
+        <div class="waqr-tobar">
+          <label for="waqr-to-{{ acc.id }}">发给</label>
+          {% if selected %}<span class="peer">{{ selected.peer_name or selected.peer_phone }}</span><span class="text-muted">{{ selected.peer_phone }}</span><input type="hidden" name="to" value="{{ selected.peer_phone }}">
+          {% else %}<input type="tel" id="waqr-to-{{ acc.id }}" name="to" placeholder="收件号码（带国家码）" required>{% endif %}
+        </div>
+      {% endif %}
       <div class="waqr-screen">
         {% if is_active and gw.state == 'qr' and gw.qr_png_data_url %}
         <div style="text-align:center; background:#fff; border-radius:12px; padding:12px">
@@ -214,7 +288,7 @@
           <strong>{{ selected.peer_name or selected.peer_phone }}</strong>
           <span class="text-muted">{{ selected.peer_phone }}</span></p>
           {% for msg in messages %}
-          <div class="waqr-bubble {{ msg.direction }}">{{ msg.body_text }}<span class="meta">{{ msg.created_at.strftime('%m-%d %H:%M') if msg.created_at else '' }}{% if msg.status == 'failed' %} · 发送失败{% endif %}</span></div>
+          <div class="waqr-bubble {{ msg.direction }}">{% if msg.media_path %}<a href="/uploads/{{ msg.media_path }}" target="_blank" rel="noopener"><img class="waqr-media" src="/uploads/{{ msg.media_path }}" alt="图片"></a>{% endif %}{% if msg.body_zh and msg.body_zh != msg.body_text %}{{ msg.body_zh }}<details class="waqr-orig"><summary>原文</summary>{{ msg.body_text }}</details>{% else %}{{ msg.body_text }}{% if msg.id in translate_failed %}<span class="meta">翻译失败，显示原文</span>{% endif %}{% endif %}{% if msg.original_body %}<details class="waqr-orig"><summary>中文原文</summary>{{ msg.original_body }}</details>{% endif %}<span class="meta">{{ msg.created_at.strftime('%m-%d %H:%M') if msg.created_at else '' }}{% if msg.status == 'failed' %} · 发送失败{% endif %}</span></div>
           {% else %}
           <p class="text-muted">这个会话还没有消息。</p>
           {% endfor %}
@@ -231,12 +305,21 @@
         {% endif %}
       </div>
       {% if is_active and current_user and current_user.is_admin %}
-      <form method="post" action="/whatsapp-qr/send" class="waqr-inputbar">
-        <input type="hidden" name="account_id" value="{{ acc.id }}">
-        {% if selected %}<input type="hidden" name="to" value="{{ selected.peer_phone }}">
-        {% else %}<input type="text" name="to" class="waqr-toinput" placeholder="新号码(带国家码)" required>{% endif %}
-        <textarea name="text" rows="1" required placeholder="输入消息（单发，无群发）"></textarea>
-        <button class="waqr-sendbtn" type="submit" {% if not acc.enabled %}disabled{% endif %} title="发送">➤</button>
+        <div class="waqr-emoji-panel" aria-label="表情">{% for e in ['😀','😁','😂','🤣','😊','😍','😘','😎','🤔','😅','😢','😭','😡','👍','👎','🙏','👏','👋','🤝','💪','🎉','🎊','❤️','⭐','🔥','💯','✅','❌','❓','❗','💡','📦','🚚','💰','📅','🕐','👀','🙌','🤗','😉','😌','😴','🥳','😇'] %}<button type="button" data-emoji="{{ e }}">{{ e }}</button>{% endfor %}</div>
+        <div class="waqr-attachbar"><img alt="待发送图片预览"><span class="name"></span><button type="button" class="waqr-attach-clear" title="移除图片">✕</button></div>
+        <div class="waqr-preview"><div class="head"></div><div class="text"></div></div>
+        <div class="waqr-translatebar">
+          <label><input type="checkbox" name="auto_translate" value="1" checked {% if not acc.enabled %}disabled{% endif %}> 翻译发送{% if peer_lang_name %}（中文→{{ peer_lang_name }}）{% endif %}</label>
+          <button type="button" class="btn waqr-preview-btn" {% if not acc.enabled %}disabled{% endif %}>预览译文</button>
+          <input type="hidden" name="preview_text" value="">
+          <input type="hidden" name="preview_source" value="">
+        </div>
+        <div class="waqr-inputbar">
+          <button type="button" class="waqr-iconbtn waqr-emoji-btn" title="表情" {% if not acc.enabled %}disabled{% endif %}>😊</button>
+          <textarea name="text" rows="1" placeholder="输入消息（单发，无群发）"></textarea>
+          <label class="waqr-iconbtn" title="发送图片"><span aria-hidden="true">🖼️</span><input type="file" name="image" accept="image/jpeg,image/png,image/gif,image/webp" hidden {% if not acc.enabled %}disabled{% endif %}></label>
+          <button class="waqr-sendbtn" type="submit" {% if not acc.enabled %}disabled{% endif %} title="发送">➤</button>
+        </div>
       </form>
       {% if not acc.enabled %}<p class="text-muted" style="padding:0 10px 8px">该小号未启用，不能发送。</p>{% endif %}
       {% endif %}
@@ -257,6 +340,89 @@
     };
     ta.addEventListener("input", grow);
     grow();
+  });
+  // 表情面板：插入到光标处；点面板外关闭。
+  document.querySelectorAll(".waqr-phone-form").forEach(function (form) {
+    var ta = form.querySelector(".waqr-inputbar textarea");
+    var panel = form.querySelector(".waqr-emoji-panel");
+    var btn = form.querySelector(".waqr-emoji-btn");
+    if (ta && panel && btn) {
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        panel.classList.toggle("open");
+      });
+      panel.addEventListener("click", function (e) {
+        var b = e.target.closest("button[data-emoji]");
+        if (!b) return;
+        var emoji = b.getAttribute("data-emoji");
+        var start = ta.selectionStart || ta.value.length;
+        var end = ta.selectionEnd || ta.value.length;
+        ta.value = ta.value.slice(0, start) + emoji + ta.value.slice(end);
+        var pos = start + emoji.length;
+        ta.focus();
+        ta.setSelectionRange(pos, pos);
+        ta.dispatchEvent(new Event("input"));
+      });
+      document.addEventListener("click", function (e) {
+        if (e.target === btn || panel.contains(e.target)) return;
+        panel.classList.remove("open");
+      });
+    }
+    // 图片选择预览 + 移除；纯图片可发（文字变说明，可空）。
+    var file = form.querySelector('input[type="file"][name="image"]');
+    var bar = form.querySelector(".waqr-attachbar");
+    if (file && bar) {
+      var img = bar.querySelector("img");
+      var name = bar.querySelector(".name");
+      file.addEventListener("change", function () {
+        var f = file.files && file.files[0];
+        if (!f) { bar.classList.remove("show"); return; }
+        name.textContent = f.name;
+        img.src = URL.createObjectURL(f);
+        bar.classList.add("show");
+      });
+      bar.querySelector(".waqr-attach-clear").addEventListener("click", function () {
+        file.value = "";
+        bar.classList.remove("show");
+      });
+    }
+  });
+  // 翻译预览：发送前看译文，预览过的原文不变则按预览发送。
+  document.querySelectorAll(".waqr-phone-form").forEach(function (form) {
+    var btn = form.querySelector(".waqr-preview-btn");
+    var box = form.querySelector(".waqr-preview");
+    var ta = form.querySelector(".waqr-inputbar textarea");
+    if (!btn || !box || !ta) return;
+    ta.addEventListener("input", function () {
+      form.querySelector('[name="preview_text"]').value = "";
+      form.querySelector('[name="preview_source"]').value = "";
+      box.classList.remove("show");
+    });
+    btn.addEventListener("click", function () {
+      var to = form.querySelector('[name="to"]');
+      var fd = new FormData();
+      fd.append("account_id", form.querySelector('[name="account_id"]').value);
+      fd.append("to", to ? to.value : "");
+      fd.append("text", ta.value);
+      btn.disabled = true;
+      btn.textContent = "翻译中…";
+      fetch("/whatsapp-qr/translate-preview", { method: "POST", body: fd })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d.ok) { alert(d.error || "翻译失败"); return; }
+          box.querySelector(".head").textContent =
+            "译文预览（" + d.target_name + "，发送内容以此为准）";
+          box.querySelector(".text").textContent = d.translated;
+          box.classList.add("show");
+          form.querySelector('[name="preview_text"]').value = d.translated;
+          form.querySelector('[name="preview_source"]').value = ta.value.trim();
+        })
+        .catch(function () { alert("翻译失败，请重试。"); })
+        .finally(function () {
+          btn.disabled = false;
+          btn.textContent = "预览译文";
+        });
+    });
   });
   // 打开会话时气泡区滚到最新一条（原生聊天习惯）。
   var waqrScreen = document.querySelector(".waqr-phone.active .waqr-screen");

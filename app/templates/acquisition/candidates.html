@@ -233,6 +233,13 @@
       <form method="post" action="/acquisition/candidates/{{ c.id }}/reject">
         <button class="btn btn-sm" type="submit">丢弃</button>
       </form>
+      <form method="post" action="/whatsapp-qr/outreach/enqueue" title="填买家 WhatsApp 号码后入小号获客队列，人工确认才发送">
+        <input type="hidden" name="candidate_id" value="{{ c.id }}">
+        <input type="hidden" name="company_name" value="{{ c.company_name }}">
+        <input type="tel" name="peer_phone" placeholder="WhatsApp号码(带国家码)" required style="width:170px">
+        <select name="template_key"><option value="presenter_intro">演示器话术</option><option value="aio_intro">一体机话术</option></select>
+        <button class="btn btn-sm" type="submit">WhatsApp获客入队</button>
+      </form>
       <form method="post" action="/acquisition/candidates/{{ c.id }}/rescreen">
         <input type="hidden" name="engine" value="agnes">
         <button class="btn btn-sm" type="submit" title="用 Agnes 重新调研这家">Agnes 重跑</button>

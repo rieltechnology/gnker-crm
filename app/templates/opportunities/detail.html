@@ -17,6 +17,7 @@
   <dl class="kv" style="margin-top:16px">
     <dt>公司</dt><dd>{% if company %}<a href="/companies/{{ company.id }}">{{ company.name }}</a>{% else %}—{% endif %}</dd>
     <dt>联系人</dt><dd>{{ person.name if person else "—" }}</dd>
+    {% if person and person.phone %}<dt>WhatsApp获客</dt><dd><a class="btn btn-sm btn-primary" href="/whatsapp-qr/jump?opportunity_id={{ opportunity.id }}">小号WhatsApp联系</a> <span class="text-muted">{{ person.phone }}</span></dd>{% endif %}
     <dt>金额</dt><dd>{% if opportunity.amount is not none %}{{ opportunity.currency }} {{ "%.2f"|format(opportunity.amount) }}{% else %}—{% endif %}</dd>
     <dt>成交概率</dt><dd>{{ opportunity.probability }}%（系统预测 {{ funnel_opp.predicted }}%）</dd>
     {% if opportunity.stage.value == "询盘" and funnel_opp.sla_hours is not none %}<dt>询盘等待</dt><dd>{{ funnel_opp.sla_hours }} 小时{% if funnel_opp.sla_hours >= 24 %} <span class="badge badge-warn">SLA 已升级</span>{% elif funnel_opp.sla_hours >= 4 %} <span class="badge badge-warn">SLA 超时</span>{% endif %}</dd>{% endif %}

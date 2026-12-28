@@ -121,6 +121,44 @@
       panel.classList.remove("open");
     });
   }
+
+  // Image pick preview + translation preview (official channel).
+  var imgInput = document.getElementById("wa-image-input");
+  var imgPrev = document.getElementById("wa-image-preview");
+  if (imgInput && imgPrev) {
+    imgInput.addEventListener("change", function () {
+      var f = imgInput.files && imgInput.files[0];
+      if (!f) { imgPrev.style.display = "none"; return; }
+      imgPrev.style.display = "block";
+      imgPrev.textContent = "已选图片：" + f.name + "（文字将作为图片说明）";
+    });
+  }
+  var tpBtn = document.getElementById("wa-translate-preview-btn");
+  var tpBox = document.getElementById("wa-translate-preview");
+  var tpText = document.getElementById("wa-preview-text");
+  var tpSource = document.getElementById("wa-preview-source");
+  if (tpBtn && tpBox && body) {
+    tpBtn.addEventListener("click", function () {
+      var text = body.value.trim();
+      if (!text) { tpBox.style.display = "block"; tpBox.textContent = "先输入中文消息再预览译文。"; return; }
+      tpBox.style.display = "block"; tpBox.textContent = "翻译中…";
+      var fd = new FormData(); fd.append("text", text);
+      fetch(window.location.pathname + "/translate-preview", {method: "POST", body: fd})
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d.ok) { tpBox.textContent = d.error || "翻译失败"; return; }
+          tpBox.textContent = "译文（" + d.target_name + "）：" + d.translated;
+          if (tpText) tpText.value = d.translated;
+          if (tpSource) tpSource.value = text;
+        })
+        .catch(function () { tpBox.textContent = "翻译失败，请重试。"; });
+    });
+    body.addEventListener("input", function () {
+      if (tpSource && tpSource.value && tpSource.value !== body.value.trim()) {
+        tpSource.value = ""; if (tpText) tpText.value = "";
+      }
+    });
+  }
 })();
 </script>
 {% endif %}

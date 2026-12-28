@@ -89,6 +89,7 @@
         <td>
           {{ p.phone or "—" }}
           {% if p.phone and whatsapp_url(p.phone) %}
+          <a class="btn btn-sm btn-primary" href="/whatsapp-qr/jump?phone={{ p.phone | urlencode }}&peer_name={{ p.name | urlencode }}&company_name={{ company_map.get(p.company_id, '') | urlencode }}">小号WhatsApp</a>
           <a class="btn btn-sm" href="{{ whatsapp_url(p.phone) }}" target="_blank" rel="noopener" {% if whatsapp_needs_country_code(p.phone) %}title="WhatsApp：号码没有国家码，请确认号码含国家码"{% endif %}>WhatsApp</a>
           {% endif %}
         </td>

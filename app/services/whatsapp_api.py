@@ -305,3 +305,49 @@ def download_media_bytes(media_id: str, token: str) -> tuple[bytes, str]:
             return b"".join(chunks), mime
     except httpx.HTTPError as e:
         raise WhatsAppApiError(f"下载媒体失败：网络错误（{e.__class__.__name__}）") from e
+
+
+def upload_media(phone_number_id: str, token: str, data: bytes,
+                 mime: str, filename: str = "image.jpg") -> str:
+    """Upload media to Meta, returns media id. Image messages on
+    Cloud API accept JPEG/PNG (<=5MB per Meta; caller enforces)."""
+    if not data:
+        raise WhatsAppApiError("图片内容为空")
+    if len(data) > MAX_MEDIA_BYTES:
+        raise WhatsAppApiError("图片超过 10MB 上限")
+    try:
+        resp = httpx.post(
+            f"{_base()}/{phone_number_id}/media",
+            headers={"Authorization": f"Bearer {token}"},
+            data={"messaging_product": "whatsapp", "type": mime},
+            files={"file": (filename, data, mime)},
+            timeout=60,
+        )
+    except httpx.HTTPError as e:
+        raise WhatsAppApiError(
+            f"上传图片失败：网络错误（{e.__class__.__name__}）") from e
+    out = _raise_for_status(resp, token, "上传图片")
+    media_id = out.get("id")
+    if not media_id:
+        raise WhatsAppApiError("上传图片失败：Meta 没有返回媒体 ID")
+    return str(media_id)
+
+
+def send_image(phone_number_id: str, token: str, to_wa_id: str,
+               media_id: str, caption: str = "") -> str:
+    """Send an image message by uploaded media id (24h window)."""
+    image = {"id": media_id}
+    caption = (caption or "").strip()
+    if caption:
+        image["caption"] = caption[:1024]
+    data = _post(
+        f"{phone_number_id}/messages", token,
+        {"messaging_product": "whatsapp",
+         "recipient_type": "individual", "to": to_wa_id,
+         "type": "image", "image": image},
+        action="发送 WhatsApp 图片",
+    )
+    messages = data.get("messages") or []
+    if not messages or not messages[0].get("id"):
+        raise WhatsAppApiError("发送 WhatsApp 图片失败：Meta 没有返回消息 ID")
+    return str(messages[0]["id"])

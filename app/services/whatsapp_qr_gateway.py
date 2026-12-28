@@ -36,11 +36,12 @@ def is_configured() -> bool:
     return bool(gateway_url() and gateway_secret())
 
 
-def _call(method: str, path: str, payload: dict | None = None):
+def _call(method: str, path: str, payload: dict | None = None,
+          timeout: float = _TIMEOUT):
     if not is_configured():
         return False, "网关未部署（未配置 WHATSAPP_QR_GATEWAY_URL / SECRET）"
     try:
-        with httpx.Client(trust_env=False, timeout=_TIMEOUT) as client:
+        with httpx.Client(trust_env=False, timeout=timeout) as client:
             resp = client.request(
                 method,
                 gateway_url() + path,
@@ -115,4 +116,16 @@ def send_text(to: str, text: str, account_id=None):
     return _call(
         "POST", "/send",
         {"to": to, "text": text, "account_id": account_id},
+    )
+
+
+def send_image(to: str, image_base64: str, mime: str, caption: str = "",
+               account_id=None):
+    """Single image (base64) from one account, optional caption.
+    Baileys native image message; no broadcast exists."""
+    return _call(
+        "POST", "/send-image",
+        {"to": to, "image_base64": image_base64, "mime": mime,
+         "caption": caption, "account_id": account_id},
+        timeout=30.0,
     )

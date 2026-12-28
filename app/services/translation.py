@@ -134,3 +134,63 @@ def translate_subject_body(
     if not out_body and not out_subject:
         raise TranslateError("翻译失败：AI 没有返回译文，请稍后重试。")
     return out_subject or subject, out_body or body
+
+
+def translate_chat_text(
+    db: Session, text: str, target_code: str,
+    context: list[tuple[str, str]] | None = None,
+) -> str:
+    """Translate one WhatsApp/chat message to professional standard.
+
+    Same senior-translator prompt + editable glossary as mail
+    (professional_prompt), plus chat register rules and recent
+    conversation context so pronouns, ellipsis and follow-ups stay
+    coherent. Context lines are (speaker, text) and are reference
+    ONLY — never translated or echoed. Numbers, model names,
+    quantities and terms already stated stay exact; nothing is
+    added (no prices, discounts, certifications or commitments
+    that are not in the original).
+    """
+    from app.services import ai_chain
+
+    text = (text or "").strip()
+    if not text:
+        return ""
+    target = english_name(target_code)
+    system = professional_prompt(db, target_code) + f"""
+
+Chat register (WhatsApp B2B conversation, not a formal letter):
+- Concise and natural for chat, still professional and courteous; match the other party's formality level without becoming casual or slangy.
+- Use the conversation context below ONLY to resolve references, ellipsis and terminology consistently. Translate ONLY the final message; never repeat or summarize the context.
+- Keep emoji, line breaks and punctuation intent as in the original.
+- Output ONLY the {target} translation of the final message, nothing else."""
+    messages = [{"role": "system", "content": system}]
+    if context:
+        lines = "\n".join(
+            f"{speaker}: {body}" for speaker, body in context[-6:]
+            if (body or "").strip()
+        )
+        if lines:
+            messages.append({
+                "role": "user",
+                "content": (
+                    "Conversation context (reference only, do not "
+                    "translate):\n" + lines[:4000]
+                ),
+            })
+    messages.append({
+        "role": "user",
+        "content": text[:MAX_TRANSLATE_CHARS],
+    })
+    try:
+        out = ai_chain.complete(
+            messages, max_tokens=1500, temperature=0.2, db=db,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise TranslateError(
+            "翻译失败：AI 服务暂时不可用，请稍后重试。原文不受影响。"
+        ) from exc
+    out = (out or "").strip()
+    if not out:
+        raise TranslateError("翻译失败：AI 没有返回译文，请稍后重试。")
+    return out

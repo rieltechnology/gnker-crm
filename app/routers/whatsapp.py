@@ -12,10 +12,12 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
 import shutil
+from pathlib import Path
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -197,6 +199,7 @@ def _detail_context(
     )
     # Latest 100, shown oldest -> newest.
     messages.reverse()
+    translate_failed = _ensure_translations(db, messages)
     person = None
     company = None
     for msg in reversed(messages):
@@ -259,6 +262,8 @@ def _detail_context(
         conversation_status_labels=CONVERSATION_STATUS_LABELS,
         users=users,
         messages=messages,
+        translate_failed=translate_failed,
+        buyer_language=_buyer_language(db, account.id, wa_id),
         person=person,
         company=company,
         profile_opportunities=profile_opportunities,
@@ -332,6 +337,105 @@ def _broadcast_settings_ctx(db: Session) -> dict:
         ),
         "rate_card_date": RATE_CARD_DATE,
     }
+
+
+# --- Official-channel composer upgrade (owner 2026-12-28) ----------
+# Same as the QR phone frames: emoji panel (already in template),
+# image sending via Meta Cloud API media, and two-way professional
+# AI translation (buyer -> Chinese reading aid; Chinese typed ->
+# buyer language with preview). 24h window / templates / broadcast
+# cap / automation defaults are untouched.
+
+_OFFICIAL_IMAGE_TYPES = (
+    (b"\xff\xd8\xff", "image/jpeg", ".jpg"),
+    (b"\x89PNG\r\n\x1a\n", "image/png", ".png"),
+)
+# Meta Cloud API image messages accept JPEG/PNG, max 5MB.
+_OFFICIAL_IMAGE_MAX = 5 * 1024 * 1024
+
+
+def _sniff_official_image(data: bytes):
+    for magic, mime, ext in _OFFICIAL_IMAGE_TYPES:
+        if data.startswith(magic):
+            return mime, ext
+    return None
+
+
+def _buyer_language(db: Session, account_id: int, wa_id: str) -> str:
+    """Buyer language: detected from their messages, dial-code
+    fallback (shared table with QR channel), English last."""
+    from app.services.language import detect_from_text
+    from app.services.whatsapp_qr import language_for_phone
+
+    rows = (
+        db.query(WhatsappMessage)
+        .filter(
+            WhatsappMessage.account_id == account_id,
+            WhatsappMessage.wa_id == wa_id,
+            WhatsappMessage.direction == MessageDirection.INCOMING,
+        )
+        .order_by(WhatsappMessage.id)
+        .limit(5)
+        .all()
+    )
+    for row in rows:
+        code = detect_from_text(row.body_text or "")
+        if code:
+            return code
+    return language_for_phone(wa_id) or "en"
+
+
+def _chat_context(db: Session, account_id: int, wa_id: str, limit=6):
+    rows = (
+        db.query(WhatsappMessage)
+        .filter(
+            WhatsappMessage.account_id == account_id,
+            WhatsappMessage.wa_id == wa_id,
+        )
+        .order_by(WhatsappMessage.id.desc())
+        .limit(limit)
+        .all()
+    )
+    out = []
+    for row in reversed(rows):
+        body = (row.body_zh or row.body_text or "").strip()
+        if body:
+            speaker = (
+                "Buyer"
+                if row.direction == MessageDirection.INCOMING
+                else "Us"
+            )
+            out.append((speaker, body))
+    return out
+
+
+def _ensure_translations(db: Session, messages: list, limit=20) -> set:
+    """Cache Chinese translations for incoming messages; failures
+    return ids, UI shows original + note, reading never blocks."""
+    from app.services.language import contains_cjk
+    from app.services.translation import (
+        TranslateError,
+        translate_chat_text,
+    )
+
+    failed, done = set(), 0
+    for msg in messages:
+        if msg.direction != MessageDirection.INCOMING:
+            continue
+        if (msg.body_zh or "").strip() or not (msg.body_text or "").strip():
+            continue
+        if contains_cjk(msg.body_text) or msg.msg_type == "system":
+            continue
+        if done >= limit:
+            break
+        done += 1
+        try:
+            msg.body_zh = translate_chat_text(db, msg.body_text, "zh")
+        except TranslateError:
+            failed.add(msg.id)
+    if done:
+        db.commit()
+    return failed
 
 
 @router.get("/whatsapp/stats")
@@ -1112,7 +1216,7 @@ def chat_detail_page(
 
 
 @router.post("/whatsapp/{account_id}/{wa_id}/send")
-def send_message(
+async def send_message(
     request: Request,
     account_id: int,
     wa_id: str,
@@ -1125,6 +1229,10 @@ def send_message(
     param3: str = Form(""),
     param4: str = Form(""),
     marketing_consent: str = Form(""),
+    auto_translate: str = Form(""),
+    preview_text: str = Form(""),
+    preview_source: str = Form(""),
+    image: UploadFile | None = File(None),
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -1216,57 +1324,152 @@ def send_message(
         touch_conversation_outbound(db, account.id, wa_id)
         return RedirectResponse(url=url, status_code=303)
 
-    # Free-form text: only inside the 24h customer-service window.
+    # Free-form text/image: only inside the 24h window.
     open_, _until = window_status(db, account.id, wa_id)
     if not open_:
-        return _error("24 小时窗口已关闭，不能发自由文本，请用已批准的模板消息。")
+        return _error("24 小时窗口已关闭，不能发自由文本/图片，请用已批准的模板消息。")
     text = (body or "").strip()
-    if not text:
+    image_data = b""
+    image_mime = image_ext = ""
+    if image is not None and image.filename:
+        image_data = await image.read()
+        if len(image_data) > _OFFICIAL_IMAGE_MAX:
+            return _error("图片超过 5MB（Meta 图片消息上限），请压缩后再发。")
+        sniffed = _sniff_official_image(image_data)
+        if sniffed is None:
+            return _error("官方通道图片只支持 JPG / PNG（Meta 限制）。")
+        image_mime, image_ext = sniffed
+    if not text and not image_data:
         return _error("消息内容不能为空。")
+    # Chinese typed -> buyer language (preview reviewed = sent as-is;
+    # translation failure = not sent, never machine-send blind).
+    sent_text, original_body = text, ""
+    if auto_translate == "1" and text:
+        from app.services.language import contains_cjk
+
+        if contains_cjk(text):
+            target = _buyer_language(db, account.id, wa_id)
+            if target != "zh":
+                if preview_text.strip() and preview_source.strip() == text:
+                    sent_text = preview_text.strip()
+                else:
+                    from app.services.translation import (
+                        TranslateError,
+                        translate_chat_text,
+                    )
+
+                    try:
+                        sent_text = translate_chat_text(
+                            db, text, target,
+                            context=_chat_context(db, account.id, wa_id),
+                        )
+                    except TranslateError:
+                        return _error(
+                            "自动翻译失败，消息未发送。请重试，或关掉"
+                            "「翻译发送」改用外语直发。"
+                        )
+                original_body = text
+    media_path = ""
     try:
-        wamid = whatsapp_api.send_text(account.phone_number_id, token, wa_id, text)
+        if image_data:
+            media_id = whatsapp_api.upload_media(
+                account.phone_number_id, token, image_data,
+                image_mime, f"image{image_ext}",
+            )
+            wamid = whatsapp_api.send_image(
+                account.phone_number_id, token, wa_id,
+                media_id, sent_text,
+            )
+        else:
+            media_id = ""
+            wamid = whatsapp_api.send_text(
+                account.phone_number_id, token, wa_id, sent_text
+            )
     except whatsapp_api.WhatsAppApiError as e:
-        # A network timeout is ambiguous (Meta may have accepted the
-        # message): keep it as queued so the user can check, instead
-        # of claiming it failed.
         status = "queued" if "网络错误" in str(e) else "failed"
         row = WhatsappMessage(
-            account_id=account.id,
-            provider_id=None,
-            direction=MessageDirection.OUTGOING,
-            wa_id=wa_id,
-            body_text=text,
-            msg_type="text",
-            category="service",
-            status=status,
-            status_error=str(e)[:500],
-            received_at=None,
+            account_id=account.id, provider_id=None,
+            direction=MessageDirection.OUTGOING, wa_id=wa_id,
+            body_text=sent_text, original_body=original_body,
+            msg_type="image" if image_data else "text",
+            category="service", status=status,
+            status_error=str(e)[:500], received_at=None,
         )
-        company_id, person_id = _match_for(db, wa_id)
-        row.company_id, row.person_id = company_id, person_id
+        row.company_id, row.person_id = _match_for(db, wa_id)
         db.add(row)
         db.commit()
         return _error(str(e))
+    if image_data:
+        rel = (
+            f"whatsapp/{account.id}/{wa_id}/"
+            f"{secrets.token_hex(8)}{image_ext}"
+        )
+        dest = Path(settings.uploads_dir) / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(image_data)
+        media_path = rel
     row = WhatsappMessage(
-        account_id=account.id,
-        provider_id=wamid,
-        direction=MessageDirection.OUTGOING,
-        wa_id=wa_id,
-        body_text=text,
-        msg_type="text",
-        category="service",
-        status="sent",
-        received_at=None,
+        account_id=account.id, provider_id=wamid,
+        direction=MessageDirection.OUTGOING, wa_id=wa_id,
+        body_text=sent_text, original_body=original_body,
+        msg_type="image" if image_data else "text",
+        media_id=media_id if image_data else "",
+        media_mime=image_mime, media_path=media_path,
+        category="service", status="sent", received_at=None,
     )
-    company_id, person_id = _match_for(db, wa_id)
-    row.company_id, row.person_id = company_id, person_id
+    row.company_id, row.person_id = _match_for(db, wa_id)
     db.add(row)
     db.commit()
-    # Successful reply: pending -> following on the management row.
     touch_conversation_outbound(db, account.id, wa_id)
     whatsapp_automation.pause_ai_for_human(db, account.id, wa_id)
     return RedirectResponse(url=url, status_code=303)
 
+
+@router.post("/whatsapp/{account_id}/{wa_id}/translate-preview")
+def translate_preview(
+    account_id: int,
+    wa_id: str,
+    text: str = Form(""),
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Preview buyer-language translation before sending."""
+    from app.services.language import contains_cjk, language_name
+    from app.services.translation import (
+        TranslateError,
+        translate_chat_text,
+    )
+
+    account = db.get(WhatsappAccount, account_id)
+    if account is None or not conversation_visible_to(
+        db, account.id, wa_id, user
+    ):
+        return JSONResponse(
+            {"ok": False, "error": "会话不存在或无权查看"}, status_code=404
+        )
+    body = (text or "").strip()
+    if not body:
+        return JSONResponse(
+            {"ok": False, "error": "先输入中文消息再预览译文。"},
+            status_code=400,
+        )
+    target = _buyer_language(db, account.id, wa_id)
+    if target == "zh" or not contains_cjk(body):
+        return {"ok": True, "target": target,
+                "target_name": language_name(target),
+                "translated": body, "unchanged": True}
+    try:
+        translated = translate_chat_text(
+            db, body, target,
+            context=_chat_context(db, account.id, wa_id),
+        )
+    except TranslateError as exc:
+        return JSONResponse(
+            {"ok": False, "error": str(exc)}, status_code=502
+        )
+    return {"ok": True, "target": target,
+            "target_name": language_name(target),
+            "translated": translated, "unchanged": False}
 
 @router.post("/whatsapp/{account_id}/{wa_id}/handoff")
 def handoff_to_phone(

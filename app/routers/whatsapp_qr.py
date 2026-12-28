@@ -18,14 +18,18 @@ authenticated by the shared secret header; events carry
 account_id and land only in that account's conversations.
 """
 
+import base64
 import hmac
+import secrets
 from datetime import datetime
+from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.models.whatsapp_qr import (
     DIRECTION_INCOMING,
@@ -36,10 +40,12 @@ from app.models.whatsapp_qr import (
     WhatsappQrAccount,
     WhatsappQrConversation,
     WhatsappQrMessage,
+    WhatsappQrOutreach,
 )
 from app.rendering import templates
 from app.routers.common import page_ctx
 from app.services import whatsapp_qr
+from app.services import whatsapp_qr_outreach as outreach
 from app.services import whatsapp_qr_gateway as gateway
 from app.services.auth import get_admin_user, get_current_user
 
@@ -217,6 +223,18 @@ def whatsapp_qr_page(
         if selected.unread:
             selected.unread = 0
             db.commit()
+        # Buyer messages auto-translate to Chinese (cached,
+        # fail-soft: original + note, never blocks reading).
+        translate_failed = whatsapp_qr.ensure_message_translations(
+            db, messages
+        )
+    if selected is None:
+        translate_failed = set()
+    peer_lang = (
+        whatsapp_qr.peer_language(db, selected) if selected else ""
+    )
+    from app.services.language import language_name
+
     account_rows = []
     for account in accounts:
         status = statuses["sessions"].get(str(account.id))
@@ -268,6 +286,17 @@ def whatsapp_qr_page(
             selected=selected,
             messages=messages,
             sent_today=sent_today,
+            translate_failed=translate_failed,
+            peer_lang=peer_lang,
+            peer_lang_name=language_name(peer_lang) if peer_lang else "",
+            outreach_queue=(
+                db.query(WhatsappQrOutreach)
+                .order_by(WhatsappQrOutreach.id.desc())
+                .limit(50)
+                .all()
+            ),
+            outreach_templates=outreach.TEMPLATES,
+            outreach_stats=outreach.stats(db),
             ok=ok,
             error=error,
         ),
@@ -465,15 +494,43 @@ def whatsapp_qr_logout(
     return whatsapp_qr_account_logout(account.id, db=db, user=user)
 
 
+# Outgoing image: magic-byte sniffed (never trust the filename),
+# <=10MB, stored under uploads/whatsapp-qr/<account_id>/ and sent
+# through the gateway as a native Baileys image message.
+_IMAGE_TYPES = (
+    (b"\xff\xd8\xff", "image/jpeg", ".jpg"),
+    (b"\x89PNG\r\n\x1a\n", "image/png", ".png"),
+    (b"GIF87a", "image/gif", ".gif"),
+    (b"GIF89a", "image/gif", ".gif"),
+)
+_MAX_IMAGE_BYTES = 10 * 1024 * 1024
+
+
+def _sniff_image(data: bytes):
+    """(mime, ext) from magic bytes, or None. WebP is RIFF....WEBP."""
+    for magic, mime, ext in _IMAGE_TYPES:
+        if data.startswith(magic):
+            return mime, ext
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp", ".webp"
+    return None
+
+
 @router.post("/whatsapp-qr/send")
-def whatsapp_qr_send(
+async def whatsapp_qr_send(
     to: str = Form(""),
     text: str = Form(""),
     account_id: int = Form(0),
+    auto_translate: str = Form(""),
+    preview_text: str = Form(""),
+    preview_source: str = Form(""),
+    image: UploadFile | None = File(None),
     db: Session = Depends(get_db),
     user=Depends(get_admin_user),
 ):
-    """Single manual reply from one account — no broadcast."""
+    """Single manual reply (text and/or one image) from one
+    account — no broadcast. The typed text becomes the image
+    caption when an image is attached."""
     account = _resolve_account(db, account_id, enabled_only=True)
     if account is None or not account.enabled:
         return _redirect(error="扫码通道未启用，不能发送。")
@@ -481,7 +538,23 @@ def whatsapp_qr_send(
     if error:
         return _redirect(error=error, account=account.id)
     body = (text or "").strip()
-    if not body:
+    image_data = b""
+    image_mime = image_ext = ""
+    if image is not None and image.filename:
+        image_data = await image.read()
+        if len(image_data) > _MAX_IMAGE_BYTES:
+            return _redirect(
+                error="图片超过 10MB，请压缩后再发。",
+                account=account.id,
+            )
+        sniffed = _sniff_image(image_data)
+        if sniffed is None:
+            return _redirect(
+                error="只支持 JPG / PNG / GIF / WebP 图片。",
+                account=account.id,
+            )
+        image_mime, image_ext = sniffed
+    if not body and not image_data:
         return _redirect(error="消息不能为空。", account=account.id)
     sent_today = whatsapp_qr.count_sent_today(db, account.id)
     if sent_today >= whatsapp_qr.DAILY_SEND_LIMIT:
@@ -495,12 +568,66 @@ def whatsapp_qr_send(
             account=account.id,
         )
     conv = _get_or_create_conversation(db, account, peer)
-    ok, data = gateway.send_text(peer, body, account.id)
+    # Chinese typed by the operator -> buyer's language. A
+    # preview the operator already reviewed (same source text)
+    # is sent as-is; otherwise translate now. Failure = not sent.
+    sent_body = body
+    original_body = ""
+    if auto_translate == "1" and body:
+        from app.services.language import contains_cjk
+
+        if contains_cjk(body):
+            target = whatsapp_qr.peer_language(db, conv)
+            if target != "zh":
+                if preview_text.strip() and \
+                        preview_source.strip() == body:
+                    sent_body = preview_text.strip()
+                else:
+                    from app.services.translation import (
+                        TranslateError,
+                        translate_chat_text,
+                    )
+
+                    try:
+                        sent_body = translate_chat_text(
+                            db, body, target,
+                            context=whatsapp_qr.chat_context(db, conv),
+                        )
+                    except TranslateError:
+                        return _redirect(
+                            error=(
+                                "自动翻译失败，消息未发送。请重试，"
+                                "或关掉「翻译发送」改用外语直发。"
+                            ),
+                            conv=conv.id, account=account.id,
+                        )
+                original_body = body
+    media_path = ""
+    if image_data:
+        rel = (
+            f"whatsapp-qr/{account.id}/"
+            f"{secrets.token_hex(8)}{image_ext}"
+        )
+        dest = Path(settings.uploads_dir) / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(image_data)
+        media_path = rel
+        ok, data = gateway.send_image(
+            peer,
+            base64.b64encode(image_data).decode("ascii"),
+            image_mime,
+            sent_body,
+            account.id,
+        )
+    else:
+        ok, data = gateway.send_text(peer, sent_body, account.id)
     db.add(
         WhatsappQrMessage(
             conversation_id=conv.id,
             direction=DIRECTION_OUTGOING,
-            body_text=body,
+            body_text=sent_body,
+            original_body=original_body,
+            media_path=media_path,
             provider_id=(data.get("provider_id") if ok else None),
             status=STATUS_SENT if ok else STATUS_FAILED,
         )
@@ -513,6 +640,176 @@ def whatsapp_qr_send(
         )
     return _redirect(ok="已发送。", conv=conv.id, account=account.id)
 
+
+@router.post("/whatsapp-qr/translate-preview")
+def whatsapp_qr_translate_preview(
+    to: str = Form(""),
+    text: str = Form(""),
+    account_id: int = Form(0),
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    """Preview the buyer-language translation before sending.
+    Human reviews the exact text that will go out."""
+    from app.services.language import contains_cjk, language_name
+    from app.services.translation import (
+        TranslateError,
+        translate_chat_text,
+    )
+
+    account = _resolve_account(db, account_id, enabled_only=True)
+    if account is None:
+        return JSONResponse(
+            {"ok": False, "error": "扫码通道未启用。"}, status_code=400
+        )
+    peer, error = whatsapp_qr.validate_trial_phone(to)
+    if error:
+        return JSONResponse(
+            {"ok": False, "error": error}, status_code=400
+        )
+    body = (text or "").strip()
+    if not body:
+        return JSONResponse(
+            {"ok": False, "error": "先输入中文消息再预览译文。"},
+            status_code=400,
+        )
+    conv = _get_or_create_conversation(db, account, peer)
+    db.commit()
+    target = whatsapp_qr.peer_language(db, conv)
+    if target == "zh" or not contains_cjk(body):
+        return {
+            "ok": True, "target": target,
+            "target_name": language_name(target),
+            "translated": body, "unchanged": True,
+        }
+    try:
+        translated = translate_chat_text(
+            db, body, target,
+            context=whatsapp_qr.chat_context(db, conv),
+        )
+    except TranslateError as exc:
+        return JSONResponse(
+            {"ok": False, "error": str(exc)}, status_code=502
+        )
+    return {
+        "ok": True, "target": target,
+        "target_name": language_name(target),
+        "translated": translated, "unchanged": False,
+    }
+
+
+
+@router.post("/whatsapp-qr/outreach/enqueue")
+def whatsapp_qr_outreach_enqueue(
+    peer_phone: str = Form(""),
+    company_name: str = Form(""),
+    peer_name: str = Form(""),
+    template_key: str = Form("presenter_intro"),
+    candidate_id: int = Form(0),
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    """Candidate/lead -> outreach queue (one named company, one
+    phone, one template; translated text reviewed before send)."""
+    cand_company = company_name
+    if candidate_id and not cand_company:
+        from app.models.acquisition import AcquisitionCandidate
+
+        cand = db.get(AcquisitionCandidate, candidate_id)
+        if cand is not None:
+            cand_company = cand.company_name
+    row, error = outreach.enqueue(
+        db, peer_phone=peer_phone, company_name=cand_company,
+        peer_name=peer_name, template_key=template_key,
+        candidate_id=candidate_id or None,
+    )
+    if error:
+        return _redirect(error=error)
+    return _redirect(
+        ok=f"已入获客队列（小号轮换分配），请人工确认译文后发送。",
+        account=row.account_id,
+    )
+
+
+@router.post("/whatsapp-qr/outreach/{outreach_id}/approve")
+def whatsapp_qr_outreach_approve(
+    outreach_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    row = db.get(WhatsappQrOutreach, outreach_id)
+    if row is None:
+        return _redirect(error="获客条目不存在。")
+    ok, message = outreach.approve_and_send(db, row, gateway)
+    return _redirect(
+        ok=message if ok else "", error="" if ok else message,
+        account=row.account_id,
+    )
+
+
+@router.post("/whatsapp-qr/outreach/{outreach_id}/reject")
+def whatsapp_qr_outreach_reject(
+    outreach_id: int,
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    row = db.get(WhatsappQrOutreach, outreach_id)
+    if row is not None and row.status == "pending":
+        row.status = "rejected"
+        db.commit()
+    return _redirect(ok="已拒绝该获客条目。")
+
+
+@router.get("/whatsapp-qr/jump")
+def whatsapp_qr_jump(
+    phone: str = "",
+    company_name: str = "",
+    peer_name: str = "",
+    template_key: str = "presenter_intro",
+    candidate_id: int = 0,
+    opportunity_id: int = 0,
+    db: Session = Depends(get_db),
+    user=Depends(get_admin_user),
+):
+    """One-click from opportunity / candidate / contact with a
+    customer WhatsApp number: validate -> rotation-pick small
+    number -> create conversation -> enqueue translated script ->
+    land on the small-number page ready for human-confirm send."""
+    if opportunity_id and not phone:
+        from app.models import Opportunity, Person
+
+        opp = db.get(Opportunity, opportunity_id)
+        if opp is not None:
+            if opp.person_id:
+                person = db.get(Person, opp.person_id)
+                if person is not None:
+                    phone = person.phone or ""
+                    peer_name = peer_name or person.name
+            if opp.company_id and not company_name:
+                from app.models import Company
+
+                comp = db.get(Company, opp.company_id)
+                if comp is not None:
+                    company_name = comp.name
+    row, error = outreach.enqueue(
+        db, peer_phone=phone, company_name=company_name,
+        peer_name=peer_name, template_key=template_key,
+        candidate_id=candidate_id or None,
+    )
+    if error:
+        return _redirect(error=error)
+    account = whatsapp_qr.get_account(db, row.account_id)
+    conv = _get_or_create_conversation(
+        db, account, row.peer_phone, peer_name or company_name
+    )
+    db.commit()
+    return RedirectResponse(
+        url=(
+            f"/whatsapp-qr?a={account.id}&c={conv.id}"
+            f"&ok={quote('已自动选号并预填话术译文，确认后点获客队列「确认发送」直接发。')}"
+        ),
+        status_code=303,
+    )
 
 @router.post("/api/whatsapp-qr/events")
 async def whatsapp_qr_events(
@@ -619,6 +916,17 @@ async def whatsapp_qr_events(
     conv.last_message_at = datetime.utcnow()
     if direction == DIRECTION_INCOMING:
         conv.unread = (conv.unread or 0) + 1
+        if not conv.language:
+            from app.services.language import detect_from_text
+
+            conv.language = detect_from_text(
+                str(payload.get("text") or "")
+            ) or ""
+        # Acquisition reply: mark replied / opt-out, build
+        # company + opportunity automatically.
+        outreach.handle_reply(
+            db, account.id, peer, str(payload.get("text") or "")
+        )
     db.commit()
     return {"ok": True, "conversation_id": conv.id,
             "account_id": account.id}

@@ -93,6 +93,12 @@ class WhatsappMessage(Base):
     # Text body; for media messages the caption; for template messages
     # the rendered text.
     body_text: Mapped[str] = mapped_column(Text, default="")
+    # Chinese translation of an incoming buyer message (reading aid,
+    # cached; original stays in body_text and folds in the UI).
+    body_zh: Mapped[str] = mapped_column(Text, default="")
+    # Chinese original typed by the operator when body_text is the
+    # buyer-language translation that was actually sent (audit).
+    original_body: Mapped[str] = mapped_column(Text, default="")
     # text / image / document / audio / video / sticker / template /
     # location / contacts / unknown.
     msg_type: Mapped[str] = mapped_column(String(30), default="text")
