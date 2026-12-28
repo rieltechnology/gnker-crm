@@ -54,7 +54,27 @@ def test_status_pill_clear():
 def test_outreach_explained_collapsed_mobile_ecosystem():
     assert "商机详情 / 海外获客候选 / 联系人列表" in QR
     assert "回复自动建商机" in QR
-    assert ".waqr-outreach { flex:none;" in MOBILE
-    assert '".waqr-risk, .waqr-outreach"' in QR
+    # owner 2026-12-28: 获客队列只网页端、风险横幅此页不需要，
+    # 手机端两者整卡去掉腾给聊天/二维码，桌面保留
+    assert ".waqr-risk, .waqr-outreach { display:none !important; }" in MOBILE
+    assert "WhatsApp 获客队列" in QR  # desktop markup kept
+    assert "风险提示（非官方协议" in QR  # desktop markup kept
     # guide step 3 bridges candidates/opportunities/contacts -> chat -> opp
     assert "从商机、海外获客候选、联系人点「小号WhatsApp」一键跳过来" in QR
+
+
+def test_guide_collapsible_auto_collapse_on_qr():
+    # owner 2026-12-28: 码被遮住了，引导可以设置成折叠
+    assert '<details class="card waqr-guide"{% if gw.state != \'qr\' %} open{% endif %}>' in QR
+    assert "展开引导" in QR and "收起" in QR
+    # mobile: with accounts (stage present) guide auto-collapses too;
+    # empty state (no stage) stays expanded
+    assert '".waqr-manage, .waqr-guide"' in QR
+
+
+def test_qr_fully_visible_mobile():
+    assert "waqr-qr-mode" in QR
+    assert ".waqr-phone.waqr-qr-mode .waqr-inputbar" in MOBILE
+    assert ".waqr-phone.waqr-qr-mode .waqr-chatrow" in MOBILE
+    assert "width:min(290px,86vw,42dvh)" in MOBILE
+    assert ".waqr-phone.waqr-qr-mode .waqr-screen { overflow:hidden;" in MOBILE

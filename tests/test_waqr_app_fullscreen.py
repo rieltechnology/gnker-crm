@@ -43,8 +43,8 @@ def test_capsules_compressed_and_stage_head_hidden():
 def test_risk_hidden_mobile_manage_compact_collapsed():
     # owner 2026-12-28: risk banner removed on mobile, kept on desktop;
     # risk checkbox in manage form still gates adding/enabling accounts
-    assert ".waqr-risk { display:none; }" in MOBILE
-    assert ".waqr-risk { display:none; }" not in DESKTOP
+    assert ".waqr-risk, .waqr-outreach { display:none !important; }" in MOBILE
+    assert "display:none !important" not in DESKTOP
     assert ".waqr-manage { flex:none; padding:0 12px;" in MOBILE
     assert "min-height:36px" in MOBILE
     assert "display:flex; flex-direction:row; align-items:center;" in MOBILE

@@ -74,6 +74,11 @@
 
   /* 傻瓜式引导（老板 2026-12-28：手机端不知道如何使用） */
   .waqr-guide { border:2px solid #25d366; }
+  .waqr-guide > summary { cursor:pointer; list-style:none; display:flex; align-items:center; gap:8px; }
+  .waqr-guide > summary::-webkit-details-marker { display:none; }
+  .waqr-guide > summary h2 { flex:1 1 auto; min-width:0; }
+  .waqr-guide > summary::after { content:"▾ 收起"; flex:none; color:#075e54; font-size:13px; font-weight:700; }
+  .waqr-guide:not([open]) > summary::after { content:"▸ 展开引导"; }
   .waqr-steps { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; align-items:flex-start; }
   .waqr-step { flex:1 1 140px; border:1.5px solid #dbe7f3; border-radius:14px; padding:10px 12px; background:#f8fbff; }
   .waqr-step .n { display:inline-flex; width:26px; height:26px; border-radius:50%; background:#cbd5e1; color:#fff; font-weight:800; align-items:center; justify-content:center; margin-right:6px; }
@@ -109,9 +114,9 @@
       padding:6px 8px calc(58px + env(safe-area-inset-bottom)); }
     .content:has(> .waqr-stage) > .form-error,
     .content:has(> .waqr-stage) > .text-muted { flex:none; margin:0; }
-    /* 风险横幅手机端去掉（老板 2026-12-28 截图圈定）：桌面保留，
-       手机端只留管理折叠一行，不占聊天高度；展开时限高内滚。 */
-    .waqr-risk { display:none; }
+    /* 风险横幅 + 获客队列手机端去掉（老板 2026-12-28 重申：此页不需要，
+       获客队列只网页端）：桌面保留两者，手机端腾给聊天/二维码。 */
+    .waqr-risk, .waqr-outreach { display:none !important; }
     .waqr-manage { flex:none; padding:0 12px; border-radius:12px; }
     .waqr-manage > summary { display:flex; flex-direction:row; align-items:center; gap:6px;
       min-height:36px; margin:0; padding:4px 0; }
@@ -162,7 +167,21 @@
     .waqr-sendbtn { width:46px; height:46px; }
 
     .waqr-guide { flex:none; padding:8px 12px; }
-    .waqr-guide h2 { font-size:15px; margin:0; }
+    .waqr-guide h2 { font-size:15px; margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    /* 扫码态：二维码完整可见（老板 2026-12-28 码被遮住）——
+       隐藏发消息相关栏与会话列表，码按屏高限尺寸，整卡一屏放下不滚动。 */
+    .waqr-phone.waqr-qr-mode .waqr-tobar,
+    .waqr-phone.waqr-qr-mode .waqr-translatebar,
+    .waqr-phone.waqr-qr-mode .waqr-inputbar,
+    .waqr-phone.waqr-qr-mode .waqr-emoji-panel,
+    .waqr-phone.waqr-qr-mode .waqr-attachbar,
+    .waqr-phone.waqr-qr-mode .waqr-preview,
+    .waqr-phone.waqr-qr-mode .waqr-chatrow,
+    .waqr-phone.waqr-qr-mode .waqr-screen > p { display:none; }
+    .waqr-phone.waqr-qr-mode .waqr-screen { overflow:hidden; justify-content:flex-start; }
+    .waqr-phone.waqr-qr-mode .waqr-qrcard { padding:10px; }
+    .waqr-phone.waqr-qr-mode .waqr-qrcard img { width:min(290px,86vw,42dvh); height:auto; }
+    .waqr-phone.waqr-qr-mode .waqr-qrsteps { font-size:14px; line-height:1.55; margin-top:6px; }
     .waqr-steps { gap:6px; margin:6px 0 2px; flex-wrap:nowrap; }
     .waqr-step { flex:1 1 0; padding:7px 8px; font-size:13px; }
     .waqr-step small { display:none; }
@@ -171,11 +190,6 @@
     body:has(.waqr-stage) .waqr-guide { padding:6px 12px; }
     .waqr-bigbtn { width:100%; }
     .waqr-account .ops .btn { min-height:44px; padding:10px 14px; font-size:15px; }
-    .waqr-outreach { flex:none; padding:0 12px; border-radius:12px; }
-    .waqr-outreach > summary { display:flex; align-items:center; overflow:hidden; min-height:36px; padding:4px 0; }
-    .waqr-outreach > summary h2 { font-size:13px; flex:1 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .waqr-outreach[open] { max-height:56dvh; overflow-y:auto; padding-bottom:12px; }
-    .waqr-outreach input, .waqr-outreach select { min-height:48px; font-size:16px; }
   }
 </style>
 
@@ -196,14 +210,16 @@
 
 {# 傻瓜式三步引导：当前走到哪一步一目了然（生态搭桥：获客入口说明在第3步） #}
 {% set _connected = gw.state == 'connected' %}
-<section class="card waqr-guide">
-  <h2>{% if not accounts %}第一次用小号？照这 3 步来 👇{% elif _connected %}✅ 小号「{{ selected_account.label if selected_account }}」已连接，可以发消息了{% elif gw.state == 'qr' %}📷 二维码已出来，拿小号手机扫下面{% else %}还差一步：扫码登录小号{% endif %}</h2>
+{# 引导可折叠（老板 2026-12-28）：空状态默认展开；扫码时自动折叠不遮码；
+   手机端有小号后也自动折叠（JS），点标题随时展开。 #}
+<details class="card waqr-guide"{% if gw.state != 'qr' %} open{% endif %}>
+  <summary><h2>{% if not accounts %}第一次用小号？照这 3 步来 👇{% elif _connected %}✅ 小号「{{ selected_account.label if selected_account }}」已连接，可以发消息了{% elif gw.state == 'qr' %}📷 二维码已出来，拿小号手机扫下面{% else %}还差一步：扫码登录小号{% endif %}</h2></summary>
   <div class="waqr-steps">
     <div class="waqr-step {% if accounts %}done{% else %}current{% endif %}"><span class="n">{% if accounts %}✓{% else %}1{% endif %}</span><strong>添加小号</strong><small>在下面填小号名称和号码（带国家码，如 852…），勾选风险确认，点大按钮。不要用主号 180 / 188。</small></div>
     <div class="waqr-step {% if _connected %}done{% elif accounts %}current{% endif %}"><span class="n">{% if _connected %}✓{% else %}2{% endif %}</span><strong>扫码登录</strong><small>点「开始扫码登录」，用小号手机 WhatsApp → 设置 → 已关联的设备 → 关联设备，扫二维码。</small></div>
     <div class="waqr-step {% if _connected %}current{% endif %}"><span class="n">3</span><strong>发消息 / 获客</strong><small>连接后在下方填买家号码直接发（中文自动译买家语言）。也可以从商机、海外获客候选、联系人点「小号WhatsApp」一键跳过来，话术自动翻译、人工确认才发，回复自动建商机。</small></div>
   </div>
-</section>
+</details>
 
 <details class="card waqr-manage" open>
   <summary class="card-head"><h2>小号管理（{{ accounts|length }} / {{ qr.max_accounts }}）</h2></summary>
@@ -308,7 +324,7 @@
     {% for row in accounts %}
     {% set acc = row.account %}
     {% set is_active = selected_account and acc.id == selected_account.id %}
-    <div class="waqr-phone {% if is_active %}active{% endif %}">
+    <div class="waqr-phone {% if is_active %}active{% endif %}{% if is_active and gw.state == 'qr' %} waqr-qr-mode{% endif %}">
       <div class="waqr-notch"><span></span></div>
       <div class="waqr-phone-head">
         <a href="/whatsapp-qr?a={{ acc.id }}"><strong>{{ acc.label }}</strong></a>
@@ -387,9 +403,9 @@
 {% endif %}
 <script>
   if (window.matchMedia("(max-width: 820px)").matches) {
-    document.querySelectorAll(".waqr-risk, .waqr-outreach").forEach(function (d) { d.removeAttribute("open"); });
+    document.querySelectorAll(".waqr-risk").forEach(function (d) { d.removeAttribute("open"); });
     if (document.querySelector(".waqr-stage")) {
-      document.querySelectorAll(".waqr-manage").forEach(function (d) { d.removeAttribute("open"); });
+      document.querySelectorAll(".waqr-manage, .waqr-guide").forEach(function (d) { d.removeAttribute("open"); });
     }
   }
   // 输入框多行自适应：按内容撑高（CSS min-height 兜底，上限 120px 后内滚）。
