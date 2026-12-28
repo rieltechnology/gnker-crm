@@ -20,7 +20,7 @@
   </form>
 </section>
 <section class="card">
-  <div class="card-head"><h2>草稿决策日志（最近 20 条）</h2></div>
+  <div class="card-head"><h2>草稿决策日志（共 {{ pagination.total }} 条）</h2></div>
   <table class="table">
     <thead><tr><th>时间</th><th>渠道</th><th>拦截</th><th>来源</th><th>相似度</th><th>结果</th></tr></thead>
     <tbody>
@@ -38,5 +38,6 @@
     {% endfor %}
     </tbody>
   </table>
+  {% include "_pagination.html" %}
 </section>
 {% endblock %}

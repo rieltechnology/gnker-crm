@@ -40,6 +40,7 @@
       <option value="{{ p.id }}">{{ p.name }}{% if p.phone %} ({{ p.phone }}){% endif %}</option>
       {% endfor %}
     </select>
+    {% if people_total and people_total > people | length %}<span class="sub">联系人共 {{ people_total }} 位 · 下拉仅显示前 {{ people | length }} 位，找不到先去<a href="/people">联系人列表</a>确认</span>{% endif %}
     <button class="btn" type="submit">关联到此联系人</button>
     <a class="btn" href="/people/new">新建联系人</a>
   </form>

@@ -43,7 +43,7 @@ from app.models.whatsapp_qr import (
     WhatsappQrOutreach,
 )
 from app.rendering import templates
-from app.routers.common import page_ctx
+from app.routers.common import page_ctx, paginate_query
 from app.services import whatsapp_qr
 from app.services import whatsapp_qr_outreach as outreach
 from app.services import whatsapp_qr_gateway as gateway
@@ -175,6 +175,7 @@ def whatsapp_qr_page(
     c: int = 0,
     oq: str = "",
     oid: int = 0,
+    opage: int = 1,
     ok: str = "",
     error: str = "",
     db: Session = Depends(get_db),
@@ -243,13 +244,22 @@ def whatsapp_qr_page(
             selected = None
     if selected is None and conversations:
         selected = conversations[0]
+    messages_total = 0
     if selected is not None:
+        # 最近 200 条（旧版取最旧 200 条，长会话看不到新消息）；
+        # 总数随页明示截断。
         messages = (
             db.query(WhatsappQrMessage)
             .filter(WhatsappQrMessage.conversation_id == selected.id)
-            .order_by(WhatsappQrMessage.id.asc())
+            .order_by(WhatsappQrMessage.id.desc())
             .limit(200)
             .all()
+        )
+        messages.reverse()
+        messages_total = (
+            db.query(WhatsappQrMessage)
+            .filter(WhatsappQrMessage.conversation_id == selected.id)
+            .count()
         )
         if selected.unread:
             selected.unread = 0
@@ -303,6 +313,13 @@ def whatsapp_qr_page(
                 .limit(20)
                 .all()
             ),
+            "conversations_total": (
+                db.query(WhatsappQrConversation)
+                .filter(
+                    WhatsappQrConversation.account_id == account.id
+                )
+                .count()
+            ),
         })
     # 获客队列左列表右详情：状态筛选（oq）+ 选中条目（oid，
     # 缺省首条待确认，无则首条）；只读查询，不触发送路径。
@@ -314,18 +331,25 @@ def whatsapp_qr_page(
         )
     from sqlalchemy import case
 
-    outreach_queue = (
+    # 获客队列分页 20/页（第3批，旧版静默截断 50 条）：总数与页码
+    # 明示，筛选/账号参数随翻页保留（paginate_query 保留 query）。
+    outreach_pagination = paginate_query(
         _oq_query.order_by(
             # 待确认置顶（先处理要确认的），其余新→旧。
             case((WhatsappQrOutreach.status == "pending", 0), else_=1),
             WhatsappQrOutreach.id.desc(),
-        )
-        .limit(50)
-        .all()
+        ),
+        request,
+        page_param="opage",
     )
+    outreach_queue = outreach_pagination.items
     outreach_selected = next(
         (r for r in outreach_queue if r.id == oid), None
-    ) or next(
+    )
+    if outreach_selected is None and oid:
+        # 深链选中的条目不在本页也照常打开详情，不假装不存在。
+        outreach_selected = db.get(WhatsappQrOutreach, oid)
+    outreach_selected = outreach_selected or next(
         (r for r in outreach_queue if r.status == "pending"), None
     ) or (outreach_queue[0] if outreach_queue else None)
     return templates.TemplateResponse(
@@ -342,11 +366,13 @@ def whatsapp_qr_page(
             conversations=conversations,
             selected=selected,
             messages=messages,
+            messages_total=messages_total,
             sent_today=sent_today,
             translate_failed=translate_failed,
             peer_lang=peer_lang,
             peer_lang_name=language_name(peer_lang) if peer_lang else "",
             outreach_queue=outreach_queue,
+            outreach_pagination=outreach_pagination,
             outreach_filter=outreach_filter,
             outreach_selected=outreach_selected,
             outreach_templates=outreach.TEMPLATES,

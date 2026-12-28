@@ -131,6 +131,7 @@ def board_page(
     owner: str | None = None,
     stage: str | None = None,
     sort: str = "new",
+    expand: str | None = None,
     db: Session = Depends(get_db),
 ):
     # Read-only: stuck-task upkeep runs from the dashboard (manager/
@@ -230,8 +231,14 @@ def board_page(
         hint = ""
         if nxt and counts_all[s]:
             hint = f"→{nxt.value} {counts_all[nxt]}"
+        # 数据诚实（第3批）：列内默认只渲染 20 张，列头计数与金额
+        # 合计仍是全列口径；expand=<阶段> 展开该列全部，其余列不变。
+        expanded = expand == s.value
+        shown = col_cards if expanded else col_cards[:20]
         board_columns.append({
-            "stage": s, "cards": col_cards, "count": len(col_cards),
+            "stage": s, "cards": shown, "count": len(col_cards),
+            "shown": len(shown), "hidden": len(col_cards) - len(shown),
+            "expanded": expanded,
             "totals": sorted(totals.items()), "hint": hint,
         })
     owners = [
@@ -251,6 +258,7 @@ def board_page(
             owner=owner or "",
             stage=stage or "",
             sort=sort if sort in ("new", "amount", "stale") else "new",
+            expand=expand or "",
             lost_reasons=funnel.LOST_REASONS,
         ),
     )

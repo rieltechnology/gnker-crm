@@ -59,6 +59,7 @@
       </div>
     </header>
     <div class="board-cards">
+      {% if col.count > 20 %}<p class="board-col-count-note">共 {{ col.count }} 条 · 已显示 {{ col.shown }} 条{% if col.hidden %} · 还有 {{ col.hidden }} 条未显示{% endif %}</p>{% endif %}
       {% for c in col.cards %}
       {% set o = c.opp %}
       <article class="kanban-card{% if c.stale %} stale-{{ c.stale }}{% endif %}"
@@ -112,6 +113,15 @@
         <span>把卡片拖到这里，或新建一笔询盘</span>
       </div>
       {% endfor %}
+      {% set _bq = ('q=' ~ (q | urlencode) ~ '&') if q else '' %}
+      {% set _bq = _bq ~ (('owner=' ~ (owner | urlencode) ~ '&') if owner else '') %}
+      {% set _bq = _bq ~ (('stage=' ~ (stage | urlencode) ~ '&') if stage else '') %}
+      {% set _bq = _bq ~ 'sort=' ~ sort %}
+      {% if col.hidden %}
+      <a class="board-more" href="/opportunities/board?{{ _bq }}&expand={{ col.stage.value | urlencode }}">查看全部 {{ col.count }} 条（还有 {{ col.hidden }} 条）→</a>
+      {% elif col.expanded and col.count > 20 %}
+      <a class="board-more" href="/opportunities/board?{{ _bq }}">收起至 20 条（共 {{ col.count }} 条）</a>
+      {% endif %}
     </div>
   </div>
   {% endfor %}

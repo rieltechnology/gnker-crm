@@ -15,6 +15,7 @@
   <button class="btn btn-sm console-profile-btn" type="button" id="console-profile-toggle">档案</button>
 </div>
 
+{% if messages_total and messages_total > messages | length %}<p class="truncation-note">共 {{ messages_total }} 条消息 · 仅显示最近 {{ messages | length }} 条</p>{% endif %}
 <div class="console-thread wa-thread-wrap" id="console-thread">
   {% if messages %}
   <div class="wa-thread">

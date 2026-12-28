@@ -3770,3 +3770,81 @@ a.today-kpi:hover { border-color:#1677FF; }
   .today-strip .kpi-label { font-size:12px; }
   .today-strip .kpi-sub { font-size:11px; }
 }
+
+/* ===== 工作台第3批：数据诚实 + 待处理概览卡重做（2026-12-28） =====
+   概览卡：深蓝侧栏上的白卡，两列大数字格，格子撑满中段（底部无
+   空白）；矮屏≤920 当前模块模式不变、格子压缩；手机抽屉紧凑两列。 */
+.sidebar-panel {
+  flex: 1 1 0; min-height: 284px; margin: 10px; padding: 12px 12px 10px;
+  display: flex; flex-direction: column; gap: 8px;
+  background: #fff; border: none; border-radius: 16px;
+  box-shadow: 0 10px 26px rgba(4, 18, 36, .28);
+}
+.sidebar-panel-title {
+  display: flex; align-items: baseline; justify-content: space-between;
+  color: #123A6D; font-size: 14px; font-weight: 800; letter-spacing: .02em;
+}
+.sidebar-panel-total { color: #1677FF; font-size: 12px; font-weight: 700; }
+.sidebar-panel-grid {
+  flex: 1 1 0; min-height: 0; display: grid;
+  grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, 1fr);
+  gap: 8px;
+}
+.sidebar-panel a.sidebar-stat {
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 2px; min-width: 0; padding: 8px 2px;
+  background: #F2F8FF; border: 1px solid #DCE9F7; border-radius: 12px;
+  color: #41617F; text-decoration: none;
+}
+.sidebar-panel a.sidebar-stat:hover {
+  background: #E6F1FF; border-color: #1677FF; color: #123A6D;
+}
+.sidebar-panel a.sidebar-stat b {
+  color: #94A3B8; font-size: clamp(22px, 3vh, 28px); font-weight: 800; line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-panel a.sidebar-stat.has b { color: #1677FF; }
+.sidebar-panel a.sidebar-stat.has { background: #EFF6FF; border-color: #BFDBFE; }
+.sidebar-panel a.sidebar-stat span {
+  font-size: 11px; font-weight: 600; letter-spacing: -.02em;
+  text-align: center; line-height: 1.25; max-width: 100%; overflow-wrap: anywhere;
+}
+@media (min-width: 901px) and (max-height: 920px) {
+  .sidebar-panel { min-height: 228px; margin: 6px 10px; padding: 10px 10px 9px; gap: 7px; }
+  .sidebar-panel-title { font-size: 13px; }
+  .sidebar-panel-grid { gap: 6px; }
+  .sidebar-panel a.sidebar-stat { padding: 5px 3px; border-radius: 10px; }
+  .sidebar-panel a.sidebar-stat b { font-size: clamp(20px, 3vh, 28px); }
+  .sidebar-panel a.sidebar-stat span { font-size: 11px; white-space: normal;
+    overflow: visible; text-overflow: clip; }
+}
+@media (max-width: 900px) {
+  .sidebar-panel {
+    display: flex; flex: none; min-height: 0;
+    margin: 8px 10px; padding: 12px; border-radius: 14px;
+  }
+  .sidebar-panel-grid { flex: none; grid-template-rows: repeat(3, auto); }
+  .sidebar-panel a.sidebar-stat { padding: 6px 4px; }
+  .sidebar-panel a.sidebar-stat b { font-size: 21px; }
+}
+
+/* 截断明示条：共 N 条 / 仅显示最近 X / 本页 X，队列与日志共用。 */
+.truncation-note {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+  margin: 8px 0; padding: 7px 11px; border-radius: 10px;
+  background: #FFFBEB; border: 1px solid #FDE68A; color: #92400E;
+  font-size: 12.5px; font-weight: 600;
+}
+.queue-summary {
+  margin: 6px 2px 0; color: var(--muted); font-size: 12.5px;
+  font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.board-more {
+  display: block; margin-top: 8px; padding: 9px 10px; text-align: center;
+  border: 1px dashed #93C5FD; border-radius: 10px; background: #F2F8FF;
+  color: #1677FF; font-size: 13px; font-weight: 700; text-decoration: none;
+}
+.board-more:hover { background: #E6F1FF; border-color: #1677FF; }
+.board-col-count-note {
+  margin: 0 0 8px; color: var(--muted); font-size: 12px; font-weight: 600;
+}

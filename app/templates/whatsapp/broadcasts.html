@@ -40,7 +40,7 @@
 </section>
 
 <section class="card">
-  <div class="card-head"><h2>群发记录</h2></div>
+  <div class="card-head"><h2>群发记录（共 {{ pagination.total }} 条）</h2></div>
   <p><a class="btn btn-primary" href="/whatsapp/broadcasts/new">＋ 新建群发</a>
      <a class="btn" href="/whatsapp">返回对话</a>
      <a class="btn" href="/whatsapp/templates">模板管理</a></p>
@@ -64,5 +64,6 @@
   {% else %}
   <p class="text-muted">还没有群发记录。新建群发只会生成草稿和费用预览，发送要过护栏并由管理员确认。</p>
   {% endif %}
+  {% include "_pagination.html" %}
 </section>
 {% endblock %}

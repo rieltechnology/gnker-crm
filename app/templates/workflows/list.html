@@ -35,7 +35,7 @@
 </section>
 
 <section class="card">
-  <div class="card-head"><h2>最近运行记录</h2></div>
+  <div class="card-head"><h2>运行记录（共 {{ pagination.total }} 条）</h2></div>
   {% if recent %}
   <table class="table">
     <thead><tr><th>时间</th><th>规则</th><th>结果</th><th>新建任务</th><th>备注</th></tr></thead>
@@ -54,5 +54,6 @@
   {% else %}
   <p class="empty">还没有运行记录。</p>
   {% endif %}
+  {% include "_pagination.html" %}
 </section>
 {% endblock %}

@@ -49,6 +49,7 @@ from app.services.profile_rail import build_profile_rail
 from app.routers.common import (
     page_ctx,
     paginate_list,
+    paginate_query,
     queue_neighbors,
     queue_qs,
     whatsapp_url,
@@ -68,6 +69,7 @@ from app.services.whatsapp_pricing import RATE_CARD_DATE, market_for
 from app.services.auth import get_admin_user, get_current_user
 from app.services.image_store import uploads_dir
 from app.services.whatsapp_sync import (
+    CONVERSATION_SCAN_LIMIT,
     WAITING_ALERT_HOURS,
     access_token,
     app_secret_source,
@@ -208,8 +210,17 @@ def _detail_context(
         .limit(100)
         .all()
     )
-    # Latest 100, shown oldest -> newest.
+    # Latest 100, shown oldest -> newest. Total kept for the
+    # truncation note (共 N 条 · 仅显示最近 100 条).
     messages.reverse()
+    messages_total = (
+        db.query(WhatsappMessage)
+        .filter(
+            WhatsappMessage.account_id == account.id,
+            WhatsappMessage.wa_id == wa_id,
+        )
+        .count()
+    )
     translate_failed = _ensure_translations(db, messages)
     person = None
     company = None
@@ -237,6 +248,7 @@ def _detail_context(
         .all()
     )
     people = db.query(Person).order_by(Person.name.asc()).limit(200).all()
+    people_total = db.query(Person).count()
     # Opening (or re-rendering) the detail page materializes the
     # management row, so assignment/status/note always have a home.
     conversation = get_or_create_conversation(db, account.id, wa_id)
@@ -273,6 +285,7 @@ def _detail_context(
         conversation_status_labels=CONVERSATION_STATUS_LABELS,
         users=users,
         messages=messages,
+        messages_total=messages_total,
         translate_failed=translate_failed,
         buyer_language=_buyer_language(db, account.id, wa_id),
         person=person,
@@ -294,6 +307,7 @@ def _detail_context(
         templates=approved,
         template_bodies={t.id: _template_body_text(t) for t in approved},
         people=people,
+        people_total=people_total,
         wa_url=whatsapp_url(wa_id),
         handoff_url=(
             whatsapp_url(wa_id, HANDOFF_TEXT) if wa_id.isdigit() else None
@@ -473,12 +487,11 @@ def broadcasts_page(
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    rows = (
-        db.query(WhatsappBroadcast)
-        .order_by(WhatsappBroadcast.id.desc())
-        .limit(100)
-        .all()
+    pagination = paginate_query(
+        db.query(WhatsappBroadcast).order_by(WhatsappBroadcast.id.desc()),
+        request,
     )
+    rows = pagination.items
     accounts = db.query(WhatsappAccount).order_by(WhatsappAccount.id.asc()).all()
     return templates.TemplateResponse(
         request,
@@ -487,6 +500,7 @@ def broadcasts_page(
             request,
             "whatsapp",
             broadcasts=rows,
+            pagination=pagination,
             account_by_id={a.id: a for a in accounts},
             status_labels=BROADCAST_STATUS_LABELS,
             ok="群发护栏设置已保存。" if saved else "",
@@ -688,6 +702,7 @@ def _broadcast_new_context(
         account = accounts[0]
     approved = _approved_templates(db, account.id) if account else []
     conversations = []
+    conversations_total = 0
     if account:
         conversations = (
             db.query(WhatsappConversation)
@@ -695,6 +710,11 @@ def _broadcast_new_context(
             .order_by(WhatsappConversation.updated_at.desc())
             .limit(200)
             .all()
+        )
+        conversations_total = (
+            db.query(WhatsappConversation)
+            .filter(WhatsappConversation.account_id == account.id)
+            .count()
         )
     return page_ctx(
         request,
@@ -705,6 +725,7 @@ def _broadcast_new_context(
         template_bodies={t.id: _template_body_text(t) for t in approved},
         template_var_counts={t.id: _template_variable_count(t) for t in approved},
         conversations=conversations,
+        conversations_total=conversations_total,
         segments=segment_rows,
         active_segment=active_segment,
         error=error,
@@ -1065,8 +1086,15 @@ def _list_context(
               {"overdue": "1", "unread": None, "page": None},
               overdue_filter, alert=True),
     ]
+    scan_q = db.query(WhatsappMessage)
+    if filter_account:
+        scan_q = scan_q.filter(
+            WhatsappMessage.account_id == filter_account.id)
+    messages_scanned_total = scan_q.count()
     return dict(
         accounts=accounts,
+        queue_scan_limit=CONVERSATION_SCAN_LIMIT,
+        queue_messages_total=messages_scanned_total,
         filter_account=filter_account,
         conversations=pagination.items,
         pagination=pagination,

@@ -164,6 +164,7 @@
   <p class="text-muted">发布到官网需要管理员操作。</p>
   {% endif %}
   {% if sync_logs %}
+  <p class="queue-summary">同步日志共 {{ sync_pagination.total }} 条 · 本页显示 {{ sync_logs | length }} 条</p>
   <table class="table" style="margin-top:12px">
     <thead><tr><th>时间</th><th>操作</th><th>状态</th><th>详情</th><th></th></tr></thead>
     <tbody>
@@ -184,6 +185,7 @@
       {% endfor %}
     </tbody>
   </table>
+  {% set pagination = sync_pagination %}{% include "_pagination.html" %}
   {% else %}
   <p class="empty">还没有同步记录。</p>
   {% endif %}

@@ -374,6 +374,12 @@ def waiting_label(since: datetime | None, now: datetime | None = None) -> str:
     return f"已等 {hours // 24} 天"
 
 
+# Queue scan cap: grouping reads at most this many newest messages.
+# The console shows a truncation note when the store holds more, so
+# counts never silently pretend to cover the whole history.
+CONVERSATION_SCAN_LIMIT = 2000
+
+
 def list_conversations(
     db: Session,
     account_id: int | None = None,
@@ -430,7 +436,7 @@ def list_conversations(
     users = {u.id: u for u in db.query(User).all()}
     now = datetime.utcnow()
     grouped: dict[tuple[int, str], dict] = {}
-    for msg in query.limit(2000).all():
+    for msg in query.limit(CONVERSATION_SCAN_LIMIT).all():
         key = (msg.account_id, msg.wa_id)
         if key in invisible_keys:
             continue

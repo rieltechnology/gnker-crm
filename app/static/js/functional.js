@@ -588,7 +588,10 @@
           esc(n.url || "/notifications") + '" data-id="' + n.id + '"><strong>' +
           esc(n.title) + "</strong>" + (n.body ? '<span class="sub">' + esc(n.body) + "</span>" : "") +
           '<span class="sub">' + esc(n.created_at) + "</span></a>";
-      }).join("") : '<p class="empty">暂无通知</p>';
+      }).join("") + (d.total > d.shown
+        ? '<p class="queue-summary">共 ' + d.total + ' 条 · 仅显示最近 '
+          + d.shown + ' 条，全部见通知中心</p>' : "")
+        : '<p class="empty">暂无通知</p>';
     }).catch(function () {});
     fetch("/api/internal-chat/unread").then(function (r) { return r.json(); }).then(function (d) {
       $$(".internal-unread-badge").forEach(function (b) {

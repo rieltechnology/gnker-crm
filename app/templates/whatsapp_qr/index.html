@@ -387,7 +387,7 @@
     <div class="waqr-acq-list">
       {% for row in outreach_queue %}
       <a class="waqr-acq-row {% if outreach_selected and row.id == outreach_selected.id %}active{% endif %}"
-         href="/whatsapp-qr?{% if selected_account %}a={{ selected_account.id }}&{% endif %}{% if outreach_filter %}oq={{ outreach_filter }}&{% endif %}oid={{ row.id }}#waqr-outreach">
+         href="/whatsapp-qr?{% if selected_account %}a={{ selected_account.id }}&{% endif %}{% if outreach_filter %}oq={{ outreach_filter }}&{% endif %}{% if outreach_pagination.page > 1 %}opage={{ outreach_pagination.page }}&{% endif %}oid={{ row.id }}#waqr-outreach">
         <span class="top"><span class="co">{{ row.company_name or row.peer_name or '—' }}</span>
           {% if row.intent_level == 'high' %}<span title="高意向">🔥</span>{% endif %}
           <span class="waqr-badge {{ row.status }}">{{ _labels.get(row.status, row.status) }}</span></span>
@@ -396,6 +396,14 @@
       {% else %}
       <p class="empty" style="padding:18px">暂无获客条目{% if outreach_filter %}（{{ _labels[outreach_filter] }}）{% endif %}。</p>
       {% endfor %}
+      <p class="queue-summary">共 {{ outreach_pagination.total }} 条 · 本页显示 {{ outreach_queue | length }} 条 · 第 {{ outreach_pagination.page }}/{{ outreach_pagination.total_pages }} 页</p>
+      {% if outreach_pagination.total_pages > 1 %}
+      <nav class="pagination" aria-label="获客队列翻页">
+        {% if outreach_pagination.has_prev %}<a class="pagination-link" href="{{ outreach_pagination.url(outreach_pagination.prev_page) }}#waqr-outreach">‹ 上一页</a>{% else %}<span class="pagination-link disabled" aria-disabled="true">‹ 上一页</span>{% endif %}
+        {% for pg in outreach_pagination.pages %}{% if pg == "…" %}<span class="pagination-ellipsis">…</span>{% elif pg == outreach_pagination.page %}<span class="pagination-link current" aria-current="page">{{ pg }}</span>{% else %}<a class="pagination-link" href="{{ outreach_pagination.url(pg) }}#waqr-outreach">{{ pg }}</a>{% endif %}{% endfor %}
+        {% if outreach_pagination.has_next %}<a class="pagination-link" href="{{ outreach_pagination.url(outreach_pagination.next_page) }}#waqr-outreach">下一页 ›</a>{% else %}<span class="pagination-link disabled" aria-disabled="true">下一页 ›</span>{% endif %}
+      </nav>
+      {% endif %}
     </div>
 
     {# 右：详情 / 话术 #}
@@ -504,6 +512,7 @@
           <p style="margin:2px 0 8px"><a href="/whatsapp-qr?a={{ acc.id }}">‹ 返回会话列表</a>
           <strong>{{ selected.peer_name or selected.peer_phone }}</strong>
           <span class="text-muted">{{ selected.peer_phone }}</span></p>
+          {% if messages_total > messages | length %}<p class="truncation-note">共 {{ messages_total }} 条消息 · 仅显示最近 {{ messages | length }} 条</p>{% endif %}
           {% for msg in messages %}
           <div class="waqr-bubble {{ msg.direction }}">{% if msg.media_path %}<a href="/uploads/{{ msg.media_path }}" target="_blank" rel="noopener"><img class="waqr-media" src="/uploads/{{ msg.media_path }}" alt="图片"></a>{% endif %}{% if msg.body_zh and msg.body_zh != msg.body_text %}{{ msg.body_zh }}<details class="waqr-orig"><summary>原文</summary>{{ msg.body_text }}</details>{% else %}{{ msg.body_text }}{% if msg.id in translate_failed %}<span class="meta">翻译失败，显示原文</span>{% endif %}{% endif %}{% if msg.original_body %}<details class="waqr-orig"><summary>中文原文</summary>{{ msg.original_body }}</details>{% endif %}<span class="meta">{{ msg.created_at.strftime('%m-%d %H:%M') if msg.created_at else '' }}{% if msg.status == 'failed' %} · 发送失败{% endif %}</span></div>
           {% else %}
@@ -519,6 +528,7 @@
           {% else %}
           <p class="text-muted" style="background:#fff;border-radius:10px;padding:10px">暂无会话。扫码连接后，该小号收到的消息会出现在这里。</p>
           {% endfor %}
+          {% if row.conversations_total > row.conversations | length %}<p class="truncation-note">共 {{ row.conversations_total }} 个会话 · 仅显示最近 {{ row.conversations | length }} 个</p>{% endif %}
         {% endif %}
       </div>
       {% if is_active and current_user and current_user.is_admin %}

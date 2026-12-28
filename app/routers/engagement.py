@@ -11,7 +11,7 @@ from app.models import User
 from app.models.engagement import AiDraftLog, Segment
 from app.models.opportunity import OpportunityStage
 from app.rendering import templates
-from app.routers.common import page_ctx, paginate_list
+from app.routers.common import page_ctx, paginate_list, paginate_query
 from app.services import ai_draft_guard, segments as segments_service
 from app.services.auth import get_admin_user, get_current_user
 
@@ -24,12 +24,9 @@ def ai_draft_settings_page(
     db: Session = Depends(get_db),
     _admin: User = Depends(get_admin_user),
 ):
-    logs = (
-        db.query(AiDraftLog)
-        .order_by(AiDraftLog.id.desc())
-        .limit(20)
-        .all()
-    )
+    pagination = paginate_query(
+        db.query(AiDraftLog).order_by(AiDraftLog.id.desc()), request)
+    logs = pagination.items
     return templates.TemplateResponse(
         request,
         "settings/ai_draft.html",
@@ -43,6 +40,7 @@ def ai_draft_settings_page(
             blocklist=ai_draft_guard.get_blocklist(db),
             threshold=ai_draft_guard.similarity_threshold(db),
             logs=logs,
+            pagination=pagination,
         ),
     )
 

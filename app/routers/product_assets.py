@@ -42,6 +42,8 @@ router = APIRouter(tags=["product-assets"])
 
 def _detail_ctx(request, db, product, error="", saved=False, sync_result=""):
     assets = asset_service.assets_for_product(db, product.id)
+    sync_pagination = paginate_query(
+        wp_sync.logs_query(db, product.id), request, page_param="log_page")
     return page_ctx(
         request,
         "product_assets",
@@ -58,7 +60,8 @@ def _detail_ctx(request, db, product, error="", saved=False, sync_result=""):
         saved=saved,
         sync_result=sync_result,
         wp_configured=wp_sync.get_config(db).configured,
-        sync_logs=wp_sync.recent_logs(db, product.id),
+        sync_logs=sync_pagination.items,
+        sync_pagination=sync_pagination,
     )
 
 

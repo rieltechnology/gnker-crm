@@ -163,7 +163,10 @@ def notifications_api(request: Request, db: Session = Depends(get_db),
               .filter(Notification.user_id == user.id,
                       Notification.is_read == False)  # noqa: E712
               .count())
-    return {"unread": unread, "items": [
+    total = (db.query(Notification)
+             .filter(Notification.user_id == user.id).count())
+    return {"unread": unread, "total": total, "shown": len(rows),
+            "items": [
         {"id": n.id, "kind": kind_label(n.kind), "kind_key": n.kind,
          "kind_label": kind_label(n.kind),
          "title": n.title, "body": n.body,

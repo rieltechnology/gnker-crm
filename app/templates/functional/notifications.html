@@ -1,11 +1,9 @@
 {% extends "base.html" %}
-{% block title %}通知中心 · {{ app_name }}{% include "_pagination.html" %}
-{% endblock %}
-{% block page_title %}通知中心{% include "_pagination.html" %}
-{% endblock %}
+{% block title %}通知中心 · {{ app_name }}{% endblock %}
+{% block page_title %}通知中心{% endblock %}
 {% block content %}
 <section class="card">
-  <div class="card-head"><h2>通知（{{ notifications|length }}）</h2>
+  <div class="card-head"><h2>通知（共 {{ pagination.total }} 条 · 本页 {{ notifications|length }} 条）</h2>
   <button class="btn btn-sm" id="notif-read-all" type="button">全部标为已读</button></div>
   {% if notifications %}
   <table class="table"><tbody>

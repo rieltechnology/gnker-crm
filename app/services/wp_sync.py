@@ -591,13 +591,16 @@ def retry_log(
     )
 
 
-def recent_logs(
-    db: Session, product_id: int, limit: int = 10
-) -> list[WpSyncLog]:
+def logs_query(db: Session, product_id: int):
+    """Sync-log query for the detail page pager (20/page)."""
     return (
         db.query(WpSyncLog)
         .filter(WpSyncLog.product_id == product_id)
         .order_by(WpSyncLog.id.desc())
-        .limit(limit)
-        .all()
     )
+
+
+def recent_logs(
+    db: Session, product_id: int, limit: int = 10
+) -> list[WpSyncLog]:
+    return logs_query(db, product_id).limit(limit).all()

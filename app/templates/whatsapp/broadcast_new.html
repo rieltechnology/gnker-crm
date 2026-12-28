@@ -55,6 +55,7 @@
     </div>
     {% if conversations %}
     <p class="text-muted">从已有对话勾选（只发给有业务往来/已同意的联系人）：</p>
+    {% if conversations_total > conversations | length %}<p class="truncation-note">已有对话共 {{ conversations_total }} 个 · 勾选列表仅显示最近 {{ conversations | length }} 个，其余号码请用下方粘贴号码加入。</p>{% endif %}
     <div style="max-height: 240px; overflow-y: auto">
       {% for c in conversations %}
       <p><label><input type="checkbox" name="conv_wa_id" value="{{ c.wa_id }}"> {{ c.wa_id }}{% if c.internal_note %}（有备注）{% endif %}</label></p>

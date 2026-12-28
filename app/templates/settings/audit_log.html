@@ -3,7 +3,7 @@
 {% block page_title %}操作日志{% endblock %}
 {% block content %}
 <section class="card">
-  <div class="card-head"><h2>操作日志（谁看了/改了/导出了什么）</h2></div>
+  <div class="card-head"><h2>操作日志（共 {{ pagination.total }} 条 · 谁看了/改了/导出了什么）</h2></div>
   <form method="get" action="/settings/audit-log" class="toolbar">
     <select name="action">
       <option value="">全部动作</option>

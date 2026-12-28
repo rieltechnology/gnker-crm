@@ -63,5 +63,7 @@
     <p class="empty">{% if status_filter or mine_filter or search_q %}这个筛选下还没有对话。{% if unread_filter or overdue_filter %}<a href="/whatsapp?{{ acct_q }}{{ q_q }}">清除未读/超时筛选</a>{% endif %}{% else %}还没有对话。客户在 WhatsApp 上发消息后，对话会出现在这里。{% endif %}</p>
     {% endif %}
   </div>
+  <p class="queue-summary">共 {{ pagination.total }} 个会话 · 本页显示 {{ conversations | length }} 个{% if pagination.total_pages > 1 %} · 第 {{ pagination.page }}/{{ pagination.total_pages }} 页{% endif %}</p>
+  {% if queue_messages_total > queue_scan_limit %}<p class="truncation-note">消息共 {{ queue_messages_total }} 条，队列仅扫描最近 {{ queue_scan_limit }} 条分组，更早的会话可能未列出。</p>{% endif %}
   {% include "_pagination.html" %}
 </aside>
