@@ -203,6 +203,23 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 )
             except Exception:
                 request.state.messenger_unread_total = 0
+            # Unread WhatsApp QR alt-account messages (sum of
+            # conversation counters), for the drawer entry badge.
+            try:
+                from sqlalchemy import func as _func2
+
+                from app.models.whatsapp_qr import (
+                    WhatsappQrConversation as _WQC,
+                )
+
+                request.state.whatsapp_qr_unread_total = (
+                    db.query(
+                        _func2.coalesce(_func2.sum(_WQC.unread), 0)
+                    ).scalar()
+                    or 0
+                )
+            except Exception:
+                request.state.whatsapp_qr_unread_total = 0
             # Pending quote requests, for the sidebar badge.
             try:
                 from app.models.quote_request import QuoteRequest as _QR

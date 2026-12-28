@@ -32,6 +32,7 @@ from app.models.whatsapp import (  # noqa: F401
     WhatsappWebhookEvent,
 )
 from app.models.whatsapp_qr import (  # noqa: F401
+    WhatsappQrAccount,
     WhatsappQrConversation,
     WhatsappQrMessage,
 )
@@ -143,6 +144,7 @@ __all__ = [
     "WhatsappMessage",
     "WhatsappTemplate",
     "WhatsappWebhookEvent",
+    "WhatsappQrAccount",
     "WhatsappQrConversation",
     "WhatsappQrMessage",
     "MessengerAccount",

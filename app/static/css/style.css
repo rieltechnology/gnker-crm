@@ -3666,3 +3666,34 @@ input:focus,select:focus,textarea:focus { border-color:#2F7DF6; box-shadow:0 0 0
 @media (prefers-reduced-motion: reduce) {
   .sidebar, .nav-scrim { transition: none !important; }
 }
+
+/* 侧栏底部空白再修（老板 2026-12-28「左侧导航下面又空了」）：
+   Ydisks 底部填充把 .nav 改成 flex:1、概览卡 flex:none，短模块
+   （今日 4 项等）导航下方整片空。定版：导航按内容高（长了内滚），
+   待处理概览卡 flex 撑满中段、行距均分，快捷贴底——任何模块/
+   窗口高下底部无空白。矮屏概览两列同样撑满均分；手机抽屉恢复
+   概览卡（两列紧凑）+快捷两列贴底，导航区内滚。 */
+.sidebar .nav { flex: 0 1 auto; min-height: 0; }
+.sidebar-panel {
+  flex: 1 1 0; min-height: 120px;
+  display: flex; flex-direction: column; justify-content: space-evenly;
+}
+.sidebar-panel a { flex: none; }
+.sidebar-foot { flex: none; }
+@media (min-width: 901px) and (max-height: 920px) {
+  .sidebar-panel { min-height: 76px; align-content: space-evenly; }
+}
+@media (max-width: 900px) {
+  .sidebar-panel {
+    display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px;
+    flex: none; min-height: 0; margin: 6px 10px; padding: 8px 10px;
+    border-radius: 12px;
+  }
+  .sidebar-panel-title { grid-column: 1 / -1; font-size: 11px; margin-bottom: 2px; }
+  .sidebar-panel a { padding: 3px 4px; font-size: 12px; white-space: nowrap; min-width: 0; gap: 4px; }
+  .sidebar-panel a span { overflow: hidden; text-overflow: ellipsis; }
+  .sidebar-panel b { font-size: 13px; flex: none; }
+  .sidebar-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; padding: 6px 12px calc(8px + env(safe-area-inset-bottom)); }
+  .sidebar-foot a { padding: 5px 4px; font-size: 12.5px; white-space: nowrap; }
+  .sidebar-foot .foot-name { grid-column: 1 / -1; }
+}

@@ -58,7 +58,7 @@ def test_default_off_and_gateway_not_deployed_honest(client):
     db.close()
     resp = client.get("/whatsapp-qr")
     assert resp.status_code == 200
-    assert "关闭（默认）" in resp.text
+    assert "还没有小号" in resp.text
     assert "网关未部署" in resp.text
     assert "非官方协议" in resp.text
     assert "一次性小号" in resp.text
@@ -85,7 +85,7 @@ def test_send_rejected_when_not_enabled(client, monkeypatch):
     called = []
     monkeypatch.setattr(
         qr_router.gateway, "send_text",
-        lambda to, text: called.append((to, text)) or (True, {}),
+        lambda to, text, account_id=None: called.append((to, text)) or (True, {}),
     )
     resp = client.post(
         "/whatsapp-qr/send", data={"to": PEER, "text": "hi"}
@@ -99,7 +99,7 @@ def test_connect_rejected_when_not_enabled(client, monkeypatch):
     called = []
     monkeypatch.setattr(
         qr_router.gateway, "connect",
-        lambda: called.append(1) or (True, {}),
+        lambda account_id=None: called.append(account_id) or (True, {}),
     )
     resp = client.post("/whatsapp-qr/connect")
     assert "未启用" in resp.text
@@ -186,7 +186,7 @@ def test_blacklisted_bound_number_auto_logout_and_disable(
     logouts = []
     monkeypatch.setattr(
         qr_router.gateway, "logout",
-        lambda: logouts.append(1) or (True, {}),
+        lambda account_id=None: logouts.append(account_id) or (True, {}),
     )
     resp = client.post(
         "/api/whatsapp-qr/events",
@@ -197,7 +197,7 @@ def test_blacklisted_bound_number_auto_logout_and_disable(
         headers={"X-Gateway-Secret": SECRET},
     )
     assert resp.json().get("action") == "logout_blacklisted_me"
-    assert logouts == [1]
+    assert logouts == [1]  # account id 1 session logged out
     db = SessionLocal()
     settings_ = whatsapp_qr.get_qr_channel_settings(db)
     assert settings_["enabled"] is False
@@ -212,21 +212,24 @@ def test_blacklisted_bound_number_seen_on_page_auto_disconnects(
     logouts = []
     monkeypatch.setattr(
         qr_router.gateway, "logout",
-        lambda: logouts.append(1) or (True, {}),
+        lambda account_id=None: logouts.append(account_id) or (True, {}),
     )
     monkeypatch.setattr(
-        qr_router.gateway, "fetch_status",
+        qr_router.gateway, "fetch_statuses",
         lambda: {
-            "configured": True, "state": "connected",
-            "qr_png_data_url": None,
-            "me_phone": "8618046650018", "me_name": "GNKER",
-            "error": "",
+            "configured": True, "error": "",
+            "sessions": {"1": {
+                "configured": True, "state": "connected",
+                "qr_png_data_url": None,
+                "me_phone": "8618046650018", "me_name": "GNKER",
+                "error": "",
+            }},
         },
     )
     resp = client.get("/whatsapp-qr")
     assert resp.status_code == 200
     assert "公司主号" in resp.text
-    assert logouts == [1]
+    assert logouts == [1]  # account id 1 session logged out
     db = SessionLocal()
     assert whatsapp_qr.get_qr_channel_settings(db)["enabled"] is False
     db.close()
@@ -236,7 +239,7 @@ def test_send_records_and_daily_limit(client, monkeypatch):
     _enable(client)
     monkeypatch.setattr(
         qr_router.gateway, "send_text",
-        lambda to, text: (True, {"provider_id": "out-1"}),
+        lambda to, text, account_id=None: (True, {"provider_id": "out-1"}),
     )
     resp = client.post(
         "/whatsapp-qr/send", data={"to": PEER, "text": "您好"}
@@ -257,7 +260,7 @@ def test_send_records_and_daily_limit(client, monkeypatch):
     called = []
     monkeypatch.setattr(
         qr_router.gateway, "send_text",
-        lambda to, text: called.append(1) or (True, {}),
+        lambda to, text, account_id=None: called.append(1) or (True, {}),
     )
     resp = client.post(
         "/whatsapp-qr/send", data={"to": PEER, "text": "再来一条"}
@@ -272,7 +275,7 @@ def test_send_to_blacklisted_peer_rejected(client, monkeypatch):
     called = []
     monkeypatch.setattr(
         qr_router.gateway, "send_text",
-        lambda to, text: called.append(1) or (True, {}),
+        lambda to, text, account_id=None: called.append(1) or (True, {}),
     )
     resp = client.post(
         "/whatsapp-qr/send",
@@ -310,11 +313,14 @@ def test_qr_page_shows_qr_image_when_gateway_waiting_scan(
 ):
     _enable(client)
     monkeypatch.setattr(
-        qr_router.gateway, "fetch_status",
+        qr_router.gateway, "fetch_statuses",
         lambda: {
-            "configured": True, "state": "qr",
-            "qr_png_data_url": "data:image/png;base64,iVBORw0KGgo=",
-            "me_phone": None, "me_name": None, "error": "",
+            "configured": True, "error": "",
+            "sessions": {"1": {
+                "configured": True, "state": "qr",
+                "qr_png_data_url": "data:image/png;base64,iVBORw0KGgo=",
+                "me_phone": None, "me_name": None, "error": "",
+            }},
         },
     )
     resp = client.get("/whatsapp-qr")

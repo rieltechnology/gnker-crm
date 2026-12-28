@@ -3,9 +3,17 @@
 COMPLETELY SEPARATE from the official Cloud API tables
 (`whatsapp_accounts` / `whatsapp_conversations` /
 `whatsapp_messages`): the QR channel is a throwaway-number trial
-over an unofficial protocol, so its conversations and messages
-live in their own tables and never mix with official customer
-conversations, broadcast quotas or automation.
+over an unofficial protocol, so its accounts, conversations and
+messages live in their own tables and never mix with official
+customer conversations, broadcast quotas or automation.
+
+Multi small-number support (2026-12-28): each throwaway number is
+a `WhatsappQrAccount` row with its own enabled switch, risk
+confirmation and gateway session (auth dir per account in the
+gateway). Conversations belong to exactly one account, so the
+same peer talking to two small numbers is two isolated
+conversations. The company numbers 180/188 are blacklisted for
+every account (enforced in app/services/whatsapp_qr.py).
 
 All status / direction columns are plain varchar — never Postgres
 enums (same rule as Messenger/WhatsApp; Alembic does not create
@@ -14,35 +22,75 @@ enum types for new columns).
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
 
-# Message direction (plain varchar).
 DIRECTION_INCOMING = "incoming"
 DIRECTION_OUTGOING = "outgoing"
 
-# Message status (plain varchar): received (incoming);
-# sent / failed (outgoing).
 STATUS_RECEIVED = "received"
 STATUS_SENT = "sent"
 STATUS_FAILED = "failed"
 
 
-class WhatsappQrConversation(Base):
-    """One row per peer phone on the QR (small-number) channel."""
+class WhatsappQrAccount(Base):
+    """One throwaway small number on the QR channel.
 
-    __tablename__ = "whatsapp_qr_conversations"
+    `phone` is the number the admin declared; the gateway reports
+    the actually-bound number (me_phone) and the router hard-
+    rejects a mismatch or a blacklisted company number.
+    """
+
+    __tablename__ = "whatsapp_qr_accounts"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     site_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("sites.id"), default=1, index=True
     )
-    # Peer number, bare digits with country code (e.g. 85291234567).
-    peer_phone: Mapped[str] = mapped_column(
+    label: Mapped[str] = mapped_column(String(80), default="")
+    phone: Mapped[str] = mapped_column(
         String(30), nullable=False, unique=True
     )
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    risk_confirmed_at: Mapped[str] = mapped_column(String(40), default="")
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow
+    )
+
+
+class WhatsappQrConversation(Base):
+    """One row per (account, peer phone) on the QR channel."""
+
+    __tablename__ = "whatsapp_qr_conversations"
+    __table_args__ = (
+        UniqueConstraint(
+            "account_id", "peer_phone",
+            name="uq_whatsapp_qr_conv_account_peer",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("sites.id"), default=1, index=True
+    )
+    account_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("whatsapp_qr_accounts.id"),
+        nullable=False,
+        index=True,
+    )
+    peer_phone: Mapped[str] = mapped_column(String(30), nullable=False)
     peer_name: Mapped[str] = mapped_column(String(255), default="")
     unread: Mapped[int] = mapped_column(Integer, default=0)
     last_message_at: Mapped[datetime | None] = mapped_column(DateTime)
@@ -58,16 +106,14 @@ class WhatsappQrMessage(Base):
     conversation_id: Mapped[int] = mapped_column(
         ForeignKey("whatsapp_qr_conversations.id"), nullable=False, index=True
     )
-    # incoming / outgoing (plain varchar, see constants above).
     direction: Mapped[str] = mapped_column(String(20), nullable=False)
     body_text: Mapped[str] = mapped_column(Text, default="")
-    # Baileys message id; unique dedup key for gateway redelivery
-    # and for the fromMe echo of our own sends. NULL when the
-    # gateway returned no id.
+    # Baileys message id; dedup key scoped to the conversation
+    # (the same provider id may appear under two small-number
+    # accounts). NULL when the gateway returned no id.
     provider_id: Mapped[str | None] = mapped_column(
-        String(255), unique=True
+        String(255), index=True
     )
-    # received / sent / failed (plain varchar).
     status: Mapped[str] = mapped_column(String(30), default=STATUS_RECEIVED)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, index=True

@@ -1,13 +1,16 @@
 """HTTP client for the Baileys QR gateway (gateway/whatsapp-qr).
 
-Configured purely by env, read on every call so deployment changes
-need no code change:
+One gateway process holds one session PER small-number account
+(multi-session, auth dir per account). Every call carries the
+account_id so sessions never cross.
+
+Configured purely by env, read on every call:
 
 - WHATSAPP_QR_GATEWAY_URL    e.g. http://whatsapp-qr-gateway:8791
   (compose-internal only, never a public port)
 - WHATSAPP_QR_GATEWAY_SECRET shared secret, sent as
   X-Gateway-Secret; the gateway posts inbound events back to
-  /api/whatsapp-qr/events with the same header.
+  /api/whatsapp-qr/events with the same header and account_id.
 
 Unconfigured or unreachable gateway is an honest, non-error state:
 the page shows 「网关未部署」 and nothing raises. This client never
@@ -34,14 +37,9 @@ def is_configured() -> bool:
 
 
 def _call(method: str, path: str, payload: dict | None = None):
-    """Returns (ok, data). data is the gateway JSON on success, an
-    error string otherwise. Never raises."""
     if not is_configured():
         return False, "网关未部署（未配置 WHATSAPP_QR_GATEWAY_URL / SECRET）"
     try:
-        # trust_env=False: the gateway is a compose-internal
-        # service and must never go through an HTTP proxy from
-        # the environment.
         with httpx.Client(trust_env=False, timeout=_TIMEOUT) as client:
             resp = client.request(
                 method,
@@ -60,51 +58,61 @@ def _call(method: str, path: str, payload: dict | None = None):
     return True, data
 
 
-def fetch_status() -> dict:
-    """Gateway status for the page. Always returns a dict with
-    `configured` and `state`; state is 'unconfigured' when the
-    gateway env is missing and 'unreachable' when it does not
-    answer — the page renders both honestly instead of erroring."""
-    if not is_configured():
-        return {
-            "configured": False,
-            "state": "unconfigured",
-            "qr_png_data_url": None,
-            "me_phone": None,
-            "me_name": None,
-            "error": "",
-        }
-    ok, data = _call("GET", "/status")
-    if not ok:
-        return {
-            "configured": True,
-            "state": "unreachable",
-            "qr_png_data_url": None,
-            "me_phone": None,
-            "me_name": None,
-            "error": str(data),
-        }
+def _status_dict(state, data=None, error=""):
+    data = data or {}
     return {
-        "configured": True,
-        "state": data.get("state") or "disconnected",
+        "configured": state != "unconfigured",
+        "state": state,
         "qr_png_data_url": data.get("qr_png_data_url"),
         "me_phone": data.get("me_phone"),
         "me_name": data.get("me_name"),
-        "error": "",
+        "error": error,
     }
 
 
-def connect():
-    """Start QR login on the gateway. Returns (ok, data_or_error)."""
-    return _call("POST", "/connect", {})
+def fetch_status(account_id=None) -> dict:
+    """One account's gateway status. Always returns a dict with
+    `configured` and `state`."""
+    if not is_configured():
+        return _status_dict("unconfigured")
+    path = "/status"
+    if account_id:
+        path += f"?account_id={int(account_id)}"
+    ok, data = _call("GET", path)
+    if not ok:
+        return _status_dict("unreachable", error=str(data))
+    return _status_dict(data.get("state") or "disconnected", data)
 
 
-def logout():
-    """Disconnect + wipe gateway auth. Returns (ok, data_or_error)."""
-    return _call("POST", "/logout", {})
+def fetch_statuses() -> dict:
+    """All sessions: {configured, error, sessions: {account_id:
+    status_dict}}. One HTTP call for the account list page."""
+    if not is_configured():
+        return {"configured": False, "error": "", "sessions": {}}
+    ok, data = _call("GET", "/statuses")
+    if not ok:
+        return {"configured": True, "error": str(data), "sessions": {}}
+    sessions = {}
+    for key, value in (data.get("sessions") or {}).items():
+        if isinstance(value, dict):
+            sessions[str(key)] = _status_dict(
+                value.get("state") or "disconnected", value
+            )
+    return {"configured": True, "error": "", "sessions": sessions}
 
 
-def send_text(to: str, text: str):
-    """Single text message. Returns (ok, data_or_error); data
-    carries provider_id on success. No broadcast exists."""
-    return _call("POST", "/send", {"to": to, "text": text})
+def connect(account_id=None):
+    return _call("POST", "/connect", {"account_id": account_id})
+
+
+def logout(account_id=None):
+    """Disconnect + wipe that account's gateway auth."""
+    return _call("POST", "/logout", {"account_id": account_id})
+
+
+def send_text(to: str, text: str, account_id=None):
+    """Single text message from one account. No broadcast exists."""
+    return _call(
+        "POST", "/send",
+        {"to": to, "text": text, "account_id": account_id},
+    )

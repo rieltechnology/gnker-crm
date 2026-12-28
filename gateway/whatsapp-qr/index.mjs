@@ -2,25 +2,39 @@
  * WhatsApp QR gateway — Baileys (unofficial WhatsApp Web protocol).
  *
  * COMPLETELY SEPARATE from the official Cloud API channel: this
- * process holds one scanned session for a disposable/throwaway
- * number only. It has no broadcast endpoint, no automation hooks,
- * and no access to official conversations. The CRM enforces the
- * company-number blacklist; this gateway just reports who it is
- * bound to (me_phone) so the CRM can hard-reject a wrong scan.
+ * process holds scanned sessions for disposable/throwaway numbers
+ * only. It has no broadcast endpoint, no automation hooks, and no
+ * access to official conversations. The CRM enforces the
+ * company-number blacklist per account; this gateway just reports
+ * who each session is bound to (me_phone) so the CRM can
+ * hard-reject a wrong scan.
  *
- * API (all but /health require header X-Gateway-Secret == env
+ * Multi small-number architecture: ONE process, one Baileys
+ * socket + auth dir PER account (AUTH_DIR/<account_id>), sessions
+ * in a Map keyed by account_id. Chosen over one container per
+ * account because accounts are added dynamically in the CRM UI
+ * (containers cannot be spawned per UI action) and memory is
+ * shared: ~60-80MB base + ~25-45MB per session, vs ~80-150MB
+ * per container. MAX_SESSIONS (default 10) caps the budget;
+ * mem_limit 512m recommended. A legacy single-account auth state
+ * at AUTH_DIR root is adopted by the first account that connects
+ * (moved into its dir) so the existing scanned login survives.
+ *
+ * API (all but /health require header X-Gateway-Secret matching
  * GATEWAY_SECRET; with no secret configured everything is refused):
- *   GET  /status  -> {state, qr_png_data_url, me_phone, me_name}
- *                    state: disconnected|qr|connecting|connected
- *   POST /connect -> start QR login (idempotent)
- *   POST /logout  -> disconnect and wipe auth state
- *   POST /send    -> {to, text} single text message only
+ *   GET  /status?account_id=N   -> {account_id, state, ...}
+ *   GET  /statuses              -> {sessions: {N: {state, ...}}}
+ *   POST /connect {account_id}  -> start QR login (idempotent)
+ *   POST /logout  {account_id}  -> disconnect + wipe that auth
+ *   POST /send    {account_id, to, text} single text only
+ * Calls without account_id use the legacy "default" session
+ * (auth at AUTH_DIR root) for backward compatibility.
  *
  * Inbound messages and connection-state changes are POSTed to env
- * CRM_WEBHOOK_URL with the same secret header.
+ * CRM_WEBHOOK_URL with the same secret header and account_id.
  */
 import http from 'node:http';
-import { mkdir, readdir, rm } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
 import QRCode from 'qrcode';
 import {
@@ -35,22 +49,50 @@ const HOST = process.env.HOST || '0.0.0.0';
 const SECRET = process.env.GATEWAY_SECRET || '';
 const CRM_WEBHOOK_URL = process.env.CRM_WEBHOOK_URL || '';
 const AUTH_DIR = process.env.AUTH_DIR || '/data/auth';
+const MAX_SESSIONS = Number(process.env.MAX_SESSIONS || 10);
 
-let sock = null;
-let state = 'disconnected'; // disconnected | qr | connecting | connected
-let qrPngDataUrl = null;
-let mePhone = null;
-let meName = null;
-let reconnectAttempt = 0;
-let reconnectTimer = null;
-let wantConnected = false; // only auto-reconnect after explicit /connect
-let starting = false;
+const sessions = new Map(); // key -> session object
+let legacyAdopted = false;
 
 function log(...args) {
   console.log(new Date().toISOString(), ...args);
 }
 
-async function notifyCrm(payload) {
+function sessionKey(accountId) {
+  if (accountId === null || accountId === undefined || accountId === '') {
+    return 'default';
+  }
+  const key = String(accountId);
+  // Numeric CRM account ids only — never a path fragment.
+  return /^\d+$/.test(key) ? key : null;
+}
+
+function authDirFor(key) {
+  return key === 'default' ? AUTH_DIR : `${AUTH_DIR}/${key}`;
+}
+
+function getSession(key) {
+  let session = sessions.get(key);
+  if (!session) {
+    session = {
+      key,
+      accountId: key === 'default' ? null : Number(key),
+      sock: null,
+      state: 'disconnected', // disconnected|qr|connecting|connected
+      qrPngDataUrl: null,
+      mePhone: null,
+      meName: null,
+      reconnectAttempt: 0,
+      reconnectTimer: null,
+      wantConnected: false,
+      starting: false,
+    };
+    sessions.set(key, session);
+  }
+  return session;
+}
+
+async function notifyCrm(session, payload) {
   if (!CRM_WEBHOOK_URL) return;
   try {
     const res = await fetch(CRM_WEBHOOK_URL, {
@@ -59,7 +101,7 @@ async function notifyCrm(payload) {
         'content-type': 'application/json',
         'x-gateway-secret': SECRET,
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ account_id: session.accountId, ...payload }),
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) log('crm webhook non-ok', res.status, payload.type);
@@ -68,46 +110,82 @@ async function notifyCrm(payload) {
   }
 }
 
-function statusPayload() {
+function statusPayload(session) {
   return {
-    state,
-    qr_png_data_url: state === 'qr' ? qrPngDataUrl : null,
-    me_phone: mePhone,
-    me_name: meName,
+    account_id: session.accountId,
+    state: session.state,
+    qr_png_data_url: session.state === 'qr' ? session.qrPngDataUrl : null,
+    me_phone: session.mePhone,
+    me_name: session.meName,
   };
 }
 
-async function setState(next) {
-  const changed = next !== state;
-  state = next;
-  if (next !== 'qr') qrPngDataUrl = next === 'connected' ? null : qrPngDataUrl;
+async function setState(session, next) {
+  const changed = next !== session.state;
+  session.state = next;
+  if (next !== 'qr') {
+    session.qrPngDataUrl =
+      next === 'connected' ? null : session.qrPngDataUrl;
+  }
   if (changed) {
-    log('state ->', next, mePhone ? `me=${mePhone}` : '');
-    await notifyCrm({
+    log(
+      `[${session.key}] state ->`, next,
+      session.mePhone ? `me=${session.mePhone}` : '',
+    );
+    await notifyCrm(session, {
       type: 'connection',
       state: next,
-      me_phone: mePhone,
-      me_name: meName,
+      me_phone: session.mePhone,
+      me_name: session.meName,
     });
   }
 }
 
-async function clearAuthDir() {
-  await mkdir(AUTH_DIR, { recursive: true });
-  for (const name of await readdir(AUTH_DIR)) {
-    await rm(`${AUTH_DIR}/${name}`, { recursive: true, force: true });
+async function clearAuthDir(key) {
+  const dir = authDirFor(key);
+  await mkdir(dir, { recursive: true });
+  for (const name of await readdir(dir)) {
+    // Root dir also holds per-account subdirs — never wipe those
+    // when clearing the legacy default session.
+    if (key === 'default' && /^\d+$/.test(name)) continue;
+    await rm(`${dir}/${name}`, { recursive: true, force: true });
   }
 }
 
-function scheduleReconnect() {
-  if (!wantConnected || reconnectTimer) return;
-  reconnectAttempt += 1;
-  // Exponential backoff 2s -> 60s cap; never hammer WhatsApp.
-  const delay = Math.min(60000, 2000 * 2 ** (reconnectAttempt - 1));
-  log(`reconnect in ${delay}ms (attempt ${reconnectAttempt})`);
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    startSocket().catch((err) => log('reconnect failed', String(err)));
+async function adoptLegacyAuth(key) {
+  // One-time: move a pre-multi-account auth state (files at
+  // AUTH_DIR root) into the first real account's dir.
+  if (key === 'default' || legacyAdopted) return;
+  legacyAdopted = true;
+  const dir = authDirFor(key);
+  await mkdir(dir, { recursive: true });
+  const existing = await readdir(dir).catch(() => []);
+  if (existing.length) return;
+  const rootEntries = await readdir(AUTH_DIR).catch(() => []);
+  for (const name of rootEntries) {
+    if (/^\d+$/.test(name)) continue; // other accounts' dirs
+    const from = `${AUTH_DIR}/${name}`;
+    const info = await stat(from).catch(() => null);
+    if (!info?.isFile()) continue;
+    await rename(from, `${dir}/${name}`).catch((err) =>
+      log(`[${key}] legacy auth adopt failed`, name, String(err)),
+    );
+  }
+  log(`[${key}] adopted legacy auth state if present`);
+}
+
+function scheduleReconnect(session) {
+  if (!session.wantConnected || session.reconnectTimer) return;
+  session.reconnectAttempt += 1;
+  const delay = Math.min(
+    60000, 2000 * 2 ** (session.reconnectAttempt - 1),
+  );
+  log(`[${session.key}] reconnect in ${delay}ms (attempt ${session.reconnectAttempt})`);
+  session.reconnectTimer = setTimeout(() => {
+    session.reconnectTimer = null;
+    startSocket(session).catch((err) =>
+      log(`[${session.key}] reconnect failed`, String(err)),
+    );
   }, delay);
 }
 
@@ -122,66 +200,72 @@ function extractText(message) {
   );
 }
 
-async function startSocket() {
-  if (sock || starting) return;
-  starting = true;
+async function startSocket(session) {
+  if (session.sock || session.starting) return;
+  session.starting = true;
   try {
-    await mkdir(AUTH_DIR, { recursive: true });
+    await adoptLegacyAuth(session.key);
+    const dir = authDirFor(session.key);
+    await mkdir(dir, { recursive: true });
     const { state: authState, saveCreds } =
-      await useMultiFileAuthState(AUTH_DIR);
-    await setState('connecting');
-    sock = makeWASocket({
+      await useMultiFileAuthState(dir);
+    await setState(session, 'connecting');
+    const sock = makeWASocket({
       auth: authState,
-      // Normal desktop Chrome identity, as a person scanning from
-      // WhatsApp Web would present. Not disguised as anything else.
-      browser: Browsers?.windows ? Browsers.windows('Chrome') : ['Windows', 'Chrome', '126.0.0.0'],
+      browser: Browsers?.windows
+        ? Browsers.windows('Chrome')
+        : ['Windows', 'Chrome', '126.0.0.0'],
       markOnlineOnConnect: false,
       syncFullHistory: false,
       generateHighQualityLinkPreview: false,
     });
+    session.sock = sock;
 
     sock.ev.on('creds.update', saveCreds);
 
     sock.ev.on('connection.update', async (update) => {
+      if (session.sock !== sock) return; // superseded socket
       const { connection, lastDisconnect, qr } = update;
       if (qr) {
         try {
-          qrPngDataUrl = await QRCode.toDataURL(qr, { width: 320, margin: 2 });
+          session.qrPngDataUrl = await QRCode.toDataURL(qr, {
+            width: 320, margin: 2,
+          });
         } catch (err) {
-          log('qr render failed', String(err));
-          qrPngDataUrl = null;
+          log(`[${session.key}] qr render failed`, String(err));
+          session.qrPngDataUrl = null;
         }
-        await setState('qr');
+        await setState(session, 'qr');
       }
       if (connection === 'open') {
-        reconnectAttempt = 0;
+        session.reconnectAttempt = 0;
         const me = sock?.user || {};
-        // me.id looks like "85291234567:12@s.whatsapp.net".
-        mePhone = (me.id || '').split('@')[0].split(':')[0] || null;
-        meName = me.name || me.verifiedName || null;
-        await setState('connected');
+        session.mePhone =
+          (me.id || '').split('@')[0].split(':')[0] || null;
+        session.meName = me.name || me.verifiedName || null;
+        await setState(session, 'connected');
       }
       if (connection === 'close') {
         const statusCode =
           lastDisconnect?.error?.output?.statusCode ??
           lastDisconnect?.error?.output?.payload?.statusCode;
-        log('connection closed, statusCode =', statusCode);
-        sock = null;
+        log(`[${session.key}] connection closed, statusCode =`, statusCode);
+        session.sock = null;
         if (statusCode === DisconnectReason.loggedOut) {
-          // Session invalidated / logged out from the phone: wipe
-          // auth so the next /connect starts a fresh QR login.
-          wantConnected = false;
-          mePhone = null;
-          meName = null;
-          await clearAuthDir().catch((err) => log('clear auth failed', String(err)));
-          await setState('disconnected');
+          session.wantConnected = false;
+          session.mePhone = null;
+          session.meName = null;
+          await clearAuthDir(session.key).catch((err) =>
+            log(`[${session.key}] clear auth failed`, String(err)),
+          );
+          await setState(session, 'disconnected');
           return;
         }
-        if (wantConnected) {
-          await setState('connecting');
-          scheduleReconnect();
+        if (session.wantConnected) {
+          await setState(session, 'connecting');
+          scheduleReconnect(session);
         } else {
-          await setState('disconnected');
+          await setState(session, 'disconnected');
         }
       }
     });
@@ -190,15 +274,14 @@ async function startSocket() {
       if (type !== 'notify') return;
       for (const msg of messages || []) {
         const jid = msg.key?.remoteJid || '';
-        // 1:1 chats only: no groups, no status/broadcast lists.
         if (!jid.endsWith('@s.whatsapp.net')) continue;
         const text = extractText(msg.message);
         if (!text) continue;
         const peerPhone = jid.split('@')[0].split(':')[0];
-        await notifyCrm({
+        await notifyCrm(session, {
           type: 'message',
           direction: msg.key?.fromMe ? 'outgoing' : 'incoming',
-          me_phone: mePhone,
+          me_phone: session.mePhone,
           peer_phone: peerPhone,
           peer_name: msg.pushName || '',
           text,
@@ -210,18 +293,18 @@ async function startSocket() {
       }
     });
   } finally {
-    starting = false;
+    session.starting = false;
   }
 }
 
-async function logout() {
-  wantConnected = false;
-  if (reconnectTimer) {
-    clearTimeout(reconnectTimer);
-    reconnectTimer = null;
+async function logout(session) {
+  session.wantConnected = false;
+  if (session.reconnectTimer) {
+    clearTimeout(session.reconnectTimer);
+    session.reconnectTimer = null;
   }
-  const current = sock;
-  sock = null;
+  const current = session.sock;
+  session.sock = null;
   if (current) {
     try {
       await current.logout();
@@ -229,15 +312,17 @@ async function logout() {
       try { current.end?.(undefined); } catch { /* already closed */ }
     }
   }
-  mePhone = null;
-  meName = null;
-  qrPngDataUrl = null;
-  await clearAuthDir().catch((err) => log('clear auth failed', String(err)));
-  await setState('disconnected');
+  session.mePhone = null;
+  session.meName = null;
+  session.qrPngDataUrl = null;
+  await clearAuthDir(session.key).catch((err) =>
+    log(`[${session.key}] clear auth failed`, String(err)),
+  );
+  await setState(session, 'disconnected');
 }
 
 function secretOk(req) {
-  if (!SECRET) return false; // unconfigured gateway refuses everything
+  if (!SECRET) return false;
   const given = req.headers['x-gateway-secret'] || '';
   const a = Buffer.from(String(given));
   const b = Buffer.from(SECRET);
@@ -245,9 +330,8 @@ function secretOk(req) {
 }
 
 function sendJson(res, code, payload) {
-  const body = JSON.stringify(payload);
   res.writeHead(code, { 'content-type': 'application/json' });
-  res.end(body);
+  res.end(JSON.stringify(payload));
 }
 
 async function readJson(req) {
@@ -266,7 +350,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', 'http://localhost');
   try {
     if (req.method === 'GET' && url.pathname === '/health') {
-      return sendJson(res, 200, { ok: true });
+      return sendJson(res, 200, { ok: true, sessions: sessions.size });
     }
     if (!secretOk(req)) {
       return sendJson(res, SECRET ? 401 : 503, {
@@ -274,36 +358,65 @@ const server = http.createServer(async (req, res) => {
         error: SECRET ? 'bad secret' : 'gateway secret not configured',
       });
     }
+    if (req.method === 'GET' && url.pathname === '/statuses') {
+      const out = {};
+      for (const session of sessions.values()) {
+        out[session.key] = statusPayload(session);
+      }
+      return sendJson(res, 200, { ok: true, sessions: out });
+    }
     if (req.method === 'GET' && url.pathname === '/status') {
-      return sendJson(res, 200, statusPayload());
+      const key = sessionKey(url.searchParams.get('account_id'));
+      if (key === null) {
+        return sendJson(res, 400, { ok: false, error: 'invalid account_id' });
+      }
+      return sendJson(res, 200, statusPayload(getSession(key)));
     }
-    if (req.method === 'POST' && url.pathname === '/connect') {
-      wantConnected = true;
-      reconnectAttempt = 0;
-      if (!sock) await startSocket();
-      return sendJson(res, 200, { ok: true, ...statusPayload() });
-    }
-    if (req.method === 'POST' && url.pathname === '/logout') {
-      await logout();
-      return sendJson(res, 200, { ok: true, ...statusPayload() });
-    }
-    if (req.method === 'POST' && url.pathname === '/send') {
-      // Single text message only. There is deliberately no
-      // broadcast / bulk endpoint on this channel.
+    if (req.method === 'POST' &&
+        ['/connect', '/logout', '/send'].includes(url.pathname)) {
       const body = await readJson(req);
+      const key = sessionKey(body.account_id);
+      if (key === null) {
+        return sendJson(res, 400, { ok: false, error: 'invalid account_id' });
+      }
+      const session = getSession(key);
+      if (url.pathname === '/connect') {
+        const active = [...sessions.values()].filter(
+          (s) => s.wantConnected || s.sock,
+        ).length;
+        if (!session.wantConnected && !session.sock &&
+            active >= MAX_SESSIONS) {
+          return sendJson(res, 429, {
+            ok: false,
+            error: `gateway session limit ${MAX_SESSIONS} reached`,
+          });
+        }
+        session.wantConnected = true;
+        session.reconnectAttempt = 0;
+        if (!session.sock) await startSocket(session);
+        return sendJson(res, 200, { ok: true, ...statusPayload(session) });
+      }
+      if (url.pathname === '/logout') {
+        await logout(session);
+        return sendJson(res, 200, { ok: true, ...statusPayload(session) });
+      }
+      // /send — single text only, deliberately no broadcast.
       const to = String(body.to || '').replace(/\D+/g, '');
       const text = String(body.text || '').trim();
       if (!to || to.length < 8 || to.length > 15) {
         return sendJson(res, 400, { ok: false, error: 'invalid to' });
       }
       if (!text) return sendJson(res, 400, { ok: false, error: 'empty text' });
-      if (state !== 'connected' || !sock) {
-        return sendJson(res, 409, { ok: false, error: 'not connected', state });
+      if (session.state !== 'connected' || !session.sock) {
+        return sendJson(res, 409, {
+          ok: false, error: 'not connected', state: session.state,
+        });
       }
-      const sent = await sock.sendMessage(`${to}@s.whatsapp.net`, { text });
+      const sent = await session.sock.sendMessage(
+        `${to}@s.whatsapp.net`, { text },
+      );
       return sendJson(res, 200, {
-        ok: true,
-        provider_id: sent?.key?.id || null,
+        ok: true, provider_id: sent?.key?.id || null,
       });
     }
     return sendJson(res, 404, { ok: false, error: 'not found' });
@@ -314,7 +427,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  log(`whatsapp-qr gateway listening on ${HOST}:${PORT} (auth dir ${AUTH_DIR})`);
+  log(`whatsapp-qr gateway listening on ${HOST}:${PORT} (auth dir ${AUTH_DIR}, max sessions ${MAX_SESSIONS})`);
   if (!SECRET) log('WARNING: GATEWAY_SECRET not set — all API calls refused');
   if (!CRM_WEBHOOK_URL) log('WARNING: CRM_WEBHOOK_URL not set — inbound messages will not reach the CRM');
 });
