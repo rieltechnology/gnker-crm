@@ -80,13 +80,13 @@
     <div class="cand-filter-group">
       <span class="cand-filter-label">批量（勾选下方卡片）</span>
       <button class="btn btn-sm btn-primary" type="submit" name="action" value="approve">批量通过</button>
-      <button class="btn btn-sm" type="submit" name="action" value="reject">批量丢弃</button>
+      <button class="btn btn-sm" type="submit" name="action" value="reject" onclick="return confirmBulkReject()">批量丢弃</button>
       <button class="btn btn-sm" type="submit" name="action" value="screen">批量 AI 筛查（≤20）</button>
     </div>
     <div class="cand-filter-group">
       <span class="cand-filter-label">按门槛一键</span>
-      <button class="btn btn-sm" type="submit" name="rule" value="approve_high">通过 ICP ≥ {{ icp_profile.approve_threshold }} 分的全部</button>
-      <button class="btn btn-sm" type="submit" name="rule" value="reject_low">丢弃 AI 不匹配且低分的全部</button>
+      <button class="btn btn-sm" type="submit" name="rule" value="approve_high" onclick="return confirm('确定通过 ICP ≥ {{ icp_profile.approve_threshold }} 分的全部 {{ approve_high_count }} 家候选吗？通过只建线索和暂停中的序列，不会发信。')">通过 ICP ≥ {{ icp_profile.approve_threshold }} 分的全部（{{ approve_high_count }}）</button>
+      <button class="btn btn-sm" type="submit" name="rule" value="reject_low" onclick="return confirm('确定丢弃 AI 不匹配且低分的全部 {{ reject_low_count }} 家候选吗？丢弃后可在「已丢弃」里恢复。')">丢弃 AI 不匹配且低分的全部（{{ reject_low_count }}）</button>
     </div>
   </div>
   <p class="cand-note">通过只建线索和暂停中的序列，不会发信；发送要在看板启动序列并打开发送开关（获客设置）。</p>
@@ -238,27 +238,27 @@
         <input type="hidden" name="company_name" value="{{ c.company_name }}">
         <input type="tel" name="peer_phone" placeholder="WhatsApp号码(带国家码)" required style="width:170px">
         <select name="template_key"><option value="presenter_intro">演示器话术</option><option value="aio_intro">一体机话术</option></select>
-        <button class="btn btn-sm" type="submit">WhatsApp获客入队</button>
+        <button class="btn btn-sm btn-ghost" type="submit">WhatsApp获客入队</button>
       </form>
       <form method="post" action="/whatsapp-qr/candidate/{{ c.id }}/harvest-enqueue" title="从官网公布的 wa.me 链接补全 WhatsApp 号码并入小号获客队列">
         <select name="template_key"><option value="presenter_intro">演示器话术</option><option value="aio_intro">一体机话术</option></select>
-        <button class="btn btn-sm" type="submit">{% if c.whatsapp_phone %}官网号 +{{ c.whatsapp_phone }} 入队{% else %}官网补号入队{% endif %}</button>
+        <button class="btn btn-sm btn-ghost" type="submit">{% if c.whatsapp_phone %}官网号 +{{ c.whatsapp_phone }} 入队{% else %}官网补号入队{% endif %}</button>
       </form>
       <form method="post" action="/acquisition/candidates/{{ c.id }}/rescreen">
         <input type="hidden" name="engine" value="agnes">
-        <button class="btn btn-sm" type="submit" title="用 Agnes 重新调研这家">Agnes 重跑</button>
+        <button class="btn btn-sm btn-ghost" type="submit" title="用 Agnes 重新调研这家">Agnes 重跑</button>
       </form>
       <form method="post" action="/acquisition/candidates/{{ c.id }}/rescreen">
         <input type="hidden" name="engine" value="deepseek">
-        <button class="btn btn-sm" type="submit" title="用 DeepSeek（付费）重新调研这家，对比精度">DeepSeek 重跑</button>
+        <button class="btn btn-sm btn-ghost" type="submit" title="用 DeepSeek（付费）重新调研这家，对比精度">DeepSeek 重跑</button>
       </form>
       <form method="post" action="/acquisition/candidates/{{ c.id }}/rescreen">
         <input type="hidden" name="engine" value="custom">
-        <button class="btn btn-sm" type="submit" title="用自定义 AI（OpenAI 兼容）重新调研这家">自定义 AI 重跑</button>
+        <button class="btn btn-sm btn-ghost" type="submit" title="用自定义 AI（OpenAI 兼容）重新调研这家">自定义 AI 重跑</button>
       </form>
       {% if c.ai_screened_at and (c.ai_fit == 'likely_distributor' or (c.ai_score or 0) >= 80) %}
       <form method="post" action="/acquisition/candidates/{{ c.id }}/enrich">
-        <button class="btn btn-sm" type="submit" title="爬官网找邮箱，Hunter 验过才算已验证；只给高分候选补邮箱">富化</button>
+        <button class="btn btn-sm btn-ghost" type="submit" title="爬官网找邮箱，Hunter 验过才算已验证；只给高分候选补邮箱">富化</button>
       </form>
       {% elif not c.ai_screened_at %}
       <span class="cand-note">先做 AI 预审，高分的才能富化。</span>
@@ -275,4 +275,14 @@
   <p class="empty">这里还没有候选。定时搜索每天跑一次（默认 6 条查询），挖到的新公司会出现在这里等你审核。</p>
   {% endif %}
 </section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  function confirmBulkReject() {
+    var n = document.querySelectorAll('#bulk-form input[name="ids"]:checked').length;
+    if (!n) { alert('先勾选要丢弃的候选卡片。'); return false; }
+    return confirm('确定批量丢弃勾选的 ' + n + ' 家候选吗？丢弃后可在「已丢弃」里恢复。');
+  }
+</script>
 {% endblock %}

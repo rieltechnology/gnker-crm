@@ -35,8 +35,8 @@
         <td>
           <a class="btn btn-sm" href="/companies?segment={{ row.segment.id }}">看公司</a>
           <a class="btn btn-sm" href="/whatsapp/broadcasts/new?segment={{ row.segment.id }}">用于群发</a>
-          <form method="post" action="/segments/{{ row.segment.id }}/delete" style="display:inline">
-            <button class="btn btn-sm" type="submit">删除</button>
+          <form method="post" action="/segments/{{ row.segment.id }}/delete" style="display:inline" onsubmit="return confirm('确定删除分群「{{ row.segment.name | replace("'", "") | replace('"', "") }}」吗？该分群目前匹配 {{ row.count }} 家公司；删除只删筛选条件，不删公司。')">
+            <button class="btn btn-sm btn-danger" type="submit">删除</button>
           </form>
         </td>
       </tr>

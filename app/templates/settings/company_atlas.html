@@ -24,7 +24,7 @@
     累计产出 {{ card.total_output or 0 }} 家。</p>
   {% if card.last_summary %}<p class="text-muted"><strong>最近汇总：</strong>{{ card.last_summary }}</p>{% endif %}
   <div class="form-actions" style="display:flex;gap:8px;flex-wrap:wrap">
-    <form method="post" action="/settings/company-atlas/pull" style="margin:0">
+    <form method="post" action="/settings/company-atlas/pull" style="margin:0" onsubmit="return confirm('确定手动拉一次吗？将花 {{ plan_credits }} credits（每月免费额度 {{ monthly_credits }}），名单进候选队列待审核，不会自动发信。')">
       <button class="btn btn-primary" type="submit">手动拉一次（花 {{ plan_credits }} credits）</button>
     </form>
     <form method="post" action="/settings/company-atlas/connect" style="margin:0">

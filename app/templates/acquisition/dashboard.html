@@ -10,8 +10,8 @@
 <div class="alert alert-info">已恢复为模板首封。</div>
 {% elif notice.startswith("custom-error:") %}
 <div class="alert alert-error">定制首封未保存：{{ notice[13:] }}</div>
-{% elif notice == "test-sent" %}
-<div class="alert alert-info">测试邮件已发送到 dsarewkopmn@gmail.com（主题带 [TEST]），不占用每日上限、未改变序列状态。</div>
+{% elif notice.startswith("test-sent") %}
+<div class="alert alert-info">测试邮件已发送到 {{ notice[10:] or "你的邮箱" }}（主题带 [TEST]），不占用每日上限、未改变序列状态。</div>
 {% elif notice.startswith("test-failed:") %}
 <div class="alert alert-error">测试邮件发送失败：{{ notice[12:] }}</div>
 {% elif notice == "email-fixed" %}
@@ -100,8 +100,8 @@
     待启动序列 {{ waiting_sequences }} 个
   </p>
   {% if waiting_sequences %}
-  <form method="post" action="/acquisition/sequences/start" style="display:inline">
-    <button class="btn btn-sm btn-primary" type="submit">启动全部待启动序列（按每日上限错开）</button>
+  <form method="post" action="/acquisition/sequences/start" style="display:inline" onsubmit="return confirm('确定启动全部 {{ waiting_sequences }} 个待启动序列吗？{% if outreach_enabled %}发送护栏已开启，将按每日上限 {{ outreach_daily_cap }} 封错开发送开发信。{% else %}发送护栏目前关闭，启动后也不会发信，直到护栏打开。{% endif %}')">
+    <button class="btn btn-sm btn-primary" type="submit">启动全部待启动序列（{{ waiting_sequences }} 个，按每日上限错开）</button>
   </form>
   {% endif %}
   <form method="post" action="/acquisition/detect-replies" style="display:inline">

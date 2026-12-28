@@ -391,9 +391,12 @@ def test_send_test_email_no_side_effects(client):
     acq.set_custom_step1(db, lead, CUSTOM_SUBJECT, CUSTOM_BODY)
     acq.start_sequence(db, lead)
     calls = []
-    result = acq.send_test_email(db, lead, send_fn=_fake_send(calls))
+    result = acq.send_test_email(
+        db, lead, "operator@example.com", send_fn=_fake_send(calls))
     assert result["sent"] is True
-    assert calls[0]["to"] == ["dsarewkopmn@gmail.com"]
+    # Recipient is the current user's email, never a hardcoded one.
+    assert calls[0]["to"] == ["operator@example.com"]
+    assert result["recipient"] == "operator@example.com"
     assert calls[0]["subject"] == f"[TEST] {CUSTOM_SUBJECT}"
     assert "factory-direct option" in calls[0]["body"]
     assert "unsubscribe" in calls[0]["body"].lower()

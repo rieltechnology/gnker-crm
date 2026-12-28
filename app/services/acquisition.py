@@ -1262,16 +1262,17 @@ def detect_bounces(db: Session, now: datetime | None = None) -> list[int]:
 # Test send (pre-flight)
 # ---------------------------------------------------------------------
 
-TEST_RECIPIENT = "dsarewkopmn@gmail.com"
+def send_test_email(db: Session, lead: AcquisitionLead, recipient: str,
+                    send_fn=None) -> dict:
+    """Send this lead's rendered step-1 mail to the current user's
+    own mailbox as a pre-flight check.
 
-
-def send_test_email(db: Session, lead: AcquisitionLead, send_fn=None) -> dict:
-    """Send this lead's rendered step-1 mail to the operator's own
-    mailbox as a pre-flight check.
-
-    The subject is prefixed "[TEST] "; no OutreachSend row is
-    created (the daily cap is untouched) and no sequence state
-    changes. Returns {"sent": bool, "error": str}."""
+    ``recipient`` is the signed-in user's email (passed in by the
+    router) — never a hardcoded address, so whoever clicks gets the
+    test in their own inbox. The subject is prefixed "[TEST] "; no
+    OutreachSend row is created (the daily cap is untouched) and no
+    sequence state changes. Returns {"sent": bool, "error": str,
+    "recipient": str}."""
     send_fn = send_fn or send_mail
     from_email = resolve_from_email(db)
     account = (
@@ -1279,15 +1280,20 @@ def send_test_email(db: Session, lead: AcquisitionLead, send_fn=None) -> dict:
         if from_email
         else None
     )
+    recipient = (recipient or "").strip()
+    if "@" not in recipient:
+        return {"sent": False, "error": "当前账号没有可用邮箱，无法发送测试邮件",
+                "recipient": recipient}
     if account is None or not account.can_send:
-        return {"sent": False, "error": "发件邮箱未连接或无发送权限"}
+        return {"sent": False, "error": "发件邮箱未连接或无发送权限",
+                "recipient": recipient}
     subject, body = render_step1(db, lead)
     body = body + compliance_footer(lead)
     try:
-        send_fn(db, account, [TEST_RECIPIENT], [], f"[TEST] {subject}", body)
+        send_fn(db, account, [recipient], [], f"[TEST] {subject}", body)
     except Exception as e:  # noqa: BLE001 — report, never raise to UI
-        return {"sent": False, "error": str(e)[:300]}
-    return {"sent": True, "error": ""}
+        return {"sent": False, "error": str(e)[:300], "recipient": recipient}
+    return {"sent": True, "error": "", "recipient": recipient}
 
 
 # ---------------------------------------------------------------------

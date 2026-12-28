@@ -206,12 +206,33 @@ def candidates_page(
         .count()
         for s in CandidateStatus.ALL
     }
+    # Impact counts for the bulk-rule confirm dialogs (same filters
+    # as candidates_bulk, so the number shown is the number hit).
+    approve_threshold = int(icp_profile.get("approve_threshold", 70))
+    reject_threshold = int(icp_profile.get("auto_reject_threshold", 20))
+    approve_high_count = (
+        db.query(AcquisitionCandidate)
+        .filter(
+            AcquisitionCandidate.status == CandidateStatus.PENDING,
+            AcquisitionCandidate.icp_score >= approve_threshold,
+        )
+        .count()
+    )
+    reject_low_count = (
+        db.query(AcquisitionCandidate)
+        .filter(
+            AcquisitionCandidate.status == CandidateStatus.PENDING,
+            AcquisitionCandidate.icp_score < reject_threshold,
+            AcquisitionCandidate.ai_fit == "not_fit",
+        )
+        .count()
+    )
     return templates.TemplateResponse(
         request,
         "acquisition/candidates.html",
         page_ctx(
             request,
-            "acquisition",
+            "acquisition_candidates",
             pagination=pagination,
             status=status,
             counts=counts,
@@ -219,6 +240,8 @@ def candidates_page(
             ai_filter=ai_filter,
             tier_filter=tier_filter,
             icp_profile=icp_profile,
+            approve_high_count=approve_high_count,
+            reject_low_count=reject_low_count,
             ai_labels=CandidateAIFit.LABELS,
             ai_engine_labels=candidate_ai.ENGINE_DISPLAY,
             notice=notice,
@@ -446,7 +469,7 @@ def import_page(request: Request, source: str = ""):
     return templates.TemplateResponse(
         request,
         "acquisition/import.html",
-        page_ctx(request, "acquisition",
+        page_ctx(request, "acquisition_import",
                  customs_source=customs_sources.normalize_source(source),
                  customs_sources_list=customs_sources.SOURCES),
     )
@@ -468,7 +491,7 @@ async def import_preview(
         return templates.TemplateResponse(
             request,
             "acquisition/import.html",
-            page_ctx(request, "acquisition", error=str(e), payload=text, source=source),
+            page_ctx(request, "acquisition_import", error=str(e), payload=text, source=source),
             status_code=400,
         )
     preview = acq.preview_import(db, rows)
@@ -477,7 +500,7 @@ async def import_preview(
         "acquisition/import.html",
         page_ctx(
             request,
-            "acquisition",
+            "acquisition_import",
             preview=preview,
             payload=text,
             source=source,
@@ -502,7 +525,7 @@ async def import_confirm(
         return templates.TemplateResponse(
             request,
             "acquisition/import.html",
-            page_ctx(request, "acquisition", error=str(e), payload=text, source=source),
+            page_ctx(request, "acquisition_import", error=str(e), payload=text, source=source),
             status_code=400,
         )
     batch = acq.new_batch_id(db)
@@ -512,7 +535,7 @@ async def import_confirm(
         "acquisition/import.html",
         page_ctx(
             request,
-            "acquisition",
+            "acquisition_import",
             result=result,
             payload=text,
             source=source,
@@ -540,7 +563,7 @@ async def customs_import_preview(
             request,
             "acquisition/import.html",
             page_ctx(
-                request, "acquisition", error=str(e), customs_payload=text,
+                request, "acquisition_import", error=str(e), customs_payload=text,
                 customs_source=customs_sources.normalize_source(source),
                 customs_sources_list=customs_sources.SOURCES,
             ),
@@ -552,7 +575,7 @@ async def customs_import_preview(
         "acquisition/import.html",
         page_ctx(
             request,
-            "acquisition",
+            "acquisition_import",
             customs_preview=preview,
             customs_payload=text,
             customs_new_count=sum(1 for p in preview if p["status"] == "new"),
@@ -579,7 +602,7 @@ async def customs_import_confirm(
             request,
             "acquisition/import.html",
             page_ctx(
-                request, "acquisition", error=str(e), customs_payload=text,
+                request, "acquisition_import", error=str(e), customs_payload=text,
                 customs_source=customs_sources.normalize_source(source),
                 customs_sources_list=customs_sources.SOURCES,
             ),
@@ -591,7 +614,7 @@ async def customs_import_confirm(
         "acquisition/import.html",
         page_ctx(
             request,
-            "acquisition",
+            "acquisition_import",
             customs_result=result,
             customs_payload=text,
             customs_source=customs_sources.normalize_source(source),
@@ -727,17 +750,18 @@ def lead_custom_step1(
 
 @router.post("/acquisition/{lead_id}/send-test")
 def lead_send_test(
-    lead_id: int, back: str = Form(default=""), db: Session = Depends(get_db)
+    lead_id: int, back: str = Form(default=""), db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     """Pre-flight: send this lead's rendered step-1 mail to the
-    operator's own mailbox ([TEST] subject). No OutreachSend row,
-    no cap consumption, no sequence state change."""
+    current user's own mailbox ([TEST] subject). No OutreachSend
+    row, no cap consumption, no sequence state change."""
     lead = (
         db.query(AcquisitionLead).filter(AcquisitionLead.id == lead_id).first()
     )
-    notice = "test-sent"
+    notice = "test-sent:" + (user.email or "")
     if lead is not None:
-        result = acq.send_test_email(db, lead)
+        result = acq.send_test_email(db, lead, user.email or "")
         if not result.get("sent"):
             notice = "test-failed:" + (result.get("error") or "发送失败")
     return RedirectResponse(url=_back_url(back, notice), status_code=303)

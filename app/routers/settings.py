@@ -16,16 +16,86 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import ApiToken, FeeRate, OutreachTemplate, User
+from app.models import (
+    AcquisitionCandidate,
+    ApiToken,
+    CandidateStatus,
+    FeeRate,
+    OutreachTemplate,
+    PriceTier,
+    User,
+)
 from app.models.platform_export import TARGET_PLATFORMS, generate_api_token
 from app.rendering import templates
 from app.routers.common import page_ctx, parse_date, parse_decimal
 from app.services import app_settings
 from app.services.api_tokens import hash_token
-from app.services.auth import get_admin_user
+from app.services.auth import get_admin_user, get_current_user
 from app.services.permissions import log_audit
 
 router = APIRouter(tags=["settings"])
+
+
+# ---- Settings home (index; top 设置 tab lands here) ----
+
+@router.get("/settings")
+def settings_home(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Settings index: five groups with live status summaries.
+
+    Any signed-in user may open it; admin-only entries (and their
+    status numbers) render only for admins, so a sales account sees
+    its own account entries instead of a 403. The manual keeps its
+    own /help entry in the sidebar and in the 系统 group here.
+    """
+    from app.services import acquisition as acq
+    from app.services import company_atlas, wp_sync
+
+    is_admin = bool(user.is_admin)
+    wp_config = wp_sync.get_config(db) if is_admin else None
+    return templates.TemplateResponse(
+        request, "settings/index.html",
+        page_ctx(
+            request, "settings_home",
+            is_admin=is_admin,
+            user_count=db.query(User).count() if is_admin else 0,
+            token_count=(
+                db.query(ApiToken)
+                .filter(ApiToken.user_id == user.id,
+                        ApiToken.revoked.is_(False))
+                .count()
+            ),
+            outreach_enabled=acq.outreach_enabled(db) if is_admin else False,
+            outreach_daily_cap=(
+                acq.outreach_daily_cap(db) if is_admin else 0
+            ),
+            pending_candidates=(
+                db.query(AcquisitionCandidate)
+                .filter(
+                    AcquisitionCandidate.status == CandidateStatus.PENDING
+                )
+                .count()
+                if is_admin else 0
+            ),
+            price_tier_count=(
+                db.query(PriceTier).count() if is_admin else 0
+            ),
+            fee_rate_count=db.query(FeeRate).count() if is_admin else 0,
+            quote_requests_pending=getattr(
+                request.state, "quote_requests_pending", 0
+            ) or 0,
+            atlas_connected=(
+                company_atlas.is_connected(db) if is_admin else False
+            ),
+            atlas_plan_credits=company_atlas.PLAN_CREDITS,
+            atlas_monthly_credits=company_atlas.MONTHLY_CREDITS,
+            wp_configured=bool(wp_config and wp_config.configured),
+            wp_site_url=wp_config.site_url if wp_config else "",
+        ),
+    )
 
 
 # ---- Fee rates (admin only; every change is audited) ----

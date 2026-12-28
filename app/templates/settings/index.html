@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+
+{% block title %}设置 · {{ app_name }}{% endblock %}
+{% block page_title %}设置{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head">
+    <h2>设置首页</h2>
+    <span class="card-hint">所有设置入口都在这里，按用途分组；状态摘要实时读取，点卡片里的条目进入对应设置页</span>
+  </div>
+  {% if is_admin %}
+  <p class="settings-home-alerts">
+    {% if price_tier_count == 0 %}<span class="status-pill status-warn">价格表为空：自动报价不会报任何价，先填价格表</span>{% endif %}
+    {% if not atlas_connected %}<span class="status-pill status-warn">Company Atlas 未连接：海关月拉会跳过该源</span>{% endif %}
+    {% if not wp_configured %}<span class="status-pill status-warn">WordPress 同步未配置</span>{% endif %}
+    {% if not outreach_enabled %}<span class="status-pill">开发信发送护栏已关闭（一封都不会发）</span>{% endif %}
+  </p>
+  {% endif %}
+</section>
+
+<div class="settings-grid settings-home-grid">
+  <section class="card">
+    <div class="card-head"><h2>账号与权限</h2></div>
+    <nav class="settings-entries" aria-label="账号与权限">
+      {% if is_admin %}
+      <a class="settings-entry" href="/users">
+        <span class="settings-entry-name">用户管理</span>
+        <span class="settings-entry-status">{{ user_count }} 个账号</span>
+        <span class="settings-entry-desc">开通账号、角色与站点权限、重置密码</span>
+      </a>
+      {% endif %}
+      <a class="settings-entry" href="/account/password">
+        <span class="settings-entry-name">修改我的密码</span>
+        <span class="settings-entry-status">{{ current_user.email if current_user else "" }}</span>
+        <span class="settings-entry-desc">当前登录账号的登录密码</span>
+      </a>
+      <a class="settings-entry" href="/settings/api-tokens">
+        <span class="settings-entry-name">API 令牌</span>
+        <span class="settings-entry-status">我名下 {{ token_count }} 个有效令牌</span>
+        <span class="settings-entry-desc">采集插件等外部工具的访问令牌，可随时吊销</span>
+      </a>
+    </nav>
+  </section>
+
+  {% if is_admin %}
+  <section class="card">
+    <div class="card-head"><h2>获客引擎</h2></div>
+    <nav class="settings-entries" aria-label="获客引擎">
+      <a class="settings-entry" href="/settings/acquisition">
+        <span class="settings-entry-name">获客设置</span>
+        <span class="settings-entry-status">{% if outreach_enabled %}发送护栏已开启 · 每日上限 {{ outreach_daily_cap }} 封{% else %}发送护栏已关闭{% endif %}</span>
+        <span class="settings-entry-desc">ICP 画像、挖矿与预审、开发信模板与发送护栏</span>
+      </a>
+      <a class="settings-entry" href="/acquisition/candidates">
+        <span class="settings-entry-name">待审候选</span>
+        <span class="settings-entry-status">{{ pending_candidates }} 家待审核</span>
+        <span class="settings-entry-desc">挖矿与海关源进来的候选公司，人工通过才进线索</span>
+      </a>
+      <a class="settings-entry" href="/acquisition/customs-sources">
+        <span class="settings-entry-name">海关数据源</span>
+        <span class="settings-entry-status">14 个源 · 自动拉取进候选队列</span>
+        <span class="settings-entry-desc">各海关源的拉取节奏、产出与到期状态</span>
+      </a>
+      <a class="settings-entry" href="/acquisition/import">
+        <span class="settings-entry-name">导入线索</span>
+        <span class="settings-entry-status">CSV / 粘贴 / 海关名单</span>
+        <span class="settings-entry-desc">把外部名单导入线索工作台，先预览再确认</span>
+      </a>
+    </nav>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>报价与费率</h2></div>
+    <nav class="settings-entries" aria-label="报价与费率">
+      <a class="settings-entry" href="/settings/price-tables">
+        <span class="settings-entry-name">价格表设置</span>
+        <span class="settings-entry-status">{% if price_tier_count %}已填 {{ price_tier_count }} 档价格{% else %}价格表为空（自动报价不报任何价）{% endif %}</span>
+        <span class="settings-entry-desc">按 exact 型号维护数量阶梯价，自动报价只读这里</span>
+      </a>
+      <a class="settings-entry" href="/settings/fees">
+        <span class="settings-entry-name">费率设置</span>
+        <span class="settings-entry-status">{{ fee_rate_count }} 条费率</span>
+        <span class="settings-entry-desc">各平台佣金、交易费与履约费，带版本与生效日</span>
+      </a>
+      <a class="settings-entry" href="/quote-requests">
+        <span class="settings-entry-name">报价审核</span>
+        <span class="settings-entry-status">{{ quote_requests_pending }} 条待审核</span>
+        <span class="settings-entry-desc">官网询价进来后在这里审核、生成报价</span>
+      </a>
+    </nav>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>连接与密钥</h2></div>
+    <nav class="settings-entries" aria-label="连接与密钥">
+      <a class="settings-entry" href="/settings/wordpress">
+        <span class="settings-entry-name">WordPress 同步</span>
+        <span class="settings-entry-status">{% if wp_configured %}已配置 {{ wp_site_url }}{% else %}未配置{% endif %}</span>
+        <span class="settings-entry-desc">产品资料同步到 gnker.com 的连接与测试</span>
+      </a>
+      <a class="settings-entry" href="/settings/company-atlas">
+        <span class="settings-entry-name">Company Atlas 连接</span>
+        <span class="settings-entry-status">{% if atlas_connected %}已连接 · 每月计划 {{ atlas_plan_credits }}/{{ atlas_monthly_credits }} credits{% else %}未连接{% endif %}</span>
+        <span class="settings-entry-desc">海关数据官方 MCP，授权一次后每月自动拉取</span>
+      </a>
+      <a class="settings-entry" href="/settings/search-keys">
+        <span class="settings-entry-name">搜索源密钥</span>
+        <span class="settings-entry-status">密钥只存服务器，页面不回显</span>
+        <span class="settings-entry-desc">挖矿搜索与 AI 预审用到的各家 API 密钥</span>
+      </a>
+    </nav>
+  </section>
+  {% endif %}
+
+  <section class="card">
+    <div class="card-head"><h2>系统</h2></div>
+    <nav class="settings-entries" aria-label="系统">
+      <a class="settings-entry" href="/workflows">
+        <span class="settings-entry-name">工作流</span>
+        <span class="settings-entry-status">自动化规则与提醒</span>
+        <span class="settings-entry-desc">跟进提醒、状态流转等自动规则</span>
+      </a>
+      {% if is_admin %}
+      <a class="settings-entry" href="/settings/ai-draft">
+        <span class="settings-entry-name">AI 草稿护栏</span>
+        <span class="settings-entry-status">禁用词与相似度阈值</span>
+        <span class="settings-entry-desc">AI 生成草稿的拦截规则与拦截日志</span>
+      </a>
+      <a class="settings-entry" href="/settings/audit-log">
+        <span class="settings-entry-name">审计日志</span>
+        <span class="settings-entry-status">关键操作留痕</span>
+        <span class="settings-entry-desc">谁在什么时候改了什么，可按动作与操作人筛</span>
+      </a>
+      <a class="settings-entry" href="/settings/backup-status">
+        <span class="settings-entry-name">数据备份状态</span>
+        <span class="settings-entry-status">备份文件与数据量</span>
+        <span class="settings-entry-desc">最近备份文件是否在、核心数据条数</span>
+      </a>
+      <a class="settings-entry" href="/import">
+        <span class="settings-entry-name">CSV 导入 / 导出</span>
+        <span class="settings-entry-status">公司 / 联系人批量进出</span>
+        <span class="settings-entry-desc">批量导入导出客户数据</span>
+      </a>
+      {% endif %}
+      <a class="settings-entry" href="/api-docs">
+        <span class="settings-entry-name">API 文档</span>
+        <span class="settings-entry-status">对外接口说明</span>
+        <span class="settings-entry-desc">采集插件与外部系统对接的接口清单</span>
+      </a>
+      <a class="settings-entry" href="/help">
+        <span class="settings-entry-name">使用手册</span>
+        <span class="settings-entry-status">独立入口，侧栏与页脚也有</span>
+        <span class="settings-entry-desc">工作台各模块的操作说明</span>
+      </a>
+    </nav>
+  </section>
+</div>
+{% endblock %}

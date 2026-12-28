@@ -1,6 +1,6 @@
 """Laptop sidebar adaptive (owner screenshot 2026-12-27).
 
-1366x768 / 1280x720: all 47 nav items expanded squeezed the settings
+1366x768 / 1280x720: all nav items expanded squeezed the settings
 group to a single visible row above the pending panel. Short screens
 now show only the current module (top tabs switch), panel/foot compact;
 tall screens keep all groups with click-to-collapse headers.
@@ -41,6 +41,11 @@ def test_group_collapse_toggle_and_scrollbar():
 
 
 def test_nav_entries_kept():
-    assert BASE.count('class="nav-item') == 49
+    # 49 + 待审候选/导入线索/客户分群 (orphans into nav) + 设置首页
+    # (workbench batch 1, 2026-12-28).
+    assert BASE.count('class="nav-item') == 53
     assert BASE.count('class="nav-group') == 8
     assert "/settings/company-atlas" in BASE
+    for href in ["/acquisition/candidates", "/acquisition/import",
+                 "/segments", "/settings"]:
+        assert f'href="{href}"' in BASE
