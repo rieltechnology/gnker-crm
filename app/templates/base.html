@@ -90,7 +90,7 @@
 </header>
   <div class="shell" data-module="{{ current_module }}">
     <aside class="sidebar">
-      <div class="sidebar-head"><span class="sidebar-head-icon" aria-hidden="true">▦</span>{{ current_module_label }}</div>
+      <div class="sidebar-head"><span class="sidebar-head-icon" aria-hidden="true">▦</span>{{ current_module_label }}<button class="sidebar-close" id="nav-close" type="button" aria-label="关闭菜单">✕</button></div>
       <nav class="nav">
         <div class="nav-group">今日</div>
         <a href="/today" data-module="today" class="nav-item {% if active == 'today' %}active{% endif %}"><svg class="nav-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>今日行动中心</a>
@@ -182,6 +182,7 @@
       </main>
     </div>
   </div>
+  <div class="nav-scrim" id="nav-scrim" aria-hidden="true"></div>
   <div id="pull-refresh" aria-hidden="true">下拉刷新</div>
   <nav class="tabbar" aria-label="底部导航">
     <a href="/today" class="tab-item {% if active == 'today' %}active{% endif %}"><span class="tab-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>今日</a>
@@ -192,18 +193,39 @@
   </nav>
   <script>
     (function () {
+      // Mobile drawer: closed by default on every page load (incl.
+      // bfcache restore); opens only via ☰ / 更多; closes on nav
+      // link, tabbar switch, scrim tap, ✕, Esc, or widening past
+      // the mobile breakpoint. (Owner bug 2026-12-28: drawer stuck
+      // open over content on every module.)
       var btn = document.getElementById("nav-toggle");
-      if (btn) {
-        btn.addEventListener("click", function () {
-          document.body.classList.toggle("nav-open");
-        });
-      }
       var more = document.getElementById("tab-more");
-      if (more) {
-        more.addEventListener("click", function () {
-          document.body.classList.toggle("nav-open");
+      function setNav(open) {
+        document.body.classList.toggle("nav-open", open);
+        [btn, more].forEach(function (el) {
+          if (el) el.setAttribute("aria-expanded", open ? "true" : "false");
         });
       }
+      function closeNav() { setNav(false); }
+      function toggleNav() {
+        setNav(!document.body.classList.contains("nav-open"));
+      }
+      closeNav();
+      window.addEventListener("pageshow", closeNav);
+      if (btn) btn.addEventListener("click", toggleNav);
+      if (more) more.addEventListener("click", toggleNav);
+      var closeBtn = document.getElementById("nav-close");
+      if (closeBtn) closeBtn.addEventListener("click", closeNav);
+      var scrim = document.getElementById("nav-scrim");
+      if (scrim) scrim.addEventListener("click", closeNav);
+      document.querySelectorAll(".sidebar a[href], .tabbar a[href]")
+        .forEach(function (a) { a.addEventListener("click", closeNav); });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") closeNav();
+      });
+      window.addEventListener("resize", function () {
+        if (window.innerWidth > 900) closeNav();
+      });
       // Pull-to-refresh (app shell): only when scrolled to the very top.
       var indicator = document.getElementById("pull-refresh");
       var startY = null, pulling = false;
