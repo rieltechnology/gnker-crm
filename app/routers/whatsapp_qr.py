@@ -162,11 +162,19 @@ def _get_or_create_conversation(db, account, peer_phone, peer_name=""):
     return conv
 
 
+_OUTREACH_FILTERS = (
+    "pending", "sent", "replied", "rejected",
+    "failed", "optout", "invalid",
+)
+
+
 @router.get("/whatsapp-qr")
 def whatsapp_qr_page(
     request: Request,
     a: int = 0,
     c: int = 0,
+    oq: str = "",
+    oid: int = 0,
     ok: str = "",
     error: str = "",
     db: Session = Depends(get_db),
@@ -296,6 +304,30 @@ def whatsapp_qr_page(
                 .all()
             ),
         })
+    # 获客队列左列表右详情：状态筛选（oq）+ 选中条目（oid，
+    # 缺省首条待确认，无则首条）；只读查询，不触发送路径。
+    outreach_filter = oq if oq in _OUTREACH_FILTERS else ""
+    _oq_query = db.query(WhatsappQrOutreach)
+    if outreach_filter:
+        _oq_query = _oq_query.filter(
+            WhatsappQrOutreach.status == outreach_filter
+        )
+    from sqlalchemy import case
+
+    outreach_queue = (
+        _oq_query.order_by(
+            # 待确认置顶（先处理要确认的），其余新→旧。
+            case((WhatsappQrOutreach.status == "pending", 0), else_=1),
+            WhatsappQrOutreach.id.desc(),
+        )
+        .limit(50)
+        .all()
+    )
+    outreach_selected = next(
+        (r for r in outreach_queue if r.id == oid), None
+    ) or next(
+        (r for r in outreach_queue if r.status == "pending"), None
+    ) or (outreach_queue[0] if outreach_queue else None)
     return templates.TemplateResponse(
         request,
         "whatsapp_qr/index.html",
@@ -314,12 +346,9 @@ def whatsapp_qr_page(
             translate_failed=translate_failed,
             peer_lang=peer_lang,
             peer_lang_name=language_name(peer_lang) if peer_lang else "",
-            outreach_queue=(
-                db.query(WhatsappQrOutreach)
-                .order_by(WhatsappQrOutreach.id.desc())
-                .limit(50)
-                .all()
-            ),
+            outreach_queue=outreach_queue,
+            outreach_filter=outreach_filter,
+            outreach_selected=outreach_selected,
             outreach_templates=outreach.TEMPLATES,
             outreach_stats=outreach.stats(db),
             ok=ok,
