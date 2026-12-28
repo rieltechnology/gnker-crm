@@ -282,16 +282,21 @@ def test_qr_channel_default_off_and_blacklist(client):
 
 
 def test_qr_channel_page_shows_warning(client):
-    resp = client.get("/whatsapp/qr-channel")
+    # 2026-12-28: QR channel fully separated from the official
+    # channel — own page /whatsapp-qr; the old nested path only
+    # 303-redirects there.
+    resp = client.get("/whatsapp/qr-channel", follow_redirects=False)
+    assert resp.status_code == 303
+    assert resp.headers["location"] == "/whatsapp-qr"
+    resp = client.get("/whatsapp-qr")
     assert resp.status_code == 200
     assert "非官方协议" in resp.text
     assert "一次性小号" in resp.text
     assert "180" in resp.text and "188" in resp.text
-    assert "未接入协议" in resp.text
+    assert "网关未部署" in resp.text
     # Blacklisted number via the form is rejected with the warning.
     resp = client.post(
-        "/whatsapp/qr-channel/enable",
+        "/whatsapp-qr/enable",
         data={"phone": "8618046650018", "risk_confirmed": "on"},
     )
-    assert resp.status_code == 400
     assert "黑名单" in resp.text

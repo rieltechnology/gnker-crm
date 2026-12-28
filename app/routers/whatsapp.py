@@ -1502,67 +1502,12 @@ def retry_media(
 # ---- Accounts (settings) ----
 
 @router.get("/whatsapp/qr-channel")
-def qr_channel_page(
-    request: Request,
-    saved: str = "",
-    db: Session = Depends(get_db),
-    user=Depends(get_current_user),
-):
-    """扫码通道入口（非官方协议，默认关，未真连）: risk warning +
-    blacklist guardrails only; protocol wired up at trial time."""
-    from app.services import whatsapp_qr
-
-    return templates.TemplateResponse(
-        request,
-        "whatsapp/qr_channel.html",
-        page_ctx(
-            request, "whatsapp",
-            qr=whatsapp_qr.get_qr_channel_settings(db),
-            ok="扫码通道入口已启用（协议未接入，不会登录或发送）。" if saved == "1" else "",
-            error="",
-        ),
-    )
-
-
 @router.post("/whatsapp/qr-channel/enable")
-def qr_channel_enable(
-    request: Request,
-    phone: str = Form(""),
-    risk_confirmed: str = Form(""),
-    db: Session = Depends(get_db),
-    user=Depends(get_admin_user),
-):
-    from app.services import whatsapp_qr
-
-    error = whatsapp_qr.enable_qr_channel(
-        db,
-        phone=phone,
-        risk_confirmed=risk_confirmed in ("on", "true", "1", "yes"),
-    )
-    if error:
-        return templates.TemplateResponse(
-            request,
-            "whatsapp/qr_channel.html",
-            page_ctx(
-                request, "whatsapp",
-                qr=whatsapp_qr.get_qr_channel_settings(db),
-                ok="",
-                error=error,
-            ),
-            status_code=400,
-        )
-    return RedirectResponse(url="/whatsapp/qr-channel?saved=1", status_code=303)
-
-
 @router.post("/whatsapp/qr-channel/disable")
-def qr_channel_disable(
-    db: Session = Depends(get_db),
-    user=Depends(get_admin_user),
-):
-    from app.services import whatsapp_qr
-
-    whatsapp_qr.disable_qr_channel(db)
-    return RedirectResponse(url="/whatsapp/qr-channel", status_code=303)
+def qr_channel_moved():
+    """扫码通道已与官方通道完全分隔，独立页面在 /whatsapp-qr
+    （app/routers/whatsapp_qr.py）。旧路径只做 303 跳转。"""
+    return RedirectResponse(url="/whatsapp-qr", status_code=303)
 
 
 @router.get("/whatsapp/accounts")

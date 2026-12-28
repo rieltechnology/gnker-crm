@@ -41,6 +41,6 @@ def test_group_collapse_toggle_and_scrollbar():
 
 
 def test_nav_entries_kept():
-    assert BASE.count('class="nav-item') == 48
+    assert BASE.count('class="nav-item') == 49
     assert BASE.count('class="nav-group') == 8
     assert "/settings/company-atlas" in BASE

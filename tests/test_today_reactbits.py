@@ -30,6 +30,6 @@ def test_today_modules_kept():
                     "停滞商机", "WhatsApp", "经营洞察", "一键生成跟进任务",
                     "即将到期报价", "高分客户 Top 5", "询盘 SLA 与高意向"]:
         assert heading in TODAY, heading
-    assert BASE.count('class="nav-item') == 47
+    assert BASE.count('class="nav-item') == 49
     assert "{% block content %}" in TODAY and "{% block scripts %}" in TODAY
     assert TODAY.count("{% endblock %}") >= 4

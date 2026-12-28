@@ -72,6 +72,7 @@ from app.routers import (
     trends,
     web_chat,
     whatsapp,
+    whatsapp_qr,
     workflows,
     visitors,
     workbench,
@@ -97,6 +98,7 @@ PUBLIC_PATHS = {"/login", "/setup", "/health", "/robots.txt",
                  "/api/sourcing/collect", "/api/collect/ping",
                  "/api/inquiries", "/api/quote-requests", "/api/quote-models", "/web-chat/unsubscribe",
                  "/api/whatsapp/webhook",
+                 "/api/whatsapp-qr/events",
                  "/api/messenger/webhook",
                  "/acquisition/unsubscribe"}
 PUBLIC_PREFIXES = ("/static", "/api/web-chat", "/track/open/", "/q/")
@@ -395,6 +397,7 @@ for module in (
     mail,
     web_chat,
     whatsapp,
+    whatsapp_qr,
     messenger,
     acquisition,
     misc,

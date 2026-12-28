@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+
+{% block title %}WhatsApp扫码·小号 · {{ app_name }}{% endblock %}
+{% block page_title %}WhatsApp扫码·小号（非官方通道）{% endblock %}
+
+{% block content %}
+<style>
+  .waqr-grid { display:grid; grid-template-columns: 340px 1fr; gap:16px; align-items:start; }
+  .waqr-conv { display:block; padding:10px 12px; border-bottom:1px solid var(--border, #e2e8f0); text-decoration:none; color:inherit; }
+  .waqr-conv.active { background:rgba(37,99,235,.08); }
+  .waqr-msg { max-width:78%; padding:8px 12px; border-radius:12px; margin:6px 0; white-space:pre-wrap; word-break:break-word; }
+  .waqr-msg.incoming { background:#f1f5f9; margin-right:auto; }
+  .waqr-msg.outgoing { background:#dcf8c6; margin-left:auto; }
+  .waqr-msg .meta { display:block; font-size:11px; color:#64748b; margin-top:4px; }
+  .waqr-status { width:100%; table-layout:fixed; }
+  .waqr-status td:first-child { width:96px; white-space:nowrap; }
+  .waqr-status td { word-break:break-word; }
+  @media (max-width: 820px) { .waqr-grid { grid-template-columns: 1fr; } }
+</style>
+
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+{% if ok %}<p class="text-muted">{{ ok }}</p>{% endif %}
+
+<section class="card" style="border:2px solid #b91c1c">
+  <div class="card-head"><h2>⚠️ 风险提示（非官方协议 · 仅一次性小号）</h2></div>
+  <p style="color:#b91c1c; font-weight:600">{{ qr.risk_warning }}</p>
+  <ul>
+    <li>本页与官方 WhatsApp（Cloud API）<strong>完全分隔</strong>：独立通道、独立会话，不影响官方收发、群发额度与自动化。</li>
+    <li>公司主号 <strong>180 / 188</strong> 已黑名单硬拦：启用时填入会被拒；扫码实绑到主号会被系统自动断开并关闭通道。</li>
+    <li>无群发、无自动化：只能单条手动回复，每日上限 {{ qr.daily_send_limit }} 条（防封限流），今日已发 {{ sent_today }} 条。</li>
+  </ul>
+  {% if qr.last_error %}<p class="form-error">最近错误：{{ qr.last_error }}</p>{% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>通道状态</h2></div>
+  <table class="table waqr-status">
+    <tbody>
+      <tr><td>扫码通道</td><td>{% if qr.enabled %}<span class="badge badge-warn">已启用</span>{% else %}<span class="badge badge-ok">关闭（默认）</span>{% endif %}</td></tr>
+      <tr><td>试用小号</td><td>{{ qr.phone or '未填写' }}</td></tr>
+      <tr><td>风险确认</td><td>{{ qr.risk_confirmed_at or '未确认' }}</td></tr>
+      <tr><td>网关状态</td><td><strong>{{ gw_state_label }}</strong>{% if gw.state == 'unconfigured' %}（部署 Baileys 网关并配置 WHATSAPP_QR_GATEWAY_URL / SECRET 后可用，见部署说明）{% endif %}{% if gw.error %} · {{ gw.error }}{% endif %}</td></tr>
+      {% if gw.me_phone %}<tr><td>实绑号码</td><td>{{ gw.me_phone }}{% if gw.me_name %}（{{ gw.me_name }}）{% endif %}</td></tr>{% endif %}
+      <tr><td>今日已发</td><td>{{ sent_today }} / {{ qr.daily_send_limit }} 条（防封限流）</td></tr>
+    </tbody>
+  </table>
+
+  {% if gw.state == 'qr' and gw.qr_png_data_url %}
+  <div style="text-align:center; margin:16px 0">
+    <img src="{{ gw.qr_png_data_url }}" alt="WhatsApp 扫码登录二维码" width="280" height="280" style="max-width:90vw; height:auto">
+    <p class="text-muted">用<strong>小号手机</strong> WhatsApp → 设置 → 已关联的设备 → 关联设备，扫此二维码。二维码过期后刷新本页。</p>
+  </div>
+  {% endif %}
+
+  {% if current_user and current_user.is_admin %}
+  {% if qr.enabled %}
+  <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px">
+    <form method="post" action="/whatsapp-qr/connect"><button class="btn" type="submit">开始扫码登录</button></form>
+    <form method="post" action="/whatsapp-qr/logout"><button class="btn" type="submit">断开网关登录</button></form>
+    <form method="post" action="/whatsapp-qr/disable"><button class="btn btn-danger" type="submit">关闭扫码通道</button></form>
+  </div>
+  {% else %}
+  <form method="post" action="/whatsapp-qr/enable" style="margin-top:12px">
+    <div class="field">
+      <label>试用小号（带国家码，不能是 180 / 188 主号）</label>
+      <input type="text" name="phone" placeholder="例如 85291234567" required>
+    </div>
+    <p><label style="color:#b91c1c; font-weight:600">
+      <input type="checkbox" name="risk_confirmed" value="on">
+      我已知晓：扫码是非官方协议，有封号风险；只用一次性小号，不用公司主号 180 / 188，不群发。
+    </label></p>
+    <p><button class="btn btn-danger" type="submit">确认风险，启用扫码通道</button></p>
+  </form>
+  {% endif %}
+  {% else %}
+  <p class="text-muted">扫码通道只有管理员可以启用和发送。</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>小号会话（与官方会话完全分隔）</h2></div>
+  <div class="waqr-grid">
+    <div>
+      {% if conversations %}
+        {% for conv in conversations %}
+        <a class="waqr-conv {% if selected and conv.id == selected.id %}active{% endif %}" href="/whatsapp-qr?c={{ conv.id }}">
+          <strong>{{ conv.peer_name or conv.peer_phone }}</strong>
+          {% if conv.unread %} <span class="nav-badge">{{ conv.unread }}</span>{% endif %}
+          <br><span class="text-muted">{{ conv.peer_phone }}{% if conv.last_message_at %} · {{ conv.last_message_at.strftime('%m-%d %H:%M') }}{% endif %}</span>
+        </a>
+        {% endfor %}
+      {% else %}
+      <p class="text-muted">暂无会话。扫码连接后，小号收到的消息会出现在这里。</p>
+      {% endif %}
+    </div>
+    <div>
+      {% if selected %}
+      <h3 style="margin-top:0">{{ selected.peer_name or selected.peer_phone }} <span class="text-muted">{{ selected.peer_phone }}</span></h3>
+      <div>
+        {% for msg in messages %}
+        <div class="waqr-msg {{ msg.direction }}">{{ msg.body_text }}<span class="meta">{{ '对方' if msg.direction == 'incoming' else '小号发出' }} · {{ msg.created_at.strftime('%m-%d %H:%M') if msg.created_at else '' }}{% if msg.status == 'failed' %} · 发送失败{% endif %}</span></div>
+        {% else %}
+        <p class="text-muted">这个会话还没有消息。</p>
+        {% endfor %}
+      </div>
+      {% if current_user and current_user.is_admin %}
+      <form method="post" action="/whatsapp-qr/send" style="margin-top:12px">
+        <input type="hidden" name="to" value="{{ selected.peer_phone }}">
+        <div class="field">
+          <label>单条回复（每日上限 {{ qr.daily_send_limit }} 条，防封；无群发）</label>
+          <textarea name="text" rows="3" required placeholder="输入回复内容"></textarea>
+        </div>
+        <p><button class="btn" type="submit" {% if not qr.enabled %}disabled{% endif %}>发送</button>
+        {% if not qr.enabled %}<span class="text-muted">通道未启用，不能发送。</span>{% endif %}</p>
+      </form>
+      {% endif %}
+      {% else %}
+      <p class="text-muted">选中左侧会话查看消息。</p>
+      {% endif %}
+
+      {% if current_user and current_user.is_admin %}
+      <form method="post" action="/whatsapp-qr/send" style="margin-top:20px; border-top:1px solid #e2e8f0; padding-top:12px">
+        <div class="field">
+          <label>给新号码单发（带国家码，不能是 180 / 188）</label>
+          <input type="text" name="to" placeholder="例如 85291234567" required>
+        </div>
+        <div class="field">
+          <label>消息</label>
+          <textarea name="text" rows="2" required></textarea>
+        </div>
+        <p><button class="btn" type="submit" {% if not qr.enabled %}disabled{% endif %}>单发一条</button></p>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}
