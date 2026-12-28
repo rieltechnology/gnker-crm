@@ -4,13 +4,15 @@
 {% block page_title %}公司{% endblock %}
 
 {% block content %}
+{% from "partials/_list.html" import filter_bar, empty_state %}
+
 <div class="page-head">
   <span class="page-head-hint">客户与潜在客户档案，点公司名看 360 详情</span>
   <span class="spacer"></span>
   <a class="btn btn-primary" href="/companies/new">+ 新建公司</a>
 </div>
 <section>
-  <form class="filter-bar" method="get" action="/companies">
+  {% call filter_bar('/companies', '筛选公司') %}
     <input type="search" name="q" value="{{ q }}" placeholder="搜索公司名 / 网址…" aria-label="搜索公司">
     <select name="type">
       <option value="">全部类型</option>
@@ -37,7 +39,7 @@
     <a class="btn" href="/companies/export.xlsx">导出 Excel</a>
     <a class="btn" href="/companies/import-template.xlsx">下载导入模板</a>
     {% endif %}
-  </form>
+  {% endcall %}
   {% if current_user and current_user.is_admin %}
   <details class="import-fold">
     <summary>导入 Excel（管理员）</summary>
@@ -127,7 +129,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="empty">还没有公司。点右上角“新建公司”录入第一家客户或潜在客户。</p>
+  {{ empty_state('还没有公司。点右上角“新建公司”录入第一家客户或潜在客户。', '/companies/new', '+ 新建公司') }}
   {% endif %}
   {% include "_pagination.html" %}
 </section>

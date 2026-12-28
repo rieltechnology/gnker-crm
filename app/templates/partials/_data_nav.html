@@ -1,0 +1,13 @@
+{# 数据页收敛（第5批）：报表/流水线/洞察/访客/趋势共用一条
+   分段入口条，排版与列表筛选条同规格；入口全保留（访客统计
+   仍仅管理员可见，与侧栏规则一致）。用法：页面先
+   {% set data_active = 'reports' %} 再 include 本文件。 #}
+<nav class="data-nav" aria-label="数据区入口">
+  <a href="/reports" class="data-nav-item{% if data_active == 'reports' %} active{% endif %}">销售报表</a>
+  <a href="/dashboard" class="data-nav-item{% if data_active == 'dashboard' %} active{% endif %}">流水线分析</a>
+  <a href="/workbench/insights" class="data-nav-item{% if data_active == 'insights' %} active{% endif %}">经营洞察</a>
+  {% if current_user and current_user.is_admin %}
+  <a href="/visitors" class="data-nav-item{% if data_active == 'visitors' %} active{% endif %}">访客统计</a>
+  {% endif %}
+  <a href="/trends" class="data-nav-item{% if data_active == 'trends' %} active{% endif %}">趋势面板</a>
+</nav>

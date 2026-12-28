@@ -4,8 +4,10 @@
 {% block page_title %}样品{% endblock %}
 
 {% block content %}
+{% from "partials/_list.html" import filter_bar, empty_state %}
+
 <section class="card">
-  <form class="toolbar" method="get" action="/samples">
+  {% call filter_bar('/samples', '筛选样品') %}
     <input type="text" name="q" value="{{ q }}" placeholder="搜索产品名 / 快递单号…">
     <select name="opportunity_id">
       <option value="">全部商机</option>
@@ -16,7 +18,7 @@
     <button class="btn" type="submit">筛选</button>
     <span class="spacer"></span>
     <a class="btn btn-primary" href="/samples/new">+ 新建样品</a>
-  </form>
+  {% endcall %}
 </section>
 
 <section class="card">
@@ -39,7 +41,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="empty">还没有样品。点右上角“新建样品”录入第一批寄出的样品。</p>
+  {{ empty_state('还没有样品。点右上角“新建样品”录入第一批寄出的样品。', '/samples/new', '+ 新建样品') }}
   {% endif %}
   {% include "_pagination.html" %}
 </section>

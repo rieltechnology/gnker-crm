@@ -4,6 +4,7 @@
 {% block page_title %}趋势面板{% endblock %}
 
 {% block content %}
+{% set data_active = 'trends' %}{% include "partials/_data_nav.html" %}
 {% if error %}<div class="alert">{{ error }}</div>{% endif %}
 
 <section class="card">
@@ -11,7 +12,7 @@
     <h2>查关键词</h2>
     <span class="card-hint">实时查看 Google Trends 关键词热度：兴趣曲线、相关搜索、地区分布、增长指标与搜索量估算。数据来自公开的 Google Trends，实时拉取并缓存 6 小时。</span>
   </div>
-  <form class="toolbar" method="get" action="/trends">
+  <form class="filter-bar list-filter" method="get" action="/trends" role="search" aria-label="筛选趋势">
     <input type="text" name="keywords" value="{{ keywords_raw }}" placeholder="关键词，最多 5 个，用逗号分隔，例如：dog bed, orthopedic dog bed" style="flex:2;min-width:280px">
     <select name="geo" title="地区">
       {% for code, label in geo_options.items() %}

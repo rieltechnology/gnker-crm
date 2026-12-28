@@ -11,7 +11,7 @@
     <div class="form-grid">
       <div class="field full">
         <label>所属公司 <span class="req">*</span></label>
-        <select name="company_id" required>
+        <select name="company_id" required data-typeahead="company">
           <option value="">— 选择公司 —</option>
           {% for c in companies %}
           <option value="{{ c.id }}" {% if preselect_company|string == c.id|string %}selected{% endif %}>{{ c.name }}</option>

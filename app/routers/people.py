@@ -109,7 +109,7 @@ def list_page(
     )
 
 
-@router.get("/people/{person_id}")
+@router.get("/people/{person_id:int}")
 def detail_page(
     request: Request, person_id: int, tl_page: int = 1,
     db: Session = Depends(get_db),

@@ -8,11 +8,12 @@
 {% endblock %}
 
 {% block content %}
+{% set data_active = 'visitors' %}{% include "partials/_data_nav.html" %}
 {% if ok %}<div class="alert alert-info">{{ ok }}</div>{% endif %}
 {% if error %}<div class="alert">{{ error }}</div>{% endif %}
 {% if parse_error %}<div class="alert">{{ parse_error }}</div>{% endif %}
 
-<div style="display:flex; gap:8px; align-items:center; margin-bottom:12px;">
+<div class="filter-bar list-filter data-range-bar">
   <span>时间范围：</span>
   <a class="btn btn-sm {% if range_ == '7d' %}btn-primary{% endif %}" href="/visitors?range_=7d">近 7 天</a>
   <a class="btn btn-sm {% if range_ == '30d' %}btn-primary{% endif %}" href="/visitors?range_=30d">近 30 天</a>

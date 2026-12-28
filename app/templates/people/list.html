@@ -4,8 +4,10 @@
 {% block page_title %}联系人{% endblock %}
 
 {% block content %}
+{% from "partials/_list.html" import filter_bar, empty_state %}
+
 <section class="card">
-  <form class="toolbar" method="get" action="/people">
+  {% call filter_bar('/people', '筛选联系人') %}
     <input type="text" name="q" value="{{ q }}" placeholder="搜索姓名 / 邮箱 / 职位…">
     <select name="company_id">
       <option value="">全部公司</option>
@@ -16,7 +18,7 @@
     <button class="btn" type="submit">筛选</button>
     <span class="spacer"></span>
     <a class="btn btn-primary" href="/people/new">+ 新建联系人</a>
-  </form>
+  {% endcall %}
 </section>
 
 <section class="card">
@@ -99,7 +101,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="empty">还没有联系人。先在公司详情页或这里新建联系人。</p>
+  {{ empty_state('还没有联系人。先在公司详情页或这里新建联系人。', '/people/new', '+ 新建联系人') }}
   {% endif %}
   {% include "_pagination.html" %}
 </section>

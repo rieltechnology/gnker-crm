@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="{{ static_url('css/style.css') }}">
   <link rel="icon" type="image/png" href="/brand/logo.png">
   <link rel="manifest" href="/static/manifest.webmanifest">
-  <meta name="theme-color" content="#0a2138">
+  <meta name="theme-color" content="#F5F5F7">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -165,7 +165,7 @@
         {% if current_user and current_user.is_admin %}<a href="/settings/backup-status" data-module="settings" class="nav-item {% if active == 'backup_status' %}active{% endif %}"><span>数据备份状态</span></a>{% endif %}
         <a href="/api-docs" data-module="settings" class="nav-item {% if active == 'api_docs' %}active{% endif %}"><span>API 文档</span></a>
       </nav>
-      {# 待处理概览（第4批打磨）：深蓝同色系半透明卡、六行定高不
+      {# 待处理概览（第4批结构 + 第5批苹果风浅色卡）：六行定高不
          拉伸，标签左数字右；六个队列与各渠道未读/待审同源
          （request.state），点行直达对应队列。 #}
       {% set _pending = [
@@ -361,6 +361,7 @@
   </script>
   <script src="/static/js/voice-alerts.js?v=1"></script>
   <script src="/static/js/functional.js?v=2"></script>
+  <script src="/static/js/typeahead.js?v=1"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

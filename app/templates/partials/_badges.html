@@ -1,0 +1,17 @@
+{# 统一徽章宏（第5批）：词表与 app/services/badges.py 同源，
+   六种 tone（neutral/info/ok/warn/danger/accent），颜色在
+   style.css 苹果风层 .badge-tone-*；未知 key 一律 neutral。
+   用法：{% from "partials/_badges.html" import badge %}
+         {{ badge('quote', q.effective_status, q.status_label) }} #}
+{% set _tones = {
+  'quote': {'draft': 'neutral', 'sent': 'info', 'viewed': 'info',
+            'accepted': 'ok', 'rejected': 'danger', 'expired': 'warn'},
+  'stage': {'询盘': 'neutral', '已确认': 'info', '报价已发': 'info',
+            '样品已发': 'warn', '谈判': 'warn', '成交': 'ok', '丢单': 'danger'},
+  'candidate': {'pending': 'warn', 'approved': 'ok', 'imported': 'info',
+                'rejected': 'danger', 'duplicate': 'neutral'},
+  'task': {'open': 'info', 'done': 'ok', 'overdue': 'danger'},
+} %}
+{% macro badge(kind, key, label) -%}
+<span class="badge badge-tone-{{ _tones.get(kind, {}).get(key|string, 'neutral') }} badge-{{ kind }}-{{ key }}{% if kind == 'quote' %} quote-status-{{ key }}{% endif %}">{{ label }}</span>
+{%- endmacro %}

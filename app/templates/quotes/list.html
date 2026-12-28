@@ -4,8 +4,11 @@
 {% block page_title %}报价{% endblock %}
 
 {% block content %}
+{% from "partials/_list.html" import filter_bar, empty_state %}
+{% from "partials/_badges.html" import badge %}
+
 <section class="card">
-  <form class="toolbar" method="get" action="/quotes">
+  {% call filter_bar('/quotes', '筛选报价') %}
     <input type="text" name="q" value="{{ q }}" placeholder="搜索报价编号…">
     <select name="opportunity_id">
       <option value="">全部商机</option>
@@ -22,7 +25,7 @@
     <button class="btn" type="submit">筛选</button>
     <span class="spacer"></span>
     <a class="btn btn-primary" href="/quotes/new">+ 新建报价</a>
-  </form>
+  {% endcall %}
 </section>
 
 <section class="card">
@@ -41,7 +44,7 @@
       {% set d = days_left.get(q.id) %}
       <tr>
         <td><a href="/quotes/{{ q.id }}"><strong>{{ q.quote_number }}</strong></a></td>
-        <td><span class="badge quote-status-{{ q.effective_status }}">{{ q.status_label }}</span>{% if q.sent_at %}<div class="sub">发 {{ q.sent_at | shanghai('%m-%d') }}</div>{% endif %}{% if q.view_count %}<div class="sub">查看 {{ q.view_count }} 次</div>{% endif %}</td>
+        <td>{{ badge('quote', q.effective_status, q.status_label) }}{% if q.sent_at %}<div class="sub">发 {{ q.sent_at | shanghai('%m-%d') }}</div>{% endif %}{% if q.view_count %}<div class="sub">查看 {{ q.view_count }} 次</div>{% endif %}</td>
         <td>{{ opp_map.get(q.opportunity_id).title if opp_map.get(q.opportunity_id) else "—" }}</td>
         <td>{% if q.total is not none %}{{ q.currency }} {{ "%.2f"|format(q.total) }}{% else %}—{% endif %}</td>
         <td>
@@ -60,7 +63,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="empty">{% if status %}没有「{{ status_labels[status] }}」状态的报价。{% else %}还没有报价。点右上角“新建报价”录入第一张报价单。{% endif %}</p>
+  {{ empty_state(('没有「' ~ status_labels[status] ~ '」状态的报价。') if status else '还没有报价。点右上角“新建报价”录入第一张报价单。', '/quotes/new', '+ 新建报价') }}
   {% endif %}
   {% include "_pagination.html" %}
 </section>

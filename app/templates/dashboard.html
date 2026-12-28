@@ -8,6 +8,7 @@
 {% endblock %}
 
 {% block content %}
+{% set data_active = 'dashboard' %}{% include "partials/_data_nav.html" %}
 <section class="greeting">
   <div>
     <h1 class="greeting-title">{% if current_user and current_user.display_name %}<span id="greeting-word">你好</span>，{{ current_user.display_name }}{% else %}你好{% endif %}</h1>

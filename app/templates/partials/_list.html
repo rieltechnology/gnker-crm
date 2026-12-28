@@ -1,0 +1,20 @@
+{# 列表公共组件（第5批一致性）：统一筛选条 / 空状态 / 表格外壳。
+   分页继续用 _pagination.html（已是公共组件）。主要列表页
+   （公司/联系人/商机/报价/样品/产品）统一接入，筛选参数名与
+   action 不变，生态入口/预填不丢。
+   用法：
+     {% from "partials/_list.html" import filter_bar, empty_state %}
+     {% call filter_bar('/companies', '筛选公司') %} ...字段... {% endcall %}
+     {{ empty_state('还没有公司。', '/companies/new', '+ 新建公司') }} #}
+{% macro filter_bar(action, label='筛选') -%}
+<form class="filter-bar list-filter" method="get" action="{{ action }}" role="search" aria-label="{{ label }}">
+  {{ caller() }}
+</form>
+{%- endmacro %}
+
+{% macro empty_state(text, href='', cta='') -%}
+<div class="empty empty-state list-empty" role="status">
+  <p>{{ text }}</p>
+  {% if href and cta %}<a class="btn btn-sm" href="{{ href }}">{{ cta }}</a>{% endif %}
+</div>
+{%- endmacro %}

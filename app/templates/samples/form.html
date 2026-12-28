@@ -19,7 +19,7 @@
       </div>
       <div class="field">
         <label>关联产品（产品库）</label>
-        <select name="product_id">
+        <select name="product_id" data-typeahead="product">
           <option value="">— 不关联（手工产品名）—</option>
           {% for p in products or [] %}
           <option value="{{ p.id }}" {% if preselect_product|string == p.id|string %}selected{% endif %}>{{ p.name }}（{{ p.sku }}）</option>

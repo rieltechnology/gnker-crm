@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}经营洞察 · {{ app_name }}{% endblock %}
 {% block page_title %}经营洞察{% endblock %}
-{% block content %}
+{% block content %}{% from "partials/_badges.html" import badge %}
+{% set data_active = 'insights' %}{% include "partials/_data_nav.html" %}
 <section class="kpi-row">
   <div class="card kpi"><div class="kpi-label">赢单率</div><div class="kpi-value">{% if data.win_rate is not none %}{{ data.win_rate }}%{% else %}—{% endif %}</div><div class="kpi-sub">成交 {{ data.won }} / 丢单 {{ data.lost }}</div></div>
   <div class="card kpi"><div class="kpi-label">平均成交周期</div><div class="kpi-value">{% if data.avg_cycle_days is not none %}{{ data.avg_cycle_days }} 天{% else %}—{% endif %}</div></div>
@@ -15,7 +16,7 @@
     </tbody></table></div>
   <div class="card"><div class="card-head"><h2>商机阶段分布</h2></div>
     <table class="table"><tbody>
-    {% for stage, n in data.stage_counts %}<tr><td><span class="stage-pill">{{ stage }}</span></td><td>{{ n }}</td></tr>{% endfor %}
+    {% for stage, n in data.stage_counts %}<tr><td>{{ badge('stage', stage, stage) }}</td><td>{{ n }}</td></tr>{% endfor %}
     </tbody></table></div>
 </section>
 <section class="grid-2">

@@ -370,3 +370,53 @@ def search_api(q: str = "", db: Session = Depends(get_db),
         ],
         "total": sum(len(v) for v in groups.values()),
     }
+
+
+@router.get("/api/typeahead")
+def typeahead_api(kind: str = "", q: str = "",
+                  db: Session = Depends(get_db),
+                  user=Depends(get_current_user)):
+    """表单 typeahead（第5批）：公司/联系人/产品搜索下拉。
+
+    与全局搜索同权限口径（ownership loader criteria 自动过滤，
+    联系人的公司名走 _visible_name 脱敏）；单字可查（中文名），
+    上限 10 条，返回 id/label/detail 供 JS 写回原 select。
+    """
+    user_id, own_only = _viewer(db, user)
+    q = (q or "").strip()
+    if kind not in ("company", "person", "product") or not q:
+        return {"kind": kind, "q": q, "items": []}
+    like = _like(q)
+    items = []
+    if kind == "company":
+        rows = (
+            db.query(Company)
+            .filter(or_(Company.name.ilike(like, escape="\\"),
+                        Company.website.ilike(like, escape="\\"),
+                        Company.country.ilike(like, escape="\\")))
+            .order_by(Company.name.asc()).limit(GROUP_LIMIT).all()
+        )
+        items = [{"id": c.id, "label": c.name,
+                  "detail": c.country or c.website or ""} for c in rows]
+    elif kind == "person":
+        rows = (
+            db.query(Person)
+            .filter(or_(Person.name.ilike(like, escape="\\"),
+                        Person.email.ilike(like, escape="\\"),
+                        Person.phone.ilike(like, escape="\\")))
+            .order_by(Person.name.asc()).limit(GROUP_LIMIT).all()
+        )
+        items = [{"id": p.id, "label": p.name,
+                  "detail": " · ".join(x for x in [
+                      p.email, _visible_name(p.company, user_id, own_only)]
+                      if x)} for p in rows]
+    else:
+        rows = (
+            db.query(Product)
+            .filter(or_(Product.name.ilike(like, escape="\\"),
+                        Product.sku.ilike(like, escape="\\")))
+            .order_by(Product.name.asc()).limit(GROUP_LIMIT).all()
+        )
+        items = [{"id": p.id, "label": p.name,
+                  "detail": p.sku or ""} for p in rows]
+    return {"kind": kind, "q": q, "items": items}

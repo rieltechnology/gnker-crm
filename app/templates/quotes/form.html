@@ -162,7 +162,7 @@
             {% for line in quote.lines if quote %}
             <tr class="line-row">
               <td>
-                <select name="line_product_id" class="line-product">
+                <select name="line_product_id" class="line-product" data-typeahead="product">
                   <option value="">— 手工行（不选产品，手动填写）—</option>
                   {% for p in products %}
                   <option value="{{ p.id }}" data-price="{{ p.default_price if p.default_price is not none else '' }}" data-name="{{ p.name }}" data-sku="{{ p.sku }}" {% if line.product_id == p.id %}selected{% endif %}>{{ p.name }}（{{ p.sku }}）</option>
@@ -201,7 +201,7 @@
 <template id="line-row-template">
   <tr class="line-row">
     <td>
-      <select name="line_product_id" class="line-product">
+      <select name="line_product_id" class="line-product" data-typeahead="product">
         <option value="">— 手工行（不选产品，手动填写）—</option>
         {% for p in products %}
         <option value="{{ p.id }}" data-price="{{ p.default_price if p.default_price is not none else '' }}" data-name="{{ p.name }}" data-sku="{{ p.sku }}">{{ p.name }}（{{ p.sku }}）</option>
