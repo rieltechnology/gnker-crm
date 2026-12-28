@@ -21,7 +21,7 @@ def test_setup_creates_first_admin_only_once():
             "password2": "secret-password",
         },
     )
-    assert resp.status_code == 200, resp.text  # follows the 303 to /dashboard
+    assert resp.status_code == 200, resp.text  # follows the 303 to /today (batch2 home)
     assert "工作台" in resp.text
     # A second setup attempt is refused: the admin already exists.
     resp2 = client.post(

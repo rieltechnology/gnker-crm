@@ -3723,3 +3723,50 @@ input:focus,select:focus,textarea:focus { border-color:#2F7DF6; box-shadow:0 0 0
     column-gap:8px; align-content:space-evenly; min-height:76px; }
   .sidebar-panel-title { grid-column:1 / -1; }
 }
+
+/* 工作台重排第2批（2026-12-28）：四渠道队列数据条 + 队列内上下切换
+   + 右栏预填动作行。数据条一排可点计数，窄屏横滚不撑宽。 */
+.queue-strip { display:flex; gap:6px; flex-wrap:wrap; }
+.queue-chip { display:inline-flex; align-items:baseline; gap:5px;
+  padding:5px 10px; border-radius:999px; border:1px solid var(--border);
+  background:var(--surface, #fff); color:var(--text-2); font-size:12px;
+  font-weight:600; white-space:nowrap; text-decoration:none; }
+.queue-chip:hover { border-color:#1677FF; color:#1677FF; }
+.queue-chip.active { background:#1677FF; border-color:#1677FF; color:#fff; }
+.queue-chip-count { font-size:13px; font-weight:800; color:var(--navy); }
+.queue-chip.active .queue-chip-count { color:#fff; }
+.queue-chip.alert .queue-chip-count { color:var(--danger); }
+.queue-chip.alert.active .queue-chip-count { color:#fff; }
+.queue-nav { display:flex; gap:6px; justify-content:flex-end;
+  padding:0 0 8px; }
+.queue-nav .btn { min-height:28px; }
+.queue-nav-off { opacity:.45; pointer-events:none; }
+.rail-actions { margin:2px 0 6px; }
+.rail-prefill-hint { margin:0 0 8px; }
+@media (max-width:900px) {
+  .queue-strip { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin;
+    padding-bottom:2px; }
+  .queue-chip { flex:none; padding:7px 12px; min-height:34px;
+    align-items:center; }
+  .queue-nav .btn { min-height:34px; }
+}
+
+/* 今日页第2批：一层数据条（8 个可点指标）+ 待处理优先顺序 */
+a.today-kpi { text-decoration:none; color:inherit; }
+a.today-kpi:hover { border-color:#1677FF; }
+.today-strip .today-kpi { padding:14px 16px; }
+.today-strip .today-kicon { width:38px; height:38px; font-size:17px; }
+.today-wa .kpi-row { grid-template-columns:repeat(3, minmax(0,1fr)); }
+@media (max-width:900px) {
+  .today-strip { grid-template-columns:repeat(2, 1fr); }
+  .today-wa .kpi-row { grid-template-columns:repeat(2, minmax(0,1fr)); }
+}
+@media (max-width:560px) {
+  .today-strip { grid-template-columns:repeat(2, 1fr); gap:10px; }
+  .today-strip .today-kpi { padding:10px 12px; gap:9px; }
+  .today-strip .today-kicon { width:30px; height:30px; font-size:14px;
+    border-radius:9px; }
+  .today-strip .kpi-value { font-size:20px; }
+  .today-strip .kpi-label { font-size:12px; }
+  .today-strip .kpi-sub { font-size:11px; }
+}

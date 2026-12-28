@@ -1,0 +1,9 @@
+{# Prev/next inside the current filtered queue (batch2). Hrefs keep
+   filters/search/page; labels via queue_prev_label/queue_next_label
+   （上一封/下一封 for mail, 上一会话/下一会话 elsewhere). #}
+{% if queue_prev or queue_next %}
+<nav class="queue-nav" aria-label="队列内切换">
+  {% if queue_prev %}<a class="btn btn-sm" href="{{ queue_prev }}">‹ {{ queue_prev_label or "上一条" }}</a>{% else %}<span class="btn btn-sm queue-nav-off" aria-disabled="true">‹ {{ queue_prev_label or "上一条" }}</span>{% endif %}
+  {% if queue_next %}<a class="btn btn-sm" href="{{ queue_next }}">{{ queue_next_label or "下一条" }} ›</a>{% else %}<span class="btn btn-sm queue-nav-off" aria-disabled="true">{{ queue_next_label or "下一条" }} ›</span>{% endif %}
+</nav>
+{% endif %}

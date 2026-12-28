@@ -25,14 +25,14 @@
 
   {% if wa_url %}<p><a href="{{ wa_url }}" target="_blank" rel="noopener">在 WhatsApp 打开</a></p>{% endif %}
   {% if handoff_url %}
-  <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/handoff">
+  <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/handoff{% if queue_qs %}?{{ queue_qs }}{% endif %}">
     <button class="btn" type="submit">📱 在手机上继续聊</button>
     <div class="sub">点开后在 188 手机上继续聊，之后的消息不在工作台里。</div>
   </form>
   {% endif %}
 
   {% if not person %}
-  <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/link" class="console-link-form">
+  <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/link{% if queue_qs %}?{{ queue_qs }}{% endif %}" class="console-link-form">
     <label class="text-muted">未关联联系人：</label>
     <select name="person_id" required>
       <option value="">选择联系人…</option>
@@ -51,14 +51,14 @@
   <p class="sub">指派、状态和内部备注只在团队内可见，不会发给客户。客户新消息自动变回「待回复」，我们回复后自动变「跟进中」。</p>
   <div class="console-status-btns">
     {% for s in conversation_statuses %}
-    <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/status" style="display:inline">
+    <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/status{% if queue_qs %}?{{ queue_qs }}{% endif %}" style="display:inline">
       <input type="hidden" name="status" value="{{ s }}">
       <button class="btn btn-sm{% if conversation.status == s %} btn-primary{% endif %}" type="submit">{{ conversation_status_labels[s] }}</button>
     </form>
     {% endfor %}
   </div>
   {% set snooze_action = "/whatsapp/" ~ account.id ~ "/" ~ wa_id ~ "/snooze" %}{% set snoozed_until = conversation.snoozed_until %}{% include "_snooze_form.html" %}
-  <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/assign" class="console-assign-form">
+  <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/assign{% if queue_qs %}?{{ queue_qs }}{% endif %}" class="console-assign-form">
     <label class="text-muted">指派给：</label>
     <select name="assigned_user_id">
       <option value="" {% if not conversation.assigned_user_id %}selected{% endif %}>未指派</option>
@@ -68,7 +68,7 @@
     </select>
     <button class="btn btn-sm" type="submit">保存指派</button>
   </form>
-  <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/note">
+  <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/note{% if queue_qs %}?{{ queue_qs }}{% endif %}">
     <div class="field">
       <label>内部备注</label>
       <textarea name="internal_note" rows="3" style="width:100%" placeholder="例如：已报价 K400，等客户确认数量；下周二跟进。">{{ conversation.internal_note }}</textarea>

@@ -436,7 +436,9 @@ def health():
 
 @app.get("/")
 def index():
-    return RedirectResponse(url="/dashboard")
+    # /today is the single home (batch2 2026-12-28); /dashboard is
+    # demoted to 流水线分析 under 数据.
+    return RedirectResponse(url="/today")
 
 
 @app.get("/dashboard")

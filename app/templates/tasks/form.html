@@ -9,7 +9,7 @@
     <div class="form-grid">
       <div class="field full">
         <label>任务标题 <span class="req">*</span></label>
-        <input type="text" name="title" required placeholder="如：跟进 Acme 的报价反馈" value="{{ task.title if task else '' }}">
+        <input type="text" name="title" required placeholder="如：跟进 Acme 的报价反馈" value="{{ task.title if task else (prefill_title or '') }}">
       </div>
       <div class="field">
         <label>截止日</label>
@@ -60,7 +60,7 @@
       </div>
       <div class="field full">
         <label>备注</label>
-        <textarea name="notes">{{ task.notes if task else '' }}</textarea>
+        <textarea name="notes">{{ task.notes if task else (prefill_notes or '') }}</textarea>
       </div>
     </div>
     <div class="form-actions">

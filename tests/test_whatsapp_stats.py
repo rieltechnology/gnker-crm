@@ -69,6 +69,7 @@ def test_empty_stats_are_honest_zeros():
     assert stats["broadcast"]["monthly_cap_usd"] == 0
     assert stats["automation_today"] == {
         "welcome": 0, "keyword": 0, "ai": 0, "handoff": 0,
+        "offhours": 0,
     }
     db.close()
 

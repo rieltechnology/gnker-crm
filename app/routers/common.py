@@ -204,6 +204,76 @@ def paginate_list(items: list, request: Request, page_param: str = "page") -> Pa
     )
 
 
+
+# ---- Console queue context (batch2 2026-12-28) ----
+# The four channel consoles (mail / WhatsApp / Messenger / web chat)
+# keep their queue state — filters, search, account, page — across
+# row clicks, sends and management actions. The queue travels in the
+# query string; only allow-listed keys survive, values are
+# urlencoded, and page/per_page are normalised to sane ints.
+
+def queue_params(request: Request, allowed, overrides=None) -> dict:
+    """Allow-listed queue params from the request, in `allowed` order.
+
+    Empty values drop out. `overrides` (dict) wins over the request;
+    an override value of None/"" removes the key (e.g. a data-strip
+    chip switching filter also resets the page).
+    """
+    params = {}
+    for key in allowed:
+        value = request.query_params.get(key)
+        if value not in (None, ""):
+            params[key] = value
+    for key, value in (overrides or {}).items():
+        if value in (None, ""):
+            params.pop(key, None)
+        else:
+            params[key] = str(value)
+    if "page" in params:
+        params["page"] = str(parse_page(params["page"]))
+    if "per_page" in params:
+        params["per_page"] = str(parse_per_page(params["per_page"]))
+    return params
+
+
+def queue_qs(request: Request, allowed, overrides=None) -> str:
+    """Urlencoded queue query string (no leading '?'), '' when empty."""
+    return urlencode(queue_params(request, allowed, overrides))
+
+
+def with_queue(path: str, request: Request, allowed, overrides=None) -> str:
+    """`path` plus the preserved queue query string."""
+    qs = queue_qs(request, allowed, overrides)
+    if not qs:
+        return path
+    sep = "&" if "?" in path else "?"
+    return f"{path}{sep}{qs}"
+
+
+def queue_neighbors(order, selected_path, request, allowed, per_page):
+    """Prev/next hrefs inside the current filtered queue.
+
+    `order` is every filtered row's detail path in display order;
+    the neighbour link keeps the queue and moves `page` to the
+    neighbour's page so the left list lands on the right slice.
+    Returns (prev_href, next_href), either may be None.
+    """
+    if not selected_path or selected_path not in order:
+        return None, None
+    idx = order.index(selected_path)
+    per_page = parse_per_page(per_page)
+
+    def _href(i):
+        return with_queue(
+            order[i], request, allowed,
+            {"page": str(i // per_page + 1)},
+        )
+
+    prev_href = _href(idx - 1) if idx > 0 else None
+    next_href = _href(idx + 1) if idx < len(order) - 1 else None
+    return prev_href, next_href
+
+
 def money(amount, currency: str = "USD") -> str:
     if amount is None:
         return "—"

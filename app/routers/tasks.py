@@ -299,6 +299,8 @@ def new_page(
     request: Request,
     related_type: str | None = None,
     related_id: int | None = None,
+    title: str = "",
+    notes: str = "",
     db: Session = Depends(get_db),
 ):
     opportunities = db.query(Opportunity).order_by(Opportunity.id.desc()).all()
@@ -314,6 +316,8 @@ def new_page(
             companies=companies,
             preselect_type=related_type or "",
             preselect_id=related_id or "",
+            prefill_title=title.strip()[:255],
+            prefill_notes=notes.strip()[:1000],
             staff=_staff(db),
             current_user_id=getattr(request.state, "user", None).id
             if getattr(request.state, "user", None) else "",

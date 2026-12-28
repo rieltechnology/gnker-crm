@@ -47,4 +47,4 @@ def test_sidebar_nav_items_all_have_line_icons(client):
     # it renders only when unread messages exist.)
     resp = client.get("/dashboard")
     assert resp.status_code == 200
-    assert resp.text.count('class="nav-icon"') == 42  # +Company Atlas 连接 (2026-12-27; was 41)
+    assert resp.text.count('class="nav-icon"') == 47  # batch1 orphan entries got icons

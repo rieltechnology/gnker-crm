@@ -130,7 +130,8 @@ def _quote_asset_groups(db, quote=None):
 
 
 def _form_ctx(request, *, db=None, quote=None, opportunities=None, companies=None,
-              products=None, preselect_opportunity="", error="", suggested_number=""):
+              products=None, preselect_opportunity="", error="", suggested_number="",
+              prefill_company=None):
     """Template context for the quote form: the usual page context
     plus the trade-field option lists and the guidance sections."""
     return page_ctx(
@@ -141,6 +142,7 @@ def _form_ctx(request, *, db=None, quote=None, opportunities=None, companies=Non
         companies=companies if companies is not None else {},
         products=products if products is not None else [],
         preselect_opportunity=preselect_opportunity,
+        prefill_company=prefill_company,
         error=error,
         suggested_number=suggested_number,
         incoterms_list=INCOTERMS_2020,
@@ -363,8 +365,33 @@ def list_page(
 def new_page(
     request: Request,
     opportunity_id: int | None = None,
+    company_id: int | None = None,
+    person_id: int | None = None,
     db: Session = Depends(get_db),
 ):
+    # Prefill from the profile rail (batch2): with only a customer
+    # context, preselect that company's newest still-open deal so
+    # the quote joins the pipeline; no open deal -> the form says
+    # so instead of silently starting unlinked.
+    prefill_company = db.get(Company, company_id) if company_id else None
+    if prefill_company is None and person_id:
+        from app.models import Person as _Person
+        _person = db.get(_Person, person_id)
+        if _person is not None and _person.company_id:
+            prefill_company = db.get(Company, _person.company_id)
+    if opportunity_id is None and prefill_company is not None:
+        _open = (
+            db.query(Opportunity)
+            .filter(
+                Opportunity.company_id == prefill_company.id,
+                Opportunity.stage.notin_(
+                    [OpportunityStage.WON, OpportunityStage.LOST]),
+            )
+            .order_by(Opportunity.updated_at.desc(), Opportunity.id.desc())
+            .first()
+        )
+        if _open is not None:
+            opportunity_id = _open.id
     opps, companies = _opp_map(db)
     products = db.query(Product).order_by(Product.name.asc()).all()
     return templates.TemplateResponse(
@@ -378,6 +405,7 @@ def new_page(
             companies=companies,
             products=products,
             preselect_opportunity=opportunity_id or "",
+            prefill_company=prefill_company,
             error="",
             suggested_number=_next_quote_number(db),
         ),

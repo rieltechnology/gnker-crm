@@ -260,8 +260,20 @@ def board_page(
 def new_page(
     request: Request,
     company_id: int | None = None,
+    person_id: int | None = None,
+    source: str = "",
+    title: str = "",
+    notes: str = "",
     db: Session = Depends(get_db),
 ):
+    # Prefill from the profile rail / company page (batch2): the new
+    # deal starts attached to the customer the operator is looking
+    # at. Unknown ids are ignored, never error the form.
+    person = db.get(Person, person_id) if person_id else None
+    if company_id and db.get(Company, company_id) is None:
+        company_id = None
+    if company_id is None and person is not None:
+        company_id = person.company_id
     companies = db.query(Company).order_by(Company.name.asc()).all()
     people = db.query(Person).order_by(Person.name.asc()).all()
     return templates.TemplateResponse(
@@ -276,6 +288,10 @@ def new_page(
             stages=STAGES,
             sources=OPPORTUNITY_SOURCES,
             preselect_company=company_id or "",
+            preselect_person=person.id if person else "",
+            preselect_source=source.strip()[:50],
+            prefill_title=title.strip()[:255],
+            prefill_notes=notes.strip()[:1000],
             error="",
         ),
     )

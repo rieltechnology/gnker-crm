@@ -1,0 +1,15 @@
+{# Queue data strip (batch2): one row of clickable counts at the top
+   of a channel console's left pane. `queue_strip` = list of
+   {label, count, href, active, alert} built by the router from the
+   same filtered data the rows come from — clicking a chip filters
+   the queue (page resets, search/account kept). #}
+{% if queue_strip %}
+<div class="queue-strip" role="group" aria-label="队列数据">
+  {% for chip in queue_strip %}
+  <a class="queue-chip{% if chip.active %} active{% endif %}{% if chip.alert and chip.count %} alert{% endif %}" href="{{ chip.href }}">
+    <span class="queue-chip-label">{{ chip.label }}</span>
+    <span class="queue-chip-count">{{ chip.count }}</span>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}

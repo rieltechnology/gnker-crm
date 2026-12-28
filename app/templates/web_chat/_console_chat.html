@@ -45,7 +45,7 @@
     {% for sc in shortcuts %}<button type="button" class="quick-chip webchat-shortcut" data-content="{{ sc.content }}" title="点选插入，可改后再发">{{ sc.name }}</button>{% endfor %}
   </div>
   {% endif %}
-  <form method="post" action="/web-chat/{{ conv.id }}/reply">
+  <form method="post" action="/web-chat/{{ conv.id }}/reply{% if queue_qs %}?{{ queue_qs }}{% endif %}">
     <div class="field">
       <label>回复{% if visitor_offline and conv.visitor_email %}（访客离线，回复同时邮件同步）{% endif %}</label>
       <textarea name="body" id="msg-body" rows="2" maxlength="2000" style="width:100%" data-draft="webchat:{{ conv.id }}" placeholder="回复访客…可写中文自动翻译（打 / 选模板，草稿按会话自动保存）">{{ draft or '' }}</textarea>
@@ -59,7 +59,7 @@
       <button class="btn btn-danger btn-sm" type="submit" form="webchat-close-form">关闭会话</button>
     </p>
   </form>
-  <form id="webchat-close-form" method="post" action="/web-chat/{{ conv.id }}/close" onsubmit="return confirm('关闭这个会话？访客将不能再发消息（回邮件可重开）。')"></form>
+  <form id="webchat-close-form" method="post" action="/web-chat/{{ conv.id }}/close{% if queue_qs %}?{{ queue_qs }}{% endif %}" onsubmit="return confirm('关闭这个会话？访客将不能再发消息（回邮件可重开）。')"></form>
   {% else %}
   <p class="text-muted">会话已关闭。访客回邮件（主题带 [WC-{{ conv.id }}]）会自动重开到待回复。</p>
   {% endif %}
@@ -67,12 +67,12 @@
   {% if conv.visitor_email %}
   <details {% if summary_draft %}open{% endif %}>
     <summary>会话摘要邮件（AI 起草，你确认后才发）</summary>
-    <form method="post" action="/web-chat/{{ conv.id }}/summary-draft">
+    <form method="post" action="/web-chat/{{ conv.id }}/summary-draft{% if queue_qs %}?{{ queue_qs }}{% endif %}">
       <p><button class="btn btn-sm" type="submit">AI 起草摘要</button>
       {% if conv.summary_sent_at %}<span class="text-muted">上次已发 {{ conv.summary_sent_at | shanghai }}</span>{% endif %}</p>
     </form>
     {% if summary_draft %}
-    <form method="post" action="/web-chat/{{ conv.id }}/summary-send">
+    <form method="post" action="/web-chat/{{ conv.id }}/summary-send{% if queue_qs %}?{{ queue_qs }}{% endif %}">
       <textarea name="body" rows="7" style="width:100%">{{ summary_draft }}</textarea>
       <p><button class="btn btn-primary btn-sm" type="submit">确认发送到 {{ conv.visitor_email }}</button></p>
     </form>

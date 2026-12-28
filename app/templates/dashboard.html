@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 
-{% block title %}流水线总览 · {{ app_name }}{% endblock %}
-{% block page_title %}流水线总览{% endblock %}
+{% block title %}流水线分析 · {{ app_name }}{% endblock %}
+{% block page_title %}流水线分析{% endblock %}
 
 {% block head %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -11,7 +11,7 @@
 <section class="greeting">
   <div>
     <h1 class="greeting-title">{% if current_user and current_user.display_name %}<span id="greeting-word">你好</span>，{{ current_user.display_name }}{% else %}你好{% endif %}</h1>
-    <p class="greeting-sub">整条业务流水线一览：获客 → 触达 → 询盘 → 报价 → 样品 → 成交。点任意阶段进入对应工作台。</p>
+    <p class="greeting-sub">流水线分析（数据区）：整条业务流水线一览：获客 → 触达 → 询盘 → 报价 → 样品 → 成交。点任意阶段进入对应工作台。</p>
   </div>
   <div class="greeting-actions">
     <form class="greeting-search" action="/companies" method="get">

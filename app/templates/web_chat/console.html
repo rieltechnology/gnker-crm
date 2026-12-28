@@ -10,6 +10,7 @@
   {% include "web_chat/_console_list.html" %}
   <section class="console-chat card">
     {% if selected %}
+    {% include "_queue_nav.html" %}
     {% include "web_chat/_console_chat.html" %}
     {% else %}
     <div class="console-empty">

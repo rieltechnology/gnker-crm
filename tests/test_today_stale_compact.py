@@ -17,8 +17,8 @@ def test_stale_actions_kept():
     assert 'href="/opportunities/{{ r.opportunity.id }}"' in TODAY
     assert "跟进" in TODAY and "/opportunities/board" in TODAY
     assert "stage-pill" in TODAY and "stale-days" in TODAY
-    # 洞察明细折叠保留
-    assert "停滞商机明细" in TODAY and "stale-detail-scroll" in TODAY
+    # batch2 去重：洞察里的停滞明细与主卡重复，已移除
+    assert "停滞商机明细" not in TODAY
 
 def test_today_whole_page_relayout():
     assert ".today-grid3 { grid-template-columns:1.5fr .82fr 1.18fr; align-items:stretch; }" in CSS

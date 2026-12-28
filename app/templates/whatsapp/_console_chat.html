@@ -35,7 +35,7 @@
       <a href="/uploads/{{ m.media_path }}" target="_blank" rel="noopener">查看附件 ({{ m.msg_type }})</a>
       {% elif m.msg_type in ('image', 'document', 'audio', 'video', 'sticker') and not m.media_path %}
       <div class="text-muted">[{{ m.msg_type }}，媒体下载失败，可点下面重试]</div>
-      <form method="post" action="/whatsapp/messages/{{ m.id }}/retry-media" style="display:inline">
+      <form method="post" action="/whatsapp/messages/{{ m.id }}/retry-media{% if queue_qs %}?{{ queue_qs }}{% endif %}" style="display:inline">
         <button class="btn btn-sm" type="submit">重试下载</button>
       </form>
       {% endif %}
@@ -62,7 +62,7 @@
 </div>
 
 <div class="console-composer">
-  <form method="post" enctype="multipart/form-data" action="/whatsapp/{{ account.id }}/{{ wa_id }}/send" id="wa-send-form">
+  <form method="post" enctype="multipart/form-data" action="/whatsapp/{{ account.id }}/{{ wa_id }}/send{% if queue_qs %}?{{ queue_qs }}{% endif %}" id="wa-send-form">
     <input type="hidden" name="kind" value="text">
     <input type="hidden" name="preview_text" id="wa-preview-text" value="">
     <input type="hidden" name="preview_source" id="wa-preview-source" value="">
@@ -92,7 +92,7 @@
   </form>
   <details class="console-template-box">
     <summary>模板消息（窗口外也可用）</summary>
-    <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/send">
+    <form method="post" action="/whatsapp/{{ account.id }}/{{ wa_id }}/send{% if queue_qs %}?{{ queue_qs }}{% endif %}">
       <input type="hidden" name="kind" value="template">
       <div class="field">
         <label>模板消息（仅列出已批准的模板）</label>

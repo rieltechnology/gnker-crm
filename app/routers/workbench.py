@@ -23,9 +23,11 @@ def _funnel_today(db):
     from app.services import funnel
 
     funnel.refresh_lead_temperatures(db)
+    sla_all = funnel.sla_overdue(db)
     return {
         "hot_leads": funnel.hot_leads(db),
-        "sla": funnel.sla_overdue(db)[:10],
+        "sla": sla_all[:10],
+        "sla_total": len(sla_all),
         "weighted": funnel.weighted_pipeline(db),
         "temp_labels": funnel.TEMP_LABELS,
     }

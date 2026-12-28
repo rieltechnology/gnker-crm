@@ -31,7 +31,16 @@ from app.models.messenger import (
 )
 from app.rendering import templates
 from app.services.profile_rail import build_profile_rail
-from app.routers.common import page_ctx, paginate_list
+from app.routers.common import (
+    page_ctx,
+    paginate_list,
+    queue_neighbors,
+    queue_qs,
+    with_queue,
+)
+
+QUEUE_KEYS = ("account_id", "status", "mine", "q", "unread",
+              "overdue", "page", "per_page")
 from app.services import attention, messenger_api
 from app.services.auth import get_admin_user, get_current_user
 from app.services.messenger_sync import (
@@ -134,6 +143,8 @@ def _list_context(
     status: str | None = None,
     mine: int | None = None,
     q: str | None = None,
+    unread: int | None = None,
+    overdue: int | None = None,
 ) -> dict:
     """Left-pane conversation list context (three-pane console)."""
     accounts = (
@@ -144,13 +155,21 @@ def _list_context(
     )
     status_filter = status if status in CONVERSATION_STATUSES else None
     mine_filter = bool(mine)
+    unread_filter = bool(unread)
+    overdue_filter = bool(overdue)
     search_q = (q or "").strip()
     all_conversations = list_conversations(
         db, filter_account.id if filter_account else None
     )
-    counts = {"all": len(all_conversations), "mine": 0}
+    counts = {"all": len(all_conversations), "mine": 0,
+              "unread_convs": 0, "unread_total": 0, "overdue": 0}
     for entry in all_conversations:
         counts[entry["status"]] = counts.get(entry["status"], 0) + 1
+        if entry["unread"]:
+            counts["unread_convs"] += 1
+            counts["unread_total"] += entry["unread"]
+        if entry.get("waiting_overdue"):
+            counts["overdue"] += 1
         if entry["conversation"].assigned_user_id == user.id:
             counts["mine"] += 1
     filtered = all_conversations
@@ -162,6 +181,10 @@ def _list_context(
             for e in filtered
             if e["conversation"].assigned_user_id == user.id
         ]
+    if unread_filter:
+        filtered = [e for e in filtered if e["unread"]]
+    if overdue_filter:
+        filtered = [e for e in filtered if e.get("waiting_overdue")]
     if search_q:
         needle = search_q.lower()
 
@@ -176,6 +199,23 @@ def _list_context(
 
         filtered = [e for e in filtered if _matches(e)]
     pagination = paginate_list(filtered, request)
+
+    def _chip(label, count, overrides, active, alert=False):
+        return {"label": label, "count": count, "active": active,
+                "alert": alert,
+                "href": with_queue("/messenger", request, QUEUE_KEYS,
+                                   overrides)}
+
+    # Data strip: only what the status tabs do not already count
+    # (unread / waiting-overdue), clickable to filter the queue.
+    queue_strip = [
+        _chip("未读会话", counts["unread_convs"],
+              {"unread": "1", "overdue": None, "page": None},
+              unread_filter, alert=True),
+        _chip(f"超时{WAITING_ALERT_HOURS}h+", counts["overdue"],
+              {"overdue": "1", "unread": None, "page": None},
+              overdue_filter, alert=True),
+    ]
     return dict(
         accounts=accounts,
         filter_account=filter_account,
@@ -183,8 +223,14 @@ def _list_context(
         pagination=pagination,
         status_filter=status_filter,
         mine_filter=mine_filter,
+        unread_filter=unread_filter,
+        overdue_filter=overdue_filter,
         search_q=search_q,
         counts=counts,
+        queue_qs=queue_qs(request, QUEUE_KEYS),
+        queue_strip=queue_strip,
+        queue_order=[f"/messenger/{e['account_id']}/{e['psid']}"
+                     for e in filtered],
         conversation_status_labels=CONVERSATION_STATUS_LABELS,
         waiting_alert_hours=WAITING_ALERT_HOURS,
     )
@@ -301,6 +347,8 @@ def _console_context(
         status=params.get("status"),
         mine=_int_or_none(params.get("mine")),
         q=params.get("q"),
+        unread=_int_or_none(params.get("unread")),
+        overdue=_int_or_none(params.get("overdue")),
     )
     ctx["selected"] = None
     if selected_account is not None and selected_psid:
@@ -310,7 +358,21 @@ def _console_context(
             )
         )
         ctx["selected"] = (selected_account.id, selected_psid)
+        ctx["rail_next"] = with_queue(
+            f"/messenger/{selected_account.id}/{selected_psid}",
+            request, QUEUE_KEYS)
+        ctx["rail_source"] = "Messenger"
+        prev_href, next_href = queue_neighbors(
+            ctx.pop("queue_order", []),
+            f"/messenger/{selected_account.id}/{selected_psid}",
+            request, QUEUE_KEYS,
+            ctx["pagination"].per_page if ctx.get("pagination") else 20,
+        )
+        ctx.update(queue_prev=prev_href, queue_next=next_href,
+                   queue_prev_label="上一会话",
+                   queue_next_label="下一会话")
     else:
+        ctx.pop("queue_order", None)
         ctx.update(error=error, ok=ok)
     return page_ctx(request, "messenger", **ctx)
 
@@ -378,7 +440,9 @@ def send_message(
     except (WindowClosedError, messenger_api.MessengerApiError) as exc:
         return _error(str(exc))
     return RedirectResponse(
-        url=f"/messenger/{account.id}/{psid}", status_code=303
+        url=with_queue(f"/messenger/{account.id}/{psid}", request,
+                       QUEUE_KEYS),
+        status_code=303,
     )
 
 
@@ -397,6 +461,7 @@ def _management_conversation(
 
 @router.post("/messenger/{account_id}/{psid}/assign")
 def assign_conversation(
+    request: Request,
     account_id: int,
     psid: str,
     assigned_user_id: str = Form(""),
@@ -422,12 +487,15 @@ def assign_conversation(
     db.add(conversation)
     db.commit()
     return RedirectResponse(
-        url=f"/messenger/{account_id}/{psid}", status_code=303
+        url=with_queue(f"/messenger/{account_id}/{psid}", request,
+                       QUEUE_KEYS),
+        status_code=303,
     )
 
 
 @router.post("/messenger/{account_id}/{psid}/status")
 def set_conversation_status(
+    request: Request,
     account_id: int,
     psid: str,
     status: str = Form(""),
@@ -444,12 +512,15 @@ def set_conversation_status(
     db.add(conversation)
     db.commit()
     return RedirectResponse(
-        url=f"/messenger/{account_id}/{psid}", status_code=303
+        url=with_queue(f"/messenger/{account_id}/{psid}", request,
+                       QUEUE_KEYS),
+        status_code=303,
     )
 
 
 @router.post("/messenger/{account_id}/{psid}/note")
 def save_conversation_note(
+    request: Request,
     account_id: int,
     psid: str,
     internal_note: str = Form(""),
@@ -464,12 +535,15 @@ def save_conversation_note(
     db.add(conversation)
     db.commit()
     return RedirectResponse(
-        url=f"/messenger/{account_id}/{psid}", status_code=303
+        url=with_queue(f"/messenger/{account_id}/{psid}", request,
+                       QUEUE_KEYS),
+        status_code=303,
     )
 
 
 @router.post("/messenger/{account_id}/{psid}/snooze")
 def snooze_conversation(
+    request: Request,
     account_id: int,
     psid: str,
     option: str = Form("tomorrow"),
@@ -486,11 +560,12 @@ def snooze_conversation(
     conversation.updated_at = datetime.utcnow()
     db.add(conversation)
     db.commit()
-    return RedirectResponse(url=f"/messenger/{account_id}/{psid}", status_code=303)
+    return RedirectResponse(url=with_queue(f"/messenger/{account_id}/{psid}", request, QUEUE_KEYS), status_code=303)
 
 
 @router.post("/messenger/{account_id}/{psid}/link")
 def link_conversation(
+    request: Request,
     account_id: int,
     psid: str,
     person_id: int = Form(...),
@@ -510,7 +585,9 @@ def link_conversation(
         db.add(conversation)
         db.commit()
     return RedirectResponse(
-        url=f"/messenger/{account_id}/{psid}", status_code=303
+        url=with_queue(f"/messenger/{account_id}/{psid}", request,
+                       QUEUE_KEYS),
+        status_code=303,
     )
 
 

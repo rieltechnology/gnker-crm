@@ -596,6 +596,15 @@ def build_profile_rail(
         "opt_out_rows": _opt_out_rows(person, company),
         "stage": _furthest_stage(opps),
         "opportunities": opps[:5],
+        # Newest still-open deal: quote/task creation from the rail
+        # prefills this so the new record lands on the live pipeline
+        # instead of starting unlinked (batch2 ecosystem bridge).
+        "latest_open_opp": next(
+            (o for o in opps
+             if o.stage not in (OpportunityStage.WON,
+                                OpportunityStage.LOST)),
+            None,
+        ),
         "tags": tags,
         "won_by_currency": won_by_currency,
         "last_contact": last_contact,

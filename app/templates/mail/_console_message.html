@@ -6,7 +6,7 @@
 {% set q_q = ('q=' ~ q ~ '&') if q else '' %}
 {% set hw_q = 'hide_warmup=1&' if hide_warmup else '' %}
 <div class="console-chat-head">
-  <a class="btn btn-sm console-back" href="/mail?{{ acct_q }}{{ q_q }}{{ hw_q }}folder={{ folder }}">← 返回</a>
+  <a class="btn btn-sm console-back" href="/mail{% if queue_qs %}?{{ queue_qs }}{% endif %}">← 返回</a>
   <div class="console-chat-title">
     <strong id="mail-subject">{{ message.subject or "(无主题)" }}</strong>
     <span class="sub text-muted">{{ message.sender }} → {{ message.recipients }}</span>
@@ -57,7 +57,7 @@
   <ul class="console-recent">
     {% for t in thread %}
     <li{% if t.id == message.id %} class="mail-thread-current"{% endif %}>
-      <a href="/mail/{{ t.id }}?{{ acct_q }}{{ q_q }}{{ hw_q }}folder={{ folder }}">{{ t.subject or "(无主题)" }}</a>
+      <a href="/mail/{{ t.id }}{% if queue_qs %}?{{ queue_qs }}{% endif %}">{{ t.subject or "(无主题)" }}</a>
       <span class="text-muted">· {{ t.sender }} · {{ t.received_at | shanghai if t.received_at else "—" }}</span>
     </li>
     {% endfor %}
@@ -65,7 +65,7 @@
   {% endif %}
 </div>
 <div class="console-composer mail-inline-reply">
-  <form method="post" action="/mail/send" id="mail-inline-reply-form" enctype="multipart/form-data" data-mail-draft="reply-{{ message.id }}">
+  <form method="post" action="/mail/send{% if queue_qs %}?{{ queue_qs }}{% endif %}" id="mail-inline-reply-form" enctype="multipart/form-data" data-mail-draft="reply-{{ message.id }}">
     <input type="hidden" name="account_id" value="{{ reply_from_account.id if reply_from_account else account.id }}">
     <input type="hidden" name="reply_to" value="{{ message.id }}">
     <div class="mail-reply-head">
@@ -130,11 +130,11 @@
     </div>
   </form>
   {% if message.is_read %}
-  <form id="mail-mark-unread-form" method="post" action="/mail/{{ message.id }}/read"><input type="hidden" name="read" value="0"></form>
+  <form id="mail-mark-unread-form" method="post" action="/mail/{{ message.id }}/read{% if queue_qs %}?{{ queue_qs }}{% endif %}"><input type="hidden" name="read" value="0"></form>
   {% endif %}
   {% if message.is_deleted %}
-  <form id="mail-restore-form" method="post" action="/mail/{{ message.id }}/restore"></form>
+  <form id="mail-restore-form" method="post" action="/mail/{{ message.id }}/restore{% if queue_qs %}?{{ queue_qs }}{% endif %}"></form>
   {% else %}
-  <form id="mail-delete-form" method="post" action="/mail/{{ message.id }}/delete"></form>
+  <form id="mail-delete-form" method="post" action="/mail/{{ message.id }}/delete{% if queue_qs %}?{{ queue_qs }}{% endif %}"></form>
   {% endif %}
 </div>

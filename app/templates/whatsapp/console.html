@@ -16,6 +16,7 @@
   {% include "whatsapp/_console_list.html" %}
   <section class="console-chat card">
     {% if selected %}
+    {% include "_queue_nav.html" %}
     {% include "whatsapp/_console_chat.html" %}
     {% else %}
     <div class="console-empty">

@@ -133,7 +133,7 @@ def setup_create(
     db.add(user)
     db.commit()
     db.refresh(user)
-    return _set_session(RedirectResponse(url="/dashboard", status_code=303), user, request)
+    return _set_session(RedirectResponse(url="/today", status_code=303), user, request)
 
 
 # ---- Login / logout ----
@@ -152,7 +152,7 @@ def login_submit(
     request: Request,
     email: str = Form(...),
     password: str = Form(...),
-    next: str = Form("/dashboard"),
+    next: str = Form("/today"),
     db: Session = Depends(get_db),
 ):
     email = email.strip().lower()
@@ -180,7 +180,7 @@ def login_submit(
     from app.services.permissions import log_audit
     log_audit(db, user, "login", "user", user.id, "",
               request.client.host if request.client else "")
-    target = next if next.startswith("/") and not next.startswith("//") else "/dashboard"
+    target = next if next.startswith("/") and not next.startswith("//") else "/today"
     return _set_session(RedirectResponse(url=target, status_code=303), user, request)
 
 

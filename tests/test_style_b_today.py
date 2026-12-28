@@ -4,7 +4,7 @@ def test_today_b_blocks_and_all_modules(client):
     for label in ("逾期任务", "今日到期任务", "待审核报价申请", "WhatsApp 待回复",
                   "新增商机趋势", "商机来源结构", "待办与协作", "商机漏斗",
                   "停滞商机", "7 天内到期报价", "样品待问反馈", "高意向待回复",
-                  "报价审核", "WhatsApp", "经营洞察", "来源构成",
+                  "询盘 SLA 超时", "WhatsApp", "经营洞察", "商机来源结构",
                   "一键生成跟进任务", "即将到期报价", "高分客户 Top 5",
                   "询盘 SLA 与高意向", "预计成交金额"):
         assert label in page.text, label

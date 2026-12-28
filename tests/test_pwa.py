@@ -9,7 +9,7 @@ def test_manifest_valid(client):
     assert data["name"] == "GNKER 工作台"
     assert data["display"] == "standalone"
     assert data["theme_color"] == "#0a2138"
-    assert data["start_url"] == "/web-chat"
+    assert data["start_url"] == "/today"  # batch2: single home
     sizes = {icon["sizes"] for icon in data["icons"]}
     assert {"192x192", "512x512"} <= sizes
 

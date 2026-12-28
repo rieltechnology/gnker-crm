@@ -5,6 +5,19 @@
 {% if profile_rail %}
 {% set rail = profile_rail %}
 
+{# Ecosystem bridge (batch2): create records with this customer
+   already filled in — company/person/channel/latest open deal —
+   instead of landing on a blank form. `rail_source` is set by each
+   console (邮件/WhatsApp/Messenger/网站询盘); empty elsewhere. #}
+{% set rail_who = rail.company.name if rail.company else (rail.person.name if rail.person else '') %}
+<div class="console-list-links rail-actions">
+  <a class="btn btn-sm btn-primary" href="/opportunities/new?{% if rail.company %}company_id={{ rail.company.id }}&{% endif %}{% if rail.person %}person_id={{ rail.person.id }}&{% endif %}{% if rail_source %}source={{ rail_source | urlencode }}&{% endif %}title={{ (rail_who ~ ' 询盘') | urlencode }}{% if rail_next %}&notes={{ ('来自' ~ (rail_source or '客户档案') ~ '会话：' ~ rail_next) | urlencode }}{% endif %}">＋ 新建商机</a>
+  <a class="btn btn-sm" href="/quotes/new?{% if rail.latest_open_opp %}opportunity_id={{ rail.latest_open_opp.id }}&{% endif %}{% if rail.company %}company_id={{ rail.company.id }}&{% endif %}{% if rail.person %}person_id={{ rail.person.id }}{% endif %}">＋ 新建报价</a>
+  <a class="btn btn-sm" href="/tasks/new?{% if rail.latest_open_opp %}related_type=opportunity&related_id={{ rail.latest_open_opp.id }}&{% elif rail.company %}related_type=company&related_id={{ rail.company.id }}&{% endif %}title={{ ('跟进 ' ~ rail_who) | urlencode }}{% if rail_next %}&notes={{ ('来自' ~ (rail_source or '客户档案') ~ '会话：' ~ rail_next) | urlencode }}{% endif %}">＋ 新建任务</a>
+  {% if rail.company %}<a class="btn btn-sm" href="/companies/{{ rail.company.id }}">公司档案</a>{% endif %}
+</div>
+{% if rail.latest_open_opp %}<p class="sub rail-prefill-hint">新建报价/任务默认挂到进行中商机「{{ rail.latest_open_opp.title }}」，表单里可改。</p>{% endif %}
+
 <dl class="console-kv">
   <dt>公司</dt>
   <dd>{% if rail.company %}<a href="/companies/{{ rail.company.id }}">{{ rail.company.name }}</a>{% if rail.company.country %} · {{ rail.company.country }}{% endif %}{% if rail.company.type %} · {{ rail.company.type }}{% endif %}{% if rail.company.source %} · 来源 {{ rail.company.source }}{% endif %}{% else %}未关联{% endif %}</dd>

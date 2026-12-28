@@ -15,7 +15,7 @@ def test_reactbits_commercial_css():
 
 def test_countup_real_values_no_flash():
     # 真实值在 HTML 里，JS 只做动画；金额/中位标签不滚动
-    assert TODAY.count("data-count=") >= 15
+    assert TODAY.count("data-count=") >= 10  # batch2 dedup: strip only
     assert 'data-count="{{ quote_requests_pending }}">{{ quote_requests_pending }}' in TODAY
     assert "prefers-reduced-motion" in TODAY
     assert "requestAnimationFrame" in TODAY

@@ -38,7 +38,7 @@
 </div>
 
 <div class="console-composer">
-  <form method="post" action="/messenger/{{ account.id }}/{{ psid }}/send">
+  <form method="post" action="/messenger/{{ account.id }}/{{ psid }}/send{% if queue_qs %}?{{ queue_qs }}{% endif %}">
     <div class="field">
       <label>回复{% if not window_open %}（窗口已关闭，不可用）{% endif %}</label>
       <textarea name="body" id="msg-body" rows="3" style="width:100%" data-draft="messenger:{{ account.id }}:{{ psid }}" {% if not window_open %}disabled{% endif %} placeholder="{% if window_open %}回复客户…（打 / 选模板，草稿按会话自动保存）{% else %}窗口已关闭，等客户再发消息后回复{% endif %}"></textarea>

@@ -56,7 +56,16 @@ from app.models.web_chat import (
 )
 from app.services.profile_rail import build_profile_rail
 from app.rendering import templates
-from app.routers.common import page_ctx, paginate_list
+from app.routers.common import (
+    page_ctx,
+    paginate_list,
+    queue_neighbors,
+    queue_qs,
+    with_queue,
+)
+
+QUEUE_KEYS = ("status", "mine", "q", "unread", "overdue", "high",
+              "page", "per_page")
 from app.services import attention, web_chat as chat
 from app.services import web_chat_presets as presets
 from app.services.auth import get_admin_user, get_current_user
@@ -530,7 +539,8 @@ def presence_toggle(
     doc = presets.get_presets(db)
     doc["presence"]["online"] = online == "1"
     presets.save_presets(db, doc)
-    return RedirectResponse(url="/web-chat", status_code=303)
+    return RedirectResponse(
+        url=with_queue("/web-chat", request, QUEUE_KEYS), status_code=303)
 
 
 WAITING_ALERT_HOURS = 4
@@ -593,6 +603,9 @@ def _list_context(request, db, user):
     if status_filter not in MGMT_STATUSES:
         status_filter = None
     mine_filter = params.get("mine") == "1"
+    unread_filter = params.get("unread") == "1"
+    overdue_filter = params.get("overdue") == "1"
+    high_filter = params.get("high") == "1"
     search_q = (params.get("q") or "").strip()
     unread = (
         db.query(
@@ -614,9 +627,17 @@ def _list_context(request, db, user):
     )
     entries = [_entry(db, conv, n, user.id if user else 0) for conv, n in rows]
     entries.sort(key=lambda e: e["attention"]["snoozed"])  # snoozed sink, stable
-    counts = {"all": len(entries), "mine": 0}
+    counts = {"all": len(entries), "mine": 0, "unread_convs": 0,
+              "unread_total": 0, "overdue": 0, "high": 0}
     for e in entries:
         counts[e["conv"].mgmt_status] = counts.get(e["conv"].mgmt_status, 0) + 1
+        if e["unread"]:
+            counts["unread_convs"] += 1
+            counts["unread_total"] += e["unread"]
+        if e.get("waiting_overdue"):
+            counts["overdue"] += 1
+        if e["conv"].high_intent and e["conv"].mgmt_status == "pending":
+            counts["high"] += 1
         if user and e["conv"].assigned_user_id == user.id:
             counts["mine"] += 1
     filtered = entries
@@ -624,6 +645,12 @@ def _list_context(request, db, user):
         filtered = [e for e in filtered if e["conv"].mgmt_status == status_filter]
     if mine_filter and user:
         filtered = [e for e in filtered if e["conv"].assigned_user_id == user.id]
+    if unread_filter:
+        filtered = [e for e in filtered if e["unread"]]
+    if overdue_filter:
+        filtered = [e for e in filtered if e.get("waiting_overdue")]
+    if high_filter:
+        filtered = [e for e in filtered if e["conv"].high_intent]
     if search_q:
         needle = search_q.lower()
         filtered = [
@@ -638,13 +665,42 @@ def _list_context(request, db, user):
             ]).lower()
         ]
     pagination = paginate_list(filtered, request)
+
+    def _chip(label, count, overrides, active, alert=False):
+        return {"label": label, "count": count, "active": active,
+                "alert": alert,
+                "href": with_queue("/web-chat", request, QUEUE_KEYS,
+                                   overrides)}
+
+    # Data strip: high-intent / unread / overdue — the counts the
+    # status tabs do not carry — clickable to filter the queue.
+    queue_strip = [
+        _chip("高意向待回复", counts["high"],
+              {"high": "1", "status": "pending", "unread": None,
+               "overdue": None, "page": None},
+              high_filter, alert=True),
+        _chip("未读会话", counts["unread_convs"],
+              {"unread": "1", "overdue": None, "high": None,
+               "page": None},
+              unread_filter, alert=True),
+        _chip(f"超时{WAITING_ALERT_HOURS}h+", counts["overdue"],
+              {"overdue": "1", "unread": None, "high": None,
+               "page": None},
+              overdue_filter, alert=True),
+    ]
     return dict(
         conversations=pagination.items,
         pagination=pagination,
         status_filter=status_filter,
         mine_filter=mine_filter,
+        unread_filter=unread_filter,
+        overdue_filter=overdue_filter,
+        high_filter=high_filter,
         search_q=search_q,
         counts=counts,
+        queue_qs=queue_qs(request, QUEUE_KEYS),
+        queue_strip=queue_strip,
+        queue_order=[f"/web-chat/{e['conv'].id}" for e in filtered],
         mgmt_labels=MGMT_LABELS,
         waiting_alert_hours=WAITING_ALERT_HOURS,
         presence=presets.get_presets(db)["presence"],
@@ -656,6 +712,14 @@ def _console_context(request, db, user, selected=None, error="", ok="",
     ctx = _list_context(request, db, user)
     ctx.update(selected=selected, error=error, ok=ok, draft=draft,
                summary_draft=summary_draft)
+    _order = ctx.pop("queue_order", [])
+    if selected is not None:
+        _prev, _next = queue_neighbors(
+            _order, f"/web-chat/{selected.id}", request, QUEUE_KEYS,
+            ctx["pagination"].per_page if ctx.get("pagination") else 20)
+        ctx.update(queue_prev=_prev, queue_next=_next,
+                   queue_prev_label="上一会话",
+                   queue_next_label="下一会话")
     if selected is not None:
         conv = selected
         messages = (
@@ -695,7 +759,8 @@ def _console_context(request, db, user, selected=None, error="", ok="",
                 country_hint=conv.visitor_country,
                 country_code_hint=conv.visitor_country_code,
             ),
-            rail_next=f"/web-chat/{conv.id}",
+            rail_next=with_queue(f"/web-chat/{conv.id}", request, QUEUE_KEYS),
+            rail_source="网站询盘",
             people=db.query(Person).order_by(Person.name.asc()).limit(200).all(),
             users=db.query(User)
             .filter(User.is_active == True)  # noqa: E712
@@ -789,29 +854,35 @@ def agent_reply(
         result = chat.maybe_email_offline_reply(db, conv, sent_body)
         if result == "sent":
             return RedirectResponse(
-                url=f"/web-chat/{conversation_id}?ok=offline-emailed",
+                url=with_queue(
+                    f"/web-chat/{conversation_id}?ok=offline-emailed",
+                    request, QUEUE_KEYS),
                 status_code=303,
             )
     return RedirectResponse(
-        url=f"/web-chat/{conversation_id}", status_code=303
+        url=with_queue(f"/web-chat/{conversation_id}", request,
+                       QUEUE_KEYS),
+        status_code=303,
     )
 
 
 @router.post("/web-chat/{conversation_id}/close")
-def agent_close(conversation_id: int, db: Session = Depends(get_db)):
+def agent_close(request: Request, conversation_id: int, db: Session = Depends(get_db)):
     conv = db.get(WebChatConversation, conversation_id)
     if conv is not None and conv.status == STATUS_OPEN:
         chat.close_conversation(db, conv)
         db.commit()
     return RedirectResponse(
-        url=f"/web-chat/{conversation_id}", status_code=303
+        url=with_queue(f"/web-chat/{conversation_id}", request,
+                       QUEUE_KEYS),
+        status_code=303,
     )
 
 
 # ---- Conversation management ----
 
 @router.post("/web-chat/{conversation_id}/status")
-def set_status(conversation_id: int, status: str = Form(""),
+def set_status(request: Request, conversation_id: int, status: str = Form(""),
                db: Session = Depends(get_db)):
     from fastapi.responses import PlainTextResponse
 
@@ -824,11 +895,11 @@ def set_status(conversation_id: int, status: str = Form(""),
     conv.status = STATUS_CLOSED if status == "done" else STATUS_OPEN
     db.add(conv)
     db.commit()
-    return RedirectResponse(url=f"/web-chat/{conversation_id}", status_code=303)
+    return RedirectResponse(url=with_queue(f"/web-chat/{conversation_id}", request, QUEUE_KEYS), status_code=303)
 
 
 @router.post("/web-chat/{conversation_id}/assign")
-def assign(conversation_id: int, assigned_user_id: str = Form(""),
+def assign(request: Request, conversation_id: int, assigned_user_id: str = Form(""),
            db: Session = Depends(get_db)):
     from fastapi.responses import PlainTextResponse
 
@@ -848,11 +919,11 @@ def assign(conversation_id: int, assigned_user_id: str = Form(""),
         conv.assigned_user_id = target.id
     db.add(conv)
     db.commit()
-    return RedirectResponse(url=f"/web-chat/{conversation_id}", status_code=303)
+    return RedirectResponse(url=with_queue(f"/web-chat/{conversation_id}", request, QUEUE_KEYS), status_code=303)
 
 
 @router.post("/web-chat/{conversation_id}/snooze")
-def snooze(conversation_id: int, option: str = Form("tomorrow"),
+def snooze(request: Request, conversation_id: int, option: str = Form("tomorrow"),
            db: Session = Depends(get_db)):
     from fastapi.responses import PlainTextResponse
 
@@ -865,22 +936,22 @@ def snooze(conversation_id: int, option: str = Form("tomorrow"),
         return PlainTextResponse("稍后处理选项无效", status_code=400)
     db.add(conv)
     db.commit()
-    return RedirectResponse(url=f"/web-chat/{conversation_id}", status_code=303)
+    return RedirectResponse(url=with_queue(f"/web-chat/{conversation_id}", request, QUEUE_KEYS), status_code=303)
 
 
 @router.post("/web-chat/{conversation_id}/note")
-def save_note(conversation_id: int, internal_note: str = Form(""),
+def save_note(request: Request, conversation_id: int, internal_note: str = Form(""),
               db: Session = Depends(get_db)):
     conv = db.get(WebChatConversation, conversation_id)
     if conv is not None:
         conv.internal_note = internal_note or ""
         db.add(conv)
         db.commit()
-    return RedirectResponse(url=f"/web-chat/{conversation_id}", status_code=303)
+    return RedirectResponse(url=with_queue(f"/web-chat/{conversation_id}", request, QUEUE_KEYS), status_code=303)
 
 
 @router.post("/web-chat/{conversation_id}/link")
-def link_person(conversation_id: int, person_id: int = Form(...),
+def link_person(request: Request, conversation_id: int, person_id: int = Form(...),
                 db: Session = Depends(get_db)):
     conv = db.get(WebChatConversation, conversation_id)
     person = db.get(Person, person_id)
@@ -892,7 +963,7 @@ def link_person(conversation_id: int, person_id: int = Form(...),
         chat.grade_lead(db, conv)
         db.add(conv)
         db.commit()
-    return RedirectResponse(url=f"/web-chat/{conversation_id}", status_code=303)
+    return RedirectResponse(url=with_queue(f"/web-chat/{conversation_id}", request, QUEUE_KEYS), status_code=303)
 
 
 @router.post("/web-chat/{conversation_id}/summary-draft")
@@ -916,7 +987,7 @@ def summary_draft(request: Request, conversation_id: int,
 
 
 @router.post("/web-chat/{conversation_id}/summary-send")
-def summary_send(conversation_id: int, body: str = Form(""),
+def summary_send(request: Request, conversation_id: int, body: str = Form(""),
                  db: Session = Depends(get_db)):
     """Send the staff-confirmed summary email (never auto-sent)."""
     from datetime import datetime
@@ -924,7 +995,9 @@ def summary_send(conversation_id: int, body: str = Form(""),
     conv = db.get(WebChatConversation, conversation_id)
     if conv is None or not conv.visitor_email or not body.strip():
         return RedirectResponse(
-            url=f"/web-chat/{conversation_id}?ok=summary-skipped",
+            url=with_queue(
+                f"/web-chat/{conversation_id}?ok=summary-skipped",
+                request, QUEUE_KEYS),
             status_code=303,
         )
     try:
@@ -947,7 +1020,9 @@ def summary_send(conversation_id: int, body: str = Form(""),
         db.rollback()
         ok = "summary-failed"
     return RedirectResponse(
-        url=f"/web-chat/{conversation_id}?ok={ok}", status_code=303
+        url=with_queue(f"/web-chat/{conversation_id}?ok={ok}",
+                       request, QUEUE_KEYS),
+        status_code=303,
     )
 
 

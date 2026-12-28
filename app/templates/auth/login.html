@@ -31,7 +31,7 @@
       <p class="auth-sub">登录你的工作台，继续跟进生意。</p>
       {% if error %}<p class="form-error">{{ error }}</p>{% endif %}
       <form method="post" action="/login">
-        <input type="hidden" name="next" value="{{ request.query_params.get('next', '/dashboard') }}">
+        <input type="hidden" name="next" value="{{ request.query_params.get('next', '/today') }}">
         <div class="float-field">
           <input type="email" id="email" name="email" required autofocus placeholder=" " autocomplete="username">
           <label for="email">邮箱</label>

@@ -185,7 +185,7 @@ def test_topbar_cleanup_structure(client):
     assert "/account/password" in resp.text
     assert "/logout" in resp.text
     # Sidebar icon count unchanged.
-    assert resp.text.count('class="nav-icon"') == 42  # +Company Atlas 连接 (2026-12-27)
+    assert resp.text.count('class="nav-icon"') == 47  # batch1 orphan entries got icons
 
 
 def test_mail_console_and_topbar_css():

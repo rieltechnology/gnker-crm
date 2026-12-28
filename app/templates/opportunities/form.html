@@ -10,7 +10,7 @@
     <div class="form-grid">
       <div class="field full">
         <label>商机标题 <span class="req">*</span></label>
-        <input type="text" name="title" required value="{{ opportunity.title if opportunity else '' }}">
+        <input type="text" name="title" required value="{{ opportunity.title if opportunity else (prefill_title or '') }}">
       </div>
       <div class="field">
         <label>公司 <span class="req">*</span></label>
@@ -26,7 +26,7 @@
         <select name="person_id">
           <option value="">— 未指定 —</option>
           {% for p in people %}
-          <option value="{{ p.id }}" {% if opportunity and opportunity.person_id == p.id %}selected{% endif %}>{{ p.name }}</option>
+          <option value="{{ p.id }}" {% if (opportunity and opportunity.person_id == p.id) or (not opportunity and preselect_person|string == p.id|string) %}selected{% endif %}>{{ p.name }}</option>
           {% endfor %}
         </select>
       </div>
@@ -59,16 +59,18 @@
         <select name="source">
           <option value="">— 未标注 —</option>
           {% for s in sources %}
-          <option value="{{ s }}" {% if opportunity and opportunity.source == s %}selected{% endif %}>{{ s }}</option>
+          <option value="{{ s }}" {% if (opportunity and opportunity.source == s) or (not opportunity and preselect_source == s) %}selected{% endif %}>{{ s }}</option>
           {% endfor %}
           {% if opportunity and opportunity.source and opportunity.source not in sources %}
           <option value="{{ opportunity.source }}" selected>{{ opportunity.source }}</option>
+          {% elif not opportunity and preselect_source and preselect_source not in sources %}
+          <option value="{{ preselect_source }}" selected>{{ preselect_source }}</option>
           {% endif %}
         </select>
       </div>
       <div class="field full">
         <label>跟进备注</label>
-        <textarea name="notes">{{ opportunity.notes if opportunity else '' }}</textarea>
+        <textarea name="notes">{{ opportunity.notes if opportunity else (prefill_notes or '') }}</textarea>
       </div>
     </div>
     <div class="form-actions">

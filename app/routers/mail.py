@@ -31,7 +31,17 @@ from app.models import (
 from app.models.product_asset import ProductAsset, ProductAssetType
 from app.rendering import templates
 from app.services.profile_rail import build_profile_rail
-from app.routers.common import page_ctx, paginate_list, paginate_query
+from app.routers.common import (
+    page_ctx,
+    paginate_list,
+    paginate_query,
+    queue_neighbors,
+    queue_qs,
+    with_queue,
+)
+
+QUEUE_KEYS = ("account_id", "folder", "q", "hide_warmup", "unread",
+              "page", "per_page")
 from app.services import attention, gmail as gmail_api
 from app.services import imap_client
 from app.services.auth import (
@@ -173,6 +183,7 @@ def _mail_console_ctx(
     folder: str = "INBOX",
     q: str = "",
     hide_warmup: int = 0,
+    unread: int = 0,
     selected: Message | None = None,
     error: str = "",
 ) -> dict:
@@ -206,6 +217,7 @@ def _mail_console_ctx(
     warmup_total = 0
     warmup_unread = 0
     page_warmup_ids = set()
+    queue_order = []
     if account is not None:
         counts = _folder_counts(db, account.id)
         total_unread = sum(c["unread"] for c in counts.values())
@@ -218,8 +230,13 @@ def _mail_console_ctx(
         warmup_unread = sum(
             1 for m in folder_messages if m.id in folder_warmup_ids and not m.is_read
         )
+        visible = folder_messages
         if hide_warmup:
-            visible = [m for m in folder_messages if m.id not in folder_warmup_ids]
+            visible = [m for m in visible if m.id not in folder_warmup_ids]
+        if unread:
+            visible = [m for m in visible if not m.is_read]
+        queue_order = [f"/mail/{m.id}" for m in visible]
+        if hide_warmup or unread:
             pagination = paginate_list(visible, request)
         else:
             # Was .limit(100): the inbox now pages like every other list
@@ -266,6 +283,8 @@ def _mail_console_ctx(
         pagination=pagination,
         q=q or "",
         hide_warmup=bool(hide_warmup),
+        unread_filter=bool(unread),
+        queue_qs=queue_qs(request, QUEUE_KEYS),
         warmup_total=warmup_total,
         warmup_unread=warmup_unread,
         warmup_ids=page_warmup_ids,
@@ -352,7 +371,8 @@ def _mail_console_ctx(
             company.id if company else None,
             person.id if person else None,
         )
-        ctx["rail_next"] = f"/mail/{selected.id}"
+        ctx["rail_next"] = with_queue(f"/mail/{selected.id}", request, QUEUE_KEYS)
+        ctx["rail_source"] = "邮件"
         # Inline reply (owner 2026-12-23): reply in place, no compose
         # jump. Same send endpoint/logic; reply-from rule unchanged —
         # mail to sales@mail.gnker.com is answered from sales@gnker.com.
@@ -411,6 +431,30 @@ def _mail_console_ctx(
                 .limit(5)
                 .all()
             )
+    def _chip(label, count, overrides, active, alert=False):
+        return {"label": label, "count": count, "active": active,
+                "alert": alert,
+                "href": with_queue("/mail", request, QUEUE_KEYS,
+                                   overrides)}
+
+    inbox_counts = counts.get("INBOX", {"total": 0, "unread": 0})
+    # Data strip: inbox-unread + warmup — what folder tabs do not
+    # isolate — clickable to filter the queue.
+    ctx["queue_strip"] = [
+        _chip("收件箱未读", inbox_counts["unread"],
+              {"folder": "INBOX", "unread": "1", "page": None},
+              folder == "INBOX" and bool(unread), alert=True),
+        _chip("预热邮件", warmup_total,
+              {"hide_warmup": None if hide_warmup else "1",
+               "page": None},
+              bool(hide_warmup)),
+    ] if account is not None else []
+    if selected is not None:
+        _prev, _next = queue_neighbors(
+            queue_order, f"/mail/{selected.id}", request, QUEUE_KEYS,
+            pagination.per_page if pagination else 20)
+        ctx.update(queue_prev=_prev, queue_next=_next,
+                   queue_prev_label="上一封", queue_next_label="下一封")
     return ctx
 
 
@@ -421,6 +465,7 @@ def inbox_page(
     folder: str = "INBOX",
     q: str = "",
     hide_warmup: int = 0,
+    unread: int = 0,
     error: str = "",
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
@@ -432,7 +477,8 @@ def inbox_page(
             request,
             "mail",
             **_mail_console_ctx(
-                db, request, account_id, folder, q, hide_warmup, error=error
+                db, request, account_id, folder, q, hide_warmup,
+                unread=unread, error=error,
             ),
         ),
     )
@@ -463,13 +509,15 @@ def track_open(token: str, request: Request, db: Session = Depends(get_db)):
 
 @router.post("/mail/tracking-toggle")
 def tracking_toggle(
+    request: Request,
     db: Session = Depends(get_db),
     user=Depends(get_admin_user),
 ):
     mail_tracking.set_tracking_enabled(
         db, not mail_tracking.tracking_enabled(db)
     )
-    return RedirectResponse(url="/mail", status_code=303)
+    return RedirectResponse(
+        url=with_queue("/mail", request, QUEUE_KEYS), status_code=303)
 
 
 # ---- Sequence replies (cold-outreach reply monitor) ----
@@ -700,6 +748,7 @@ def imap_test(
 
 @router.post("/mail/accounts/{account_id}/sync")
 def sync_now(
+    request: Request,
     account_id: int,
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
@@ -712,11 +761,13 @@ def sync_now(
             account.last_sync_error = str(e)[:500]
             db.add(account)
             db.commit()
-    return RedirectResponse(url="/mail", status_code=303)
+    return RedirectResponse(
+        url=with_queue("/mail", request, QUEUE_KEYS), status_code=303)
 
 
 @router.post("/mail/accounts/{account_id}/read-all")
 def mark_all_read_page(
+    request: Request,
     account_id: int,
     folder: str = Form(""),
     db: Session = Depends(get_db),
@@ -739,11 +790,11 @@ def mark_all_read_page(
             undo_token = make_undo(db, user, "mail_mark_read",
                                    {"ids": unread_ids},
                                    f"已全部标为已读（{len(unread_ids)} 封）")
-    url = "/mail"
-    if account is not None:
-        url = f"/mail?account_id={account.id}"
-        if folder in [f for f, _ in FOLDERS]:
-            url += f"&folder={folder}"
+    # Keep the whole queue (search/page/filters), not just account.
+    _over = {"account_id": account.id} if account else {}
+    if folder in [f for f, _ in FOLDERS] and not request.query_params.get("folder"):
+        _over["folder"] = folder
+    url = with_queue("/mail", request, QUEUE_KEYS, _over or None)
     if undo_token:
         url += ("&" if "?" in url else "?") + f"msg=已全部标为已读&undo={undo_token}"
     return RedirectResponse(url=url, status_code=303)
@@ -829,22 +880,26 @@ def compose_page(
 
 
 
-def _send_error_url(reply_to: str, msg: str) -> str:
+def _send_error_url(reply_to: str, msg: str, request=None) -> str:
     """Bounce back to where the user was writing (inline reply on
     the detail page, else compose) with a Chinese error the target
     template actually renders."""
     from urllib.parse import quote as _q
 
     if reply_to and reply_to.strip().isdigit():
-        return f"/mail/{reply_to.strip()}?error={_q(msg)}"
+        url = f"/mail/{reply_to.strip()}?error={_q(msg)}"
+        if request is not None:
+            url = with_queue(url, request, QUEUE_KEYS)
+        return url
     return f"/mail/compose?error={_q(msg)}"
 
 
-def _attach_error_url(reply_to: str) -> str:
+def _attach_error_url(reply_to: str, request=None) -> str:
     return _send_error_url(
         reply_to,
         "附件超限：最多 10 个文件，单个不超过 10MB，合计不超过 20MB。"
         "草稿已保留，请调整后重发。",
+        request,
     )
 
 @router.post("/mail/send")
@@ -865,14 +920,14 @@ async def send_page(
     account = db.get(MailAccount, account_id)
     if account is None or not account.can_send:
         return RedirectResponse(
-            url=_send_error_url(reply_to, "发件账号不可用，请换一个可发送的邮箱账号。"),
+            url=_send_error_url(reply_to, "发件账号不可用，请换一个可发送的邮箱账号。", request),
             status_code=303,
         )
     to_addrs = [a.strip() for a in to.replace(";", ",").split(",") if a.strip()]
     cc_addrs = [a.strip() for a in cc.replace(";", ",").split(",") if a.strip()]
     if not to_addrs or not subject.strip():
         return RedirectResponse(
-            url=_send_error_url(reply_to, "收件人和主题不能为空，请补全后重发。"),
+            url=_send_error_url(reply_to, "收件人和主题不能为空，请补全后重发。", request),
             status_code=303,
         )
     reply_msg = None
@@ -919,15 +974,15 @@ async def send_page(
     # sessionStorage so typed text is not lost.
     uploads = [f for f in (files or []) if f is not None and f.filename]
     if len(uploads) > 10:
-        return RedirectResponse(url=_attach_error_url(reply_to), status_code=303)
+        return RedirectResponse(url=_attach_error_url(reply_to, request), status_code=303)
     total_upload = 0
     for upload in uploads:
         data = await upload.read(10 * 1024 * 1024 + 1)
         if len(data) > 10 * 1024 * 1024:
-            return RedirectResponse(url=_attach_error_url(reply_to), status_code=303)
+            return RedirectResponse(url=_attach_error_url(reply_to, request), status_code=303)
         total_upload += len(data)
         if total_upload > 20 * 1024 * 1024:
-            return RedirectResponse(url=_attach_error_url(reply_to), status_code=303)
+            return RedirectResponse(url=_attach_error_url(reply_to, request), status_code=303)
         attachments.append(
             (upload.filename, data, upload.content_type or "application/octet-stream")
         )
@@ -941,6 +996,7 @@ async def send_page(
                     reply_to,
                     "所选产品资料已不是当前版或文件缺失，邮件未发送。"
                     "请重新选择当前版 Datasheet / 证书。",
+                    request,
                 ),
                 status_code=303,
             )
@@ -959,6 +1015,7 @@ async def send_page(
                     reply_to,
                     "所选产品资料已不是当前版或文件缺失，邮件未发送。"
                     "请重新选择当前版 Datasheet / 证书。",
+                    request,
                 ),
                 status_code=303,
             )
@@ -970,6 +1027,7 @@ async def send_page(
                     reply_to,
                     "所选产品资料已不是当前版或文件缺失，邮件未发送。"
                     "请重新选择当前版 Datasheet / 证书。",
+                    request,
                 ),
                 status_code=303,
             )
@@ -992,9 +1050,11 @@ async def send_page(
         if detail:
             msg += f"（{detail[:200]}）"
         return RedirectResponse(
-            url=_send_error_url(reply_to, msg), status_code=303
+            url=_send_error_url(reply_to, msg, request), status_code=303
         )
-    return RedirectResponse(url=f"/mail/{sent.id}", status_code=303)
+    return RedirectResponse(
+        url=with_queue(f"/mail/{sent.id}", request, QUEUE_KEYS),
+        status_code=303)
 
 
 # ---- Message detail ----
@@ -1007,6 +1067,7 @@ def detail_page(
     folder: str = "",
     q: str = "",
     hide_warmup: int = 0,
+    unread: int = 0,
     error: str = "",
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
@@ -1030,7 +1091,7 @@ def detail_page(
             "mail",
             **_mail_console_ctx(
                 db, request, account_id, folder, q, hide_warmup,
-                selected=message, error=error,
+                unread=unread, selected=message, error=error,
             ),
         ),
     )
@@ -1038,6 +1099,7 @@ def detail_page(
 
 @router.post("/mail/{message_id}/read")
 def mark_read_page(
+    request: Request,
     message_id: int,
     read: str = Form("1"),
     db: Session = Depends(get_db),
@@ -1047,11 +1109,12 @@ def mark_read_page(
     if message is not None:
         account = db.get(MailAccount, message.account_id)
         mark_message_read(db, account, message, read == "1")
-    return RedirectResponse(url=f"/mail/{message_id}", status_code=303)
+    return RedirectResponse(url=with_queue(f"/mail/{message_id}", request, QUEUE_KEYS), status_code=303)
 
 
 @router.post("/mail/{message_id}/snooze")
 def snooze_page(
+    request: Request,
     message_id: int,
     option: str = Form("tomorrow"),
     db: Session = Depends(get_db),
@@ -1066,11 +1129,12 @@ def snooze_page(
         return JSONResponse({"detail": "稍后处理选项无效"}, status_code=400)
     db.add(message)
     db.commit()
-    return RedirectResponse(url=f"/mail/{message_id}", status_code=303)
+    return RedirectResponse(url=with_queue(f"/mail/{message_id}", request, QUEUE_KEYS), status_code=303)
 
 
 @router.post("/mail/{message_id}/delete")
 def delete_page(
+    request: Request,
     message_id: int,
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
@@ -1079,11 +1143,13 @@ def delete_page(
     if message is not None:
         account = db.get(MailAccount, message.account_id)
         trash_message(db, account, message)
-    return RedirectResponse(url="/mail", status_code=303)
+    return RedirectResponse(
+        url=with_queue("/mail", request, QUEUE_KEYS), status_code=303)
 
 
 @router.post("/mail/{message_id}/restore")
 def restore_page(
+    request: Request,
     message_id: int,
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
@@ -1092,6 +1158,6 @@ def restore_page(
     if message is not None:
         account = db.get(MailAccount, message.account_id)
         restore_message(db, account, message)
-    return RedirectResponse(url=f"/mail/{message_id}", status_code=303)
+    return RedirectResponse(url=with_queue(f"/mail/{message_id}", request, QUEUE_KEYS), status_code=303)
 
 

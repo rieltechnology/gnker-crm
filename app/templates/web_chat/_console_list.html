@@ -3,17 +3,21 @@
     <input type="search" name="q" value="{{ search_q }}" placeholder="搜索访客、邮箱、公司、页面…" aria-label="搜索对话">
     {% if status_filter %}<input type="hidden" name="status" value="{{ status_filter }}">{% endif %}
     {% if mine_filter %}<input type="hidden" name="mine" value="1">{% endif %}
+    {% if unread_filter %}<input type="hidden" name="unread" value="1">{% endif %}
+    {% if overdue_filter %}<input type="hidden" name="overdue" value="1">{% endif %}
+    {% if high_filter %}<input type="hidden" name="high" value="1">{% endif %}
   </form>
-  {% set q_q = ('q=' ~ search_q ~ '&') if search_q else '' %}
+  {% include "_queue_strip.html" %}
+  {% set q_q = ('q=' ~ (search_q | urlencode) ~ '&') if search_q else '' %}
   <div class="console-tabs">
-    <a class="console-tab{% if not status_filter and not mine_filter %} active{% endif %}" href="/web-chat?{{ q_q }}">全部 ({{ counts.all }})</a>
+    <a class="console-tab{% if not status_filter and not mine_filter and not unread_filter and not overdue_filter and not high_filter %} active{% endif %}" href="/web-chat?{{ q_q }}">全部 ({{ counts.all }})</a>
     <a class="console-tab{% if status_filter == 'pending' %} active{% endif %}" href="/web-chat?{{ q_q }}status=pending">待回复 ({{ counts.get('pending', 0) }})</a>
     <a class="console-tab{% if status_filter == 'following' %} active{% endif %}" href="/web-chat?{{ q_q }}status=following">跟进中 ({{ counts.get('following', 0) }})</a>
     <a class="console-tab{% if status_filter == 'done' %} active{% endif %}" href="/web-chat?{{ q_q }}status=done">已完结 ({{ counts.get('done', 0) }})</a>
     <a class="console-tab{% if mine_filter %} active{% endif %}" href="/web-chat?{{ q_q }}mine=1">只看我的 ({{ counts.mine }})</a>
   </div>
   <div class="console-list-links">
-    <form method="post" action="/web-chat/presence" style="display:inline">
+    <form method="post" action="/web-chat/presence{% if queue_qs %}?{{ queue_qs }}{% endif %}" style="display:inline">
       <input type="hidden" name="online" value="{{ '0' if presence.online else '1' }}">
       <button class="btn btn-sm" type="submit" title="访客端显示的客服在线状态，点击切换">{{ '🟢 在线中 · 切离线' if presence.online else '⚪ 离线中 · 切在线' }}</button>
     </form>
@@ -23,7 +27,7 @@
   <div class="console-rows">
     {% for c in conversations %}
     <a class="console-row{% if selected and selected.id == c.conv.id %} active{% endif %}{% if c.unread %} unread{% endif %}"
-       href="/web-chat/{{ c.conv.id }}{% if status_filter or mine_filter or search_q %}?{{ q_q }}{% if status_filter %}status={{ status_filter }}{% elif mine_filter %}mine=1{% endif %}{% endif %}" data-read-url="/swipe/web_chat/{{ c.conv.id }}/read" data-assign-url="/swipe/web_chat/{{ c.conv.id }}/assign">
+       href="/web-chat/{{ c.conv.id }}{% if queue_qs %}?{{ queue_qs }}{% endif %}" data-read-url="/swipe/web_chat/{{ c.conv.id }}/read" data-assign-url="/swipe/web_chat/{{ c.conv.id }}/assign">
       <span class="console-avatar" aria-hidden="true">{{ c.name[:1] | upper }}</span>
       <span class="console-row-main">
         <span class="console-row-top">
@@ -46,7 +50,7 @@
       {% if c.unread %}<span class="console-unread">{{ c.unread }}</span>{% endif %}
     </a>
     {% else %}
-    <p class="empty">{% if status_filter or mine_filter or search_q %}这个筛选下还没有对话。{% else %}还没有网站聊天。访客在 gnker.com 点开聊天窗口发消息后，对话会出现在这里。{% endif %}</p>
+    <p class="empty">{% if status_filter or mine_filter or search_q %}这个筛选下还没有对话。{% if unread_filter or overdue_filter or high_filter %}<a href="/web-chat?{{ q_q }}">清除未读/超时/高意向筛选</a>{% endif %}{% else %}还没有网站聊天。访客在 gnker.com 点开聊天窗口发消息后，对话会出现在这里。{% endif %}</p>
     {% endfor %}
   </div>
   {% include "_pagination.html" %}

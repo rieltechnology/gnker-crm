@@ -30,4 +30,4 @@ def test_todo_compact_density():
 
 def test_ydisks_animation_no_regression():
     assert "rb-rise" in CSS and "rb-spot" in CSS and "prefers-reduced-motion" in CSS
-    assert TODAY.count("data-count=") >= 15
+    assert TODAY.count("data-count=") >= 10  # batch2 dedup: strip only

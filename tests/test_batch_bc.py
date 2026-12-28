@@ -271,4 +271,4 @@ def test_today_insight_funnel_source_stale(client):
     assert insight["stale_count"] == 1
     db.close()
     page = client.get("/today")
-    assert "经营洞察" in page.text and "来源构成" in page.text
+    assert "经营洞察" in page.text and "商机来源结构" in page.text  # batch2 dedup

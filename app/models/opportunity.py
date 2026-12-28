@@ -25,6 +25,9 @@ class OpportunityStage(str, enum.Enum):
 # free text so a one-off channel never needs a migration.
 OPPORTUNITY_SOURCES = [
     "网站询盘",
+    "邮件",
+    "WhatsApp",
+    "Messenger",
     "TradeKey",
     "开发信",
     "B2B平台",

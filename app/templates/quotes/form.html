@@ -8,6 +8,7 @@
 <div class="form-with-guide">
 <section class="card form-card">
   {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  {% if not quote and prefill_company %}<p class="card-hint">已带入客户上下文：{{ prefill_company.name }}{% if preselect_opportunity %}，商机已预选该公司最近的进行中商机（可改）{% else %}，该公司暂无进行中商机——建议先<a href="/opportunities/new?company_id={{ prefill_company.id }}">新建商机</a>再报价，或在下方手动选择商机{% endif %}。</p>{% endif %}
   <form method="post" action="{% if quote %}/quotes/{{ quote.id }}/edit{% else %}/quotes/new{% endif %}">
     <div class="form-grid">
       <div class="field">
